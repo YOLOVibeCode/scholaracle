@@ -2,7 +2,6 @@
 
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { apiClient } from '@/lib/api/client';
 import {
   Sheet,
   SheetContent,
@@ -26,7 +25,6 @@ const PROVIDERS = [
   { id: 'canvas', name: 'Canvas LMS', adapterId: 'canvas', available: true },
   { id: 'skyward', name: 'Skyward', adapterId: 'skyward', available: true },
   { id: 'aeries', name: 'Aeries', adapterId: 'aeries', available: true },
-  { id: 'google', name: 'Google Classroom', adapterId: 'com.google.classroom', available: true },
 ] as const;
 
 export function ConnectSourceWizard({
@@ -209,49 +207,6 @@ export function ConnectSourceWizard({
 
           {step === 3 && provider && (
             <>
-              {provider.id === 'google' ? (
-                <>
-                  <p className="text-sm text-gray-600 dark:text-gray-400">
-                    Connect your Google account to sync Google Classroom courses and assignments.
-                  </p>
-                  <Button
-                    type="button"
-                    disabled={submitting}
-                    onClick={async () => {
-                      if (!provider) return;
-                      setSubmitting(true);
-                      const { sourcesApi } = await import('@/lib/api/sources');
-                      const payload: IAddSourceRequest = {
-                        provider: 'google-classroom',
-                        adapterId: 'com.google.classroom',
-                        displayName: displayName || provider.name,
-                        schedule: 'every_6h',
-                        dataTypes: ['grades', 'assignments', 'calendar'],
-                      };
-                      const result = await sourcesApi.addToStudent(studentId, payload);
-                      if (result) {
-                        try {
-                          const { url } = await apiClient.get<{ url: string }>(
-                            `/oauth/google/authorize?studentId=${encodeURIComponent(studentId)}&sourceId=${encodeURIComponent(result.id)}&returnUrl=1`
-                          );
-                          onConnected?.();
-                          handleClose();
-                          window.location.href = url;
-                          return;
-                        } catch {
-                          setSubmitting(false);
-                        }
-                      }
-                      setSubmitting(false);
-                    }}
-                    data-testid="button-google-authorize"
-                    className="w-full"
-                  >
-                    {submitting ? 'Connecting...' : 'Authorize with Google'}
-                  </Button>
-                </>
-              ) : (
-                <>
                   {/* Canvas API token (optional) */}
                   {provider.id === 'canvas' && (
                     <div className="space-y-3">
@@ -315,8 +270,6 @@ export function ConnectSourceWizard({
                       Next
                     </Button>
                   </div>
-                </>
-              )}
             </>
           )}
 
