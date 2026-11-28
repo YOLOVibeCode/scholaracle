@@ -57,6 +57,36 @@ describe('ConnectedSourceStore', () => {
     expect(found?.sourceId).toBe('b');
   });
 
+  it('lists every source on a child, not only the first', async () => {
+    await store.upsert(
+      makeSource({
+        sourceId: 'src-aeries',
+        provider: 'aeries',
+        studentId: 'mongo-g',
+        studentExternalId: 'ext-g',
+      })
+    );
+    await store.upsert(
+      makeSource({
+        sourceId: 'src-skyward',
+        provider: 'skyward',
+        studentId: 'mongo-g',
+        studentExternalId: 'ext-g',
+        credentialKey: 'slc_creds_skyward_other',
+      })
+    );
+    await store.upsert(
+      makeSource({
+        sourceId: 'src-other',
+        studentId: 'mongo-other',
+        studentExternalId: 'ext-other',
+      })
+    );
+    const list = await store.listForStudentRecord({ id: 'mongo-g', studentId: 'ext-g' });
+    expect(list.map((s) => s.sourceId).sort()).toEqual(['src-aeries', 'src-skyward']);
+    expect(await store.getForStudentRecord({ id: 'mongo-g' })).toEqual(list[0]);
+  });
+
   it('should match a household student by mongo id when SIS id is not set yet', async () => {
     await store.upsert(
       makeSource({
