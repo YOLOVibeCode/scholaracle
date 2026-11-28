@@ -11,6 +11,7 @@ import type { IEmailTransport } from '@scholaracle/agents';
 
 function makeItem(overrides: Partial<IEmailDigestPendingItem>): IEmailDigestPendingItem {
   return {
+    _id: overrides._id ?? `id-${Math.random().toString(16).slice(2)}`,
     userId: 'user-123',
     recipientEmail: 'parent@test.com',
     alertType: 'missing_assignment',
@@ -28,7 +29,7 @@ describe('DigestSender', () => {
   let mockTransport: IEmailTransport;
   let mockDigestRepo: {
     findByUserId: jest.Mock;
-    deleteByUserId: jest.Mock;
+    deleteByIds: jest.Mock;
   };
   let mockCommLogRepo: {
     create: jest.Mock;
@@ -37,7 +38,7 @@ describe('DigestSender', () => {
   beforeEach(() => {
     mockDigestRepo = {
       findByUserId: jest.fn(),
-      deleteByUserId: jest.fn(),
+      deleteByIds: jest.fn(),
     };
     mockCommLogRepo = {
       create: jest.fn(),
@@ -64,7 +65,7 @@ describe('DigestSender', () => {
     await sender.sendDigestForUser('user-123');
 
     expect(mockTransport.send).not.toHaveBeenCalled();
-    expect(mockDigestRepo.deleteByUserId).not.toHaveBeenCalled();
+    expect(mockDigestRepo.deleteByIds).not.toHaveBeenCalled();
   });
 
   it('should send one email per recipient with grouped items', async () => {
@@ -92,7 +93,7 @@ describe('DigestSender', () => {
       }),
     ];
     mockDigestRepo.findByUserId.mockResolvedValue(items);
-    mockDigestRepo.deleteByUserId.mockResolvedValue(undefined);
+    mockDigestRepo.deleteByIds.mockResolvedValue(undefined);
     mockCommLogRepo.create.mockResolvedValue(undefined);
 
     const sender = new DigestSender(
@@ -119,7 +120,9 @@ describe('DigestSender', () => {
         to: 'parent2@test.com',
       })
     );
-    expect(mockDigestRepo.deleteByUserId).toHaveBeenCalledWith('user-123');
+    expect(mockDigestRepo.deleteByIds).toHaveBeenCalledWith(
+      expect.arrayContaining(items.map((i) => i._id as string))
+    );
     expect(mockCommLogRepo.create).toHaveBeenCalledTimes(2);
   });
 
@@ -139,7 +142,7 @@ describe('DigestSender', () => {
       }),
     ];
     mockDigestRepo.findByUserId.mockResolvedValue(items);
-    mockDigestRepo.deleteByUserId.mockResolvedValue(undefined);
+    mockDigestRepo.deleteByIds.mockResolvedValue(undefined);
     mockCommLogRepo.create.mockResolvedValue(undefined);
 
     const sender = new DigestSender(
@@ -171,7 +174,7 @@ describe('DigestSender', () => {
       }),
     ];
     mockDigestRepo.findByUserId.mockResolvedValue(items);
-    mockDigestRepo.deleteByUserId.mockResolvedValue(undefined);
+    mockDigestRepo.deleteByIds.mockResolvedValue(undefined);
     mockCommLogRepo.create.mockResolvedValue(undefined);
 
     const mockInsightService: IDigestInsightService = {
@@ -207,7 +210,7 @@ describe('DigestSender', () => {
       }),
     ];
     mockDigestRepo.findByUserId.mockResolvedValue(items);
-    mockDigestRepo.deleteByUserId.mockResolvedValue(undefined);
+    mockDigestRepo.deleteByIds.mockResolvedValue(undefined);
     mockCommLogRepo.create.mockResolvedValue(undefined);
 
     const sender = new DigestSender(
@@ -242,7 +245,7 @@ describe('DigestSender', () => {
       }),
     ];
     mockDigestRepo.findByUserId.mockResolvedValue(items);
-    mockDigestRepo.deleteByUserId.mockResolvedValue(undefined);
+    mockDigestRepo.deleteByIds.mockResolvedValue(undefined);
     mockCommLogRepo.create.mockResolvedValue(undefined);
     mockTransport.send = jest.fn().mockRejectedValue(new Error('SendGrid error'));
 
@@ -266,5 +269,51 @@ describe('DigestSender', () => {
         failureReason: 'SendGrid error',
       })
     );
+    expect(mockDigestRepo.deleteByIds).not.toHaveBeenCalled();
+  });
+
+  it('sends one email per recipient per child and deletes only those items', async () => {
+    const maya = makeItem({
+      _id: 'maya-item',
+      recipientEmail: 'parent@test.com',
+      studentId: 'maya-id',
+      studentName: 'Maya',
+      subject: 'Maya missing',
+      body: 'Maya essay is missing',
+    });
+    const leo = makeItem({
+      _id: 'leo-item',
+      recipientEmail: 'parent@test.com',
+      studentId: 'leo-id',
+      studentName: 'Leo',
+      subject: 'Leo missing',
+      body: 'Leo lab is missing',
+    });
+    mockDigestRepo.findByUserId.mockResolvedValue([maya, leo]);
+    mockDigestRepo.deleteByIds.mockResolvedValue(undefined);
+    mockCommLogRepo.create.mockResolvedValue(undefined);
+
+    const sender = new DigestSender(
+      mockDb,
+      mockTransport,
+      'from@test.com',
+      'Test',
+      'https://example.com',
+      mockDigestRepo as never,
+      mockCommLogRepo as never
+    );
+
+    await sender.sendDigestForUser('user-123');
+
+    expect(mockTransport.send).toHaveBeenCalledTimes(2);
+    const htmls = (mockTransport.send as jest.Mock).mock.calls.map(
+      (call) => (call[0] as { html: string }).html
+    );
+    expect(htmls.some((html) => html.includes('Maya essay is missing'))).toBe(true);
+    expect(htmls.some((html) => html.includes('Leo lab is missing'))).toBe(true);
+    expect(htmls.find((html) => html.includes('Maya essay is missing'))).not.toContain(
+      'Leo lab is missing'
+    );
+    expect(mockDigestRepo.deleteByIds).toHaveBeenCalledWith(['maya-item', 'leo-item']);
   });
 });

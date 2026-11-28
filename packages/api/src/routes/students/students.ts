@@ -23,7 +23,7 @@ import {
   type IOwnerAlertPrefs,
   type Student,
 } from '@scholaracle/database';
-import { GradeRiskService, resolveLlmConfig } from '@scholaracle/agents';
+import { GradeRiskService, resolveLlmConfig, slcRowsOfChildren } from '@scholaracle/agents';
 import {
   AuthenticationError,
   ConflictError,
@@ -38,6 +38,9 @@ import {
   type ISharingPendingInvite,
   type ISharingPerson,
   type IStudentGradesResponse,
+  PARENTSQUARE_HOUSEHOLD_EXTERNAL_ID,
+  type ISchoolMessageAttachment,
+  type IStudentSchoolMessagesResponse,
   type ISourceListItem,
   type ITriggerSyncResponse,
   type IStudentMaterialsResponse,
@@ -1292,6 +1295,88 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
         mergedCourseId,
       });
       res.status(200).json({ success: true });
+    })
+  );
+
+  /**
+   * GET /api/students/:id/messages
+   * School posts, grade notices, and this child's messages. Staff threads that
+   * cannot be tied to one child are included only when the viewer can see every
+   * child of the owner.
+   */
+  router.get(
+    '/:id/messages',
+    asyncHandler(async (req: Request, res: Response) => {
+      const userId = getUserId(req);
+      if (!userId) {
+        throw new AuthenticationError('Unauthorized');
+      }
+      const { id: studentDbId } = req.params;
+      if (!studentDbId) {
+        throw new ValidationError('Missing student ID');
+      }
+      const student = await studentRepository.findById(studentDbId);
+      if (!student || !student.hasAccess(userId)) {
+        throw new NotFoundError('Student not found');
+      }
+      const ownerId = student.dataUserId();
+      const rows = await slcRowsOfChildren(config.database, ownerId, [student], [ownerId, userId]);
+      const owned = await studentRepository.findByUserId(ownerId);
+      const viewerSeesEveryChild =
+        owned.length > 0 && owned.every((child) => child.hasAccess(userId));
+      if (viewerSeesEveryChild) {
+        rows.push({
+          userId: ownerId,
+          studentExternalId: PARENTSQUARE_HOUSEHOLD_EXTERNAL_ID,
+        });
+      }
+      if (rows.length === 0) {
+        const empty: IStudentSchoolMessagesResponse = {
+          studentId: studentDbId,
+          messages: [],
+        };
+        res.status(200).json(empty);
+        return;
+      }
+      const docs = await config.database
+        .collection('slc_messages')
+        .find({ deletedAt: null, $or: rows })
+        .sort({ observedAt: -1 })
+        .limit(200)
+        .toArray();
+      const messages = docs.map((doc) => {
+        const record = (doc['record'] as Record<string, unknown> | undefined) ?? {};
+        const observed =
+          doc['observedAt'] instanceof Date
+            ? doc['observedAt'].toISOString()
+            : typeof doc['observedAt'] === 'string'
+              ? doc['observedAt']
+              : undefined;
+        const rawAtts = record['attachments'];
+        const attachments: ISchoolMessageAttachment[] | undefined = Array.isArray(rawAtts)
+          ? rawAtts.flatMap((item): ISchoolMessageAttachment[] => {
+              if (!item || typeof item !== 'object') return [];
+              const att = item as Record<string, unknown>;
+              const name = typeof att['name'] === 'string' ? att['name'] : '';
+              if (!name) return [];
+              const url = typeof att['url'] === 'string' ? att['url'] : undefined;
+              return url !== undefined ? [{ name, url }] : [{ name }];
+            })
+          : undefined;
+        return {
+          id: String(doc['externalId'] ?? doc['_id'] ?? ''),
+          subject: String(record['subject'] ?? ''),
+          body: String(record['body'] ?? ''),
+          senderName: String(record['senderName'] ?? ''),
+          sentAt: String(record['sentAt'] ?? observed ?? ''),
+          category: typeof record['category'] === 'string' ? record['category'] : undefined,
+          provider: typeof doc['provider'] === 'string' ? doc['provider'] : undefined,
+          observedAt: observed,
+          attachments,
+        };
+      });
+      const payload: IStudentSchoolMessagesResponse = { studentId: studentDbId, messages };
+      res.status(200).json(payload);
     })
   );
 

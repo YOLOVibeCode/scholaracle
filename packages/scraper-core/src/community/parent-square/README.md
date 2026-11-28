@@ -1,6 +1,8 @@
 # Parent Square scraper
 
-Community / sideload scraper scaffold for Scholaracle Helper.
+The live ParentSquare reader is the builtin in
+`packages/scraper-core/src/extractors/parent-square` (phone + CLI). This
+community folder is a sideload scaffold and is not part of the app bundle.
 
 ## Entities
 

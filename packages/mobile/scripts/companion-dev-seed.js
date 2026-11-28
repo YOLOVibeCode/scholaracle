@@ -23,7 +23,7 @@ const path = require('path');
 
 const COMPANION_ENV_FILE = 'companion.env.local';
 const GENERATED_MODULE = 'src/credentials/companionDevSeed.generated.ts';
-const PROVIDERS = ['canvas', 'skyward', 'aeries'];
+const PROVIDERS = ['canvas', 'skyward', 'aeries', 'parent-square'];
 
 /**
  * @typedef {object} CompanionDevSeed

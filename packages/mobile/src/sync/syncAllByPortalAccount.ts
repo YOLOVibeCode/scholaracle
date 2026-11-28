@@ -1,5 +1,38 @@
 import type { IConnectedSource } from '../sources/ConnectedSourceStore';
 
+export interface INamedStudent {
+  readonly id: string;
+  readonly name: string;
+  readonly studentId?: string;
+}
+
+/** Child's name when we have it; otherwise the portal student id. */
+export function displayNameForSource(
+  source: IConnectedSource,
+  students: readonly INamedStudent[]
+): string {
+  const byMongo = source.studentId ? students.find((s) => s.id === source.studentId) : undefined;
+  if (byMongo) return byMongo.name;
+  const byExternal = students.find((s) => s.studentId === source.studentExternalId);
+  return byExternal?.name ?? source.studentExternalId;
+}
+
+export function providerDisplayName(provider: string): string {
+  switch (provider) {
+    case 'aeries':
+      return 'Aeries';
+    case 'skyward':
+      return 'Skyward';
+    case 'canvas':
+      return 'Canvas';
+    case 'parent-square':
+    case 'parentsquare':
+      return 'ParentSquare';
+    default:
+      return provider;
+  }
+}
+
 export function portalAccountGroupKey(source: IConnectedSource): string {
   return source.portalAccountId ?? source.credentialKey;
 }

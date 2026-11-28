@@ -11,11 +11,12 @@ import {
 } from './adapter-aliases';
 
 describe('CANONICAL_BUILTIN_ADAPTER_IDS', () => {
-  it('freezes canvas, skyward, and aeries', () => {
+  it('freezes canvas, skyward, aeries, and parent-square', () => {
     expect(CANONICAL_BUILTIN_ADAPTER_IDS).toEqual({
       canvas: 'canvas',
       skyward: 'skyward',
       aeries: 'aeries',
+      'parent-square': 'parent-square',
     });
   });
 });
@@ -35,6 +36,9 @@ describe('resolveCanonicalAdapterId', () => {
     ['com.aeries.portal', 'aeries'],
     ['com.aeries', 'aeries'],
     ['aeries-browser', 'aeries'],
+    ['parent-square', 'parent-square'],
+    ['parentsquare', 'parent-square'],
+    ['com.local.parent-square', 'parent-square'],
   ] as const)('maps %s → %s', (alias, canonical) => {
     expect(resolveCanonicalAdapterId(alias)).toBe(canonical);
   });
@@ -50,6 +54,7 @@ describe('isLegacyBuiltinAdapterId', () => {
     expect(isLegacyBuiltinAdapterId('canvas')).toBe(false);
     expect(isLegacyBuiltinAdapterId('skyward')).toBe(false);
     expect(isLegacyBuiltinAdapterId('aeries')).toBe(false);
+    expect(isLegacyBuiltinAdapterId('parent-square')).toBe(false);
   });
 
   it('is true for known legacy builtins', () => {
@@ -63,7 +68,7 @@ describe('BUILTIN_ADAPTER_ID_ALIASES', () => {
   it('maps every legacy id to a canonical', () => {
     for (const [alias, canonical] of Object.entries(BUILTIN_ADAPTER_ID_ALIASES)) {
       if (alias === canonical) continue;
-      expect(['canvas', 'skyward', 'aeries']).toContain(canonical);
+      expect(['canvas', 'skyward', 'aeries', 'parent-square']).toContain(canonical);
     }
   });
 });

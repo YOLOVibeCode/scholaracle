@@ -7,7 +7,7 @@
 
 import { ValidationError } from '../../errors';
 
-export const SOURCE_INVITE_PROVIDERS = ['canvas', 'skyward', 'aeries'] as const;
+export const SOURCE_INVITE_PROVIDERS = ['canvas', 'skyward', 'aeries', 'parent-square'] as const;
 export type SourceInviteProvider = (typeof SOURCE_INVITE_PROVIDERS)[number];
 
 export const SOURCE_INVITE_PAYLOAD_KEYS = [
@@ -26,12 +26,14 @@ export const SOURCE_INVITE_ADAPTER_IDS: Readonly<Record<SourceInviteProvider, st
   canvas: 'canvas',
   skyward: 'skyward',
   aeries: 'aeries',
+  'parent-square': 'parent-square',
 };
 
 export const SOURCE_INVITE_PROVIDER_NAMES: Readonly<Record<SourceInviteProvider, string>> = {
   canvas: 'Canvas LMS',
   skyward: 'Skyward Family Access',
   aeries: 'Aeries Parent Portal',
+  'parent-square': 'ParentSquare',
 };
 
 export const SOURCE_INVITE_TOKEN_BYTES = 32;

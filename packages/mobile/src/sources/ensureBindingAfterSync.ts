@@ -8,6 +8,7 @@ const PROVIDER_LABELS: Record<IConnectedSource['provider'], string> = {
   canvas: 'Canvas',
   skyward: 'Skyward',
   aeries: 'Aeries',
+  'parent-square': 'ParentSquare',
 };
 
 export async function ensureBindingAfterSync(params: {

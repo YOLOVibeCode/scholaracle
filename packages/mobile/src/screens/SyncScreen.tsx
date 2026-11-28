@@ -41,17 +41,18 @@ import {
   clearSelectorPatchForHost,
   pickSelectorPatchForSync,
 } from '../sync/servedSelectorPatchesSession';
+import { useSyncKeepAwake } from '../sync/useSyncKeepAwake';
 
 interface ISavedCredential {
   readonly username: string;
   readonly password: string;
   readonly baseUrl: string;
-  readonly provider: 'canvas' | 'skyward' | 'aeries';
+  readonly provider: 'canvas' | 'skyward' | 'aeries' | 'parent-square';
   readonly loginMethod: string;
 }
 
 interface ISyncConfig {
-  readonly provider: 'canvas' | 'skyward' | 'aeries';
+  readonly provider: 'canvas' | 'skyward' | 'aeries' | 'parent-square';
   readonly adapterId: string;
   readonly baseUrl: string;
   readonly studentExternalId: string;
@@ -74,6 +75,7 @@ const ADAPTER_IDS: Record<string, string> = {
   canvas: 'canvas',
   skyward: 'skyward',
   aeries: 'aeries',
+  'parent-square': 'parent-square',
 };
 
 const ADAPTER_VERSION = '0.1.0';
@@ -92,6 +94,7 @@ export function SyncScreen({
   onDone,
   onCancel,
 }: ISyncScreenProps): React.ReactElement {
+  useSyncKeepAwake();
   const driverRef = useRef(new WebViewPageDriver());
   const [syncState, setSyncState] = useState<SyncState>('loading-creds');
   const [credential, setCredential] = useState<ISavedCredential | null>(null);

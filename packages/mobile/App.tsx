@@ -52,6 +52,7 @@ import { usePushTapNavigation } from './src/notifications/usePushTapNavigation';
 import { seedSecureStoreFromDevEnv } from './src/credentials/devCredentialSeed';
 import { resavePortalCredentialsThisDeviceOnlyOnce } from './src/credentials/resavePortalCredentialsThisDeviceOnlyOnce';
 import { connectedSourceStore, type IConnectedSource } from './src/sources/ConnectedSourceStore';
+import { displayNameForSource } from './src/sync/syncAllByPortalAccount';
 import { type IStudentListItem } from './src/api/client';
 import { isDemoDeepLink, DEMO_EMAIL, DEMO_PASSWORD } from './src/demo/demoLogin';
 import { isDiagDeepLink } from './src/demo/diagDeepLink';
@@ -91,6 +92,7 @@ interface INavState {
   readonly student?: IStudentListItem;
   readonly syncSource?: IConnectedSource;
   readonly syncAllSources?: readonly IConnectedSource[];
+  readonly syncAllReturn?: 'settings' | 'dashboard';
   readonly course?: ICourseGrade;
   readonly assignment?: ICourseGradeAssignment;
   readonly sourceInvite?: ISourceInvitePayload;
@@ -300,9 +302,9 @@ function AppContent(): React.ReactElement {
   const startSync = useCallback(async (student: IStudentListItem) => {
     // Never fail silently: this runs from a button as `void startSync()`, so a lookup
     // that hangs or throws used to leave the parent tapping Sync with no response.
-    let source: IConnectedSource | null;
+    let sources: readonly IConnectedSource[];
     try {
-      source = await withTimeout(connectedSourceStore.getForStudentRecord(student), 5000);
+      sources = await withTimeout(connectedSourceStore.listForStudentRecord(student), 5000);
     } catch (err) {
       Alert.alert(
         'Could not start sync',
@@ -310,7 +312,7 @@ function AppContent(): React.ReactElement {
       );
       return;
     }
-    if (!source) {
+    if (sources.length === 0) {
       // Members may request a sync but not connect a portal (sharing-spec §4.2).
       if (!canManagePortals(student.access)) {
         Alert.alert('No portal connected', connectPortalBlockedMessage(student.name));
@@ -323,7 +325,16 @@ function AppContent(): React.ReactElement {
       );
       return;
     }
-    setNav({ view: 'sync', student, syncSource: source });
+    if (sources.length === 1) {
+      setNav({ view: 'sync', student, syncSource: sources[0] });
+      return;
+    }
+    setNav({
+      view: 'sync-all',
+      student,
+      syncAllSources: sources,
+      syncAllReturn: 'dashboard',
+    });
   }, []);
 
   const finishOnboarding = useCallback(
@@ -336,9 +347,18 @@ function AppContent(): React.ReactElement {
         setNav({ view: 'students' });
         return;
       }
-      const source = await connectedSourceStore.getForStudentRecord(first);
-      if (source) {
-        setNav({ view: 'sync', student: first, syncSource: source });
+      const sources = await connectedSourceStore.listForStudentRecord(first);
+      if (sources.length === 1) {
+        setNav({ view: 'sync', student: first, syncSource: sources[0] });
+        return;
+      }
+      if (sources.length > 1) {
+        setNav({
+          view: 'sync-all',
+          student: first,
+          syncAllSources: sources,
+          syncAllReturn: 'dashboard',
+        });
         return;
       }
       setNav({ view: 'dashboard', student: first });
@@ -436,6 +456,7 @@ function AppContent(): React.ReactElement {
       <DashboardScreen
         studentId={nav.student.id}
         studentName={nav.student.name}
+        studentExternalId={nav.student.studentId}
         onSync={() => {
           void startSync(nav.student!);
         }}
@@ -606,22 +627,22 @@ function AppContent(): React.ReactElement {
     return (
       <SettingsScreen
         accessById={accessMapOf(home)}
+        students={home.students}
         onOpenPlan={() => setNav({ view: 'plan' })}
         onBack={() => setNav({ view: 'students' })}
         onOpenNotificationSettings={() => setNav({ view: 'notification-settings' })}
         onSyncAll={(grouped) => {
           if (grouped.length === 0) return;
-          setNav({ view: 'sync-all', syncAllSources: grouped });
+          setNav({ view: 'sync-all', syncAllSources: grouped, syncAllReturn: 'settings' });
         }}
       />
     );
   }
 
   if (nav.view === 'sync-all' && nav.syncAllSources?.length) {
-    const credentialKey = nav.syncAllSources[0]!.credentialKey;
+    const returnView = nav.syncAllReturn === 'dashboard' && nav.student ? 'dashboard' : 'settings';
     return (
       <SyncAllScreen
-        credentialKey={credentialKey}
         items={nav.syncAllSources.map((source) => ({
           config: {
             provider: source.provider,
@@ -632,11 +653,23 @@ function AppContent(): React.ReactElement {
             sourceId: source.sourceId,
             adapterVersion: source.adapterVersion,
           },
-          studentNameHint: source.studentExternalId,
+          studentNameHint: displayNameForSource(source, home.students),
           connectedSource: source,
         }))}
-        onDone={() => setNav({ view: 'settings' })}
-        onCancel={() => setNav({ view: 'settings' })}
+        onDone={() =>
+          setNav(
+            returnView === 'dashboard'
+              ? { view: 'dashboard', student: nav.student }
+              : { view: 'settings' }
+          )
+        }
+        onCancel={() =>
+          setNav(
+            returnView === 'dashboard'
+              ? { view: 'dashboard', student: nav.student }
+              : { view: 'settings' }
+          )
+        }
       />
     );
   }

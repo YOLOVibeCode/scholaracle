@@ -5,12 +5,15 @@
 import type { ICanvasBrowserExtract } from '../extractors/canvas/canvas-extractors';
 import type { ISkywardFullExtract } from '../extractors/skyward/skyward-extractors';
 import type { IAeriesFullExtract } from '../extractors/aeries/aeries-extractors';
+import type { IParentSquareFullExtract } from '../extractors/parent-square/parent-square-extractors';
 import { runCanvasRecipe } from '../recipes/canvas-recipe';
 import { runSkywardRecipe } from '../recipes/skyward-recipe';
 import { runAeriesRecipe } from '../recipes/aeries-recipe';
+import { runParentSquareRecipe } from '../recipes/parent-square-recipe';
 import { transformCanvasExtract } from '../transformers/canvas/canvas-transformer';
 import { transformSkywardExtract } from '../transformers/skyward/skyward-transformer';
 import { transformAeriesExtract } from '../transformers/aeries/aeries-transformer';
+import { transformParentSquareExtract } from '../transformers/parent-square/parent-square-transformer';
 import type { ITransformContext } from '../types';
 import { parseScraperManifest, type IScraperManifest } from './manifest';
 import { runPortalStep } from '../pipeline/runPortalStep';
@@ -82,6 +85,19 @@ function aeriesManifest(): IScraperManifest {
   });
 }
 
+function parentSquareManifest(): IScraperManifest {
+  return parseScraperManifest({
+    id: 'parent-square',
+    name: 'ParentSquare',
+    adapterId: 'parent-square',
+    version: CORE_VERSION,
+    hosts: ['*.parentsquare.com'],
+    entities: ['message', 'eventSeries', 'course', 'studentProfile'],
+    entry: 'builtin:parent-square',
+    publisher: 'scholaracle',
+  });
+}
+
 export const canvasBuiltinModule: IScraperModule = {
   metadata: canvasManifest(),
   async scrape(host: IScraperHost): Promise<Record<string, unknown>> {
@@ -138,10 +154,29 @@ export const aeriesBuiltinModule: IScraperModule = {
   },
 };
 
+export const parentSquareBuiltinModule: IScraperModule = {
+  metadata: parentSquareManifest(),
+  async scrape(host: IScraperHost): Promise<Record<string, unknown>> {
+    host.progress({
+      phase: 'scraping',
+      message: 'Running ParentSquare recipe',
+      timestamp: new Date().toISOString(),
+    });
+    const extract = await runPortalStep(host, 'parent-square.extract', async () =>
+      runParentSquareRecipe(host.driver, host.config.baseUrl)
+    );
+    return extract as unknown as Record<string, unknown>;
+  },
+  transform(raw: Record<string, unknown>, ctx: ITransformContext) {
+    return transformParentSquareExtract(raw as unknown as IParentSquareFullExtract, ctx);
+  },
+};
+
 export const BUILTIN_MODULES_BY_ADAPTER: Readonly<Record<string, IScraperModule>> = {
   canvas: canvasBuiltinModule,
   skyward: skywardBuiltinModule,
   aeries: aeriesBuiltinModule,
+  'parent-square': parentSquareBuiltinModule,
 };
 
 /** Returns all builtin scraper modules as an array. */

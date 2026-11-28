@@ -2,7 +2,6 @@
 
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { apiClient } from '@/lib/api/client';
 import {
   Sheet,
   SheetContent,
@@ -26,7 +25,7 @@ const PROVIDERS = [
   { id: 'canvas', name: 'Canvas LMS', adapterId: 'canvas', available: true },
   { id: 'skyward', name: 'Skyward', adapterId: 'skyward', available: true },
   { id: 'aeries', name: 'Aeries', adapterId: 'aeries', available: true },
-  { id: 'google', name: 'Google Classroom', adapterId: 'com.google.classroom', available: true },
+  { id: 'parent-square', name: 'ParentSquare', adapterId: 'parent-square', available: true },
 ] as const;
 
 export function ConnectSourceWizard({
@@ -63,6 +62,10 @@ export function ConnectSourceWizard({
   const handleStep1Next = (p: typeof PROVIDERS[number]) => {
     if (!p.available) return;
     setProvider(p);
+    if (p.id === 'parent-square') {
+      setDataTypes(['calendar', 'messages']);
+      if (!portalBaseUrl.trim()) setPortalBaseUrl('https://www.parentsquare.com');
+    }
     setStep(2);
   };
 
@@ -209,49 +212,6 @@ export function ConnectSourceWizard({
 
           {step === 3 && provider && (
             <>
-              {provider.id === 'google' ? (
-                <>
-                  <p className="text-sm text-gray-600 dark:text-gray-400">
-                    Connect your Google account to sync Google Classroom courses and assignments.
-                  </p>
-                  <Button
-                    type="button"
-                    disabled={submitting}
-                    onClick={async () => {
-                      if (!provider) return;
-                      setSubmitting(true);
-                      const { sourcesApi } = await import('@/lib/api/sources');
-                      const payload: IAddSourceRequest = {
-                        provider: 'google-classroom',
-                        adapterId: 'com.google.classroom',
-                        displayName: displayName || provider.name,
-                        schedule: 'every_6h',
-                        dataTypes: ['grades', 'assignments', 'calendar'],
-                      };
-                      const result = await sourcesApi.addToStudent(studentId, payload);
-                      if (result) {
-                        try {
-                          const { url } = await apiClient.get<{ url: string }>(
-                            `/oauth/google/authorize?studentId=${encodeURIComponent(studentId)}&sourceId=${encodeURIComponent(result.id)}&returnUrl=1`
-                          );
-                          onConnected?.();
-                          handleClose();
-                          window.location.href = url;
-                          return;
-                        } catch {
-                          setSubmitting(false);
-                        }
-                      }
-                      setSubmitting(false);
-                    }}
-                    data-testid="button-google-authorize"
-                    className="w-full"
-                  >
-                    {submitting ? 'Connecting...' : 'Authorize with Google'}
-                  </Button>
-                </>
-              ) : (
-                <>
                   {/* Canvas API token (optional) */}
                   {provider.id === 'canvas' && (
                     <div className="space-y-3">
@@ -293,8 +253,10 @@ export function ConnectSourceWizard({
                       )}
                     </div>
                   )}
-                  {/* Skyward / Aeries: portal login is on-device only */}
-                  {(provider.id === 'skyward' || provider.id === 'aeries') && (
+                  {/* Skyward / Aeries / ParentSquare: portal login is on-device only */}
+                  {(provider.id === 'skyward' ||
+                    provider.id === 'aeries' ||
+                    provider.id === 'parent-square') && (
                     <div className="rounded-lg border border-blue-200 bg-blue-50 dark:bg-blue-950 dark:border-blue-800 p-4 space-y-2">
                       <p className="text-sm font-semibold text-blue-800 dark:text-blue-200">
                         Portal login happens in the Scholarmancy mobile app
@@ -315,8 +277,6 @@ export function ConnectSourceWizard({
                       Next
                     </Button>
                   </div>
-                </>
-              )}
             </>
           )}
 
@@ -343,7 +303,7 @@ export function ConnectSourceWizard({
               <div className="space-y-2">
                 <Label>Data to sync</Label>
                 <div className="flex gap-2 flex-wrap">
-                  {['grades', 'assignments', 'calendar', 'attendance'].map((t) => (
+                  {['grades', 'assignments', 'calendar', 'attendance', 'messages'].map((t) => (
                     <label key={t} className="flex items-center gap-1">
                       <input
                         type="checkbox"

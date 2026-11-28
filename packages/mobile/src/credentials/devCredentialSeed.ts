@@ -17,7 +17,7 @@ import { buildCredentialKey } from '../sources/ConnectedSourceStore';
 const DEV_SEED_FLAG = 'slc_dev_creds_seeded_v1';
 
 export interface ICompanionDevPortalSeed {
-  readonly provider: 'canvas' | 'skyward' | 'aeries';
+  readonly provider: 'canvas' | 'skyward' | 'aeries' | 'parent-square';
   readonly baseUrl: string;
   readonly username: string;
   readonly password: string;
@@ -40,7 +40,7 @@ function seedFromProcessEnv(): ICompanionDevPortalSeed | null {
   const sourceId = process.env['COMPANION_SOURCE_ID']?.trim() ?? 'dev-source';
 
   if (!provider || !baseUrl || !username || !password) return null;
-  if (!['canvas', 'skyward', 'aeries'].includes(provider)) return null;
+  if (!['canvas', 'skyward', 'aeries', 'parent-square'].includes(provider)) return null;
 
   return { provider, baseUrl, username, password, studentExternalId, sourceId };
 }

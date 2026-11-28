@@ -18,7 +18,13 @@ import {
 import * as Notifications from 'expo-notifications';
 import { useAuth } from '../auth/AuthContext';
 import { connectedSourceStore, type IConnectedSource } from '../sources/ConnectedSourceStore';
-import { groupSourcesByPortalAccount, portalAccountGroupKey } from '../sync/syncAllByPortalAccount';
+import {
+  displayNameForSource,
+  groupSourcesByPortalAccount,
+  portalAccountGroupKey,
+  providerDisplayName,
+  type INamedStudent,
+} from '../sync/syncAllByPortalAccount';
 import { STORE_LEGAL_URLS } from '../store/legalUrls';
 import {
   DISCONNECT_LOCAL_LABEL,
@@ -45,6 +51,8 @@ interface ISettingsScreenProps {
    */
   readonly accessById?: ReadonlyMap<string, StudentAccess>;
   onSyncAll?(sources: readonly IConnectedSource[]): void;
+  /** Used to label portal rows with the child's name instead of a portal id. */
+  readonly students?: readonly INamedStudent[];
   /** Opens the read-only Plan & usage screen (parent sessions only). */
   onOpenPlan?(): void;
   /** Parent sessions: opens the notification preferences screen. */
@@ -56,6 +64,7 @@ export function SettingsScreen({
   hideHousehold = false,
   accessById,
   onSyncAll,
+  students = [],
   onOpenPlan,
   onOpenNotificationSettings,
 }: ISettingsScreenProps): React.ReactElement {
@@ -190,37 +199,50 @@ export function SettingsScreen({
                 <Text style={styles.emptyText}>No portals connected on this device.</Text>
               </View>
             ) : (
-              [...groupSourcesByPortalAccount(sources).entries()].map(([groupKey, grouped]) => (
-                <View key={groupKey} style={styles.card}>
-                  <Text style={styles.sourceName}>{grouped[0]?.provider ?? 'Portal'}</Text>
-                  <Text style={styles.sourceSub}>{grouped[0]?.institutionExternalId}</Text>
-                  {grouped.map((source) => (
-                    <Text key={source.sourceId} style={styles.sourceSub}>
-                      Student: {source.studentExternalId}
+              <>
+                {onSyncAll && sources.length > 0 ? (
+                  <TouchableOpacity
+                    style={styles.syncAllBtn}
+                    onPress={() => onSyncAll(sources)}
+                    testID="button-sync-everyone"
+                  >
+                    <Text style={styles.syncAllText}>Sync everyone</Text>
+                  </TouchableOpacity>
+                ) : null}
+                {[...groupSourcesByPortalAccount(sources).entries()].map(([groupKey, grouped]) => (
+                  <View key={groupKey} style={styles.card}>
+                    <Text style={styles.sourceName}>
+                      {providerDisplayName(grouped[0]?.provider ?? 'Portal')}
                     </Text>
-                  ))}
-                  {onSyncAll && grouped.length > 1 ? (
-                    <TouchableOpacity
-                      style={styles.syncAllBtn}
-                      onPress={() => onSyncAll(grouped)}
-                      testID={`button-sync-all-${portalAccountGroupKey(grouped[0]!)}`}
-                    >
-                      <Text style={styles.syncAllText}>Sync all ({grouped.length})</Text>
-                    </TouchableOpacity>
-                  ) : null}
-                  {grouped.map((source) => (
-                    <View key={source.sourceId} style={styles.sourceRow}>
+                    <Text style={styles.sourceSub}>{grouped[0]?.institutionExternalId}</Text>
+                    {grouped.map((source) => (
+                      <Text key={source.sourceId} style={styles.sourceSub}>
+                        {displayNameForSource(source, students)}
+                      </Text>
+                    ))}
+                    {onSyncAll && grouped.length > 1 ? (
                       <TouchableOpacity
-                        style={styles.disconnectBtn}
-                        onPress={() => handleDisconnect(source)}
-                        testID={`button-disconnect-${source.sourceId}`}
+                        style={styles.syncAllBtn}
+                        onPress={() => onSyncAll(grouped)}
+                        testID={`button-sync-all-${portalAccountGroupKey(grouped[0]!)}`}
                       >
-                        <Text style={styles.disconnectText}>Disconnect</Text>
+                        <Text style={styles.syncAllText}>Sync all ({grouped.length})</Text>
                       </TouchableOpacity>
-                    </View>
-                  ))}
-                </View>
-              ))
+                    ) : null}
+                    {grouped.map((source) => (
+                      <View key={source.sourceId} style={styles.sourceRow}>
+                        <TouchableOpacity
+                          style={styles.disconnectBtn}
+                          onPress={() => handleDisconnect(source)}
+                          testID={`button-disconnect-${source.sourceId}`}
+                        >
+                          <Text style={styles.disconnectText}>Disconnect</Text>
+                        </TouchableOpacity>
+                      </View>
+                    ))}
+                  </View>
+                ))}
+              </>
             )}
           </>
         )}

@@ -70,6 +70,11 @@ export { runAeriesRecipe } from './recipes/aeries-recipe';
 export type { IRunAeriesRecipeOptions } from './recipes/aeries-recipe';
 export { transformAeriesExtract } from './transformers/aeries/aeries-transformer';
 
+// ParentSquare
+export * from './extractors/parent-square/parent-square-extractors';
+export { runParentSquareRecipe, parentSquarePortalBase } from './recipes/parent-square-recipe';
+export { transformParentSquareExtract } from './transformers/parent-square/parent-square-transformer';
+
 // Portal selector tables (v1 JSON + defaults for page functions)
 export { AERIES_SELECTORS_V1 } from './selectors/aeriesV1';
 export { SKYWARD_SELECTORS_V1 } from './selectors/skywardV1';
@@ -154,6 +159,7 @@ export {
   canvasBuiltinModule,
   skywardBuiltinModule,
   aeriesBuiltinModule,
+  parentSquareBuiltinModule,
   BUILTIN_ALIAS_TO_ADAPTER,
   BUILTIN_ADAPTER_ID_ALIASES,
   BUILTIN_MODULES_BY_ADAPTER,

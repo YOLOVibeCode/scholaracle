@@ -1524,6 +1524,7 @@ export function ingestV1Router(config: IIngestV1RouterConfig): Router {
           committedAt,
           coverage: committedRun.coverage,
           opCount: committedRun.opCount,
+          actorUserId: existingRun.actorUserId?.toString() ?? actorUserId,
         });
 
         const skeletonHash = parseOptionalSkeletonHash(req.body?.skeletonHash);

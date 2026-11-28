@@ -33,7 +33,7 @@ import { extractHostname } from '../utils/urlNormalize';
 import type { ISourceInvitePayload } from '@scholaracle/contracts';
 import { connectSourceInitialState } from '../install/connectSourceInitialState';
 
-type Provider = 'canvas' | 'skyward' | 'aeries';
+type Provider = 'canvas' | 'skyward' | 'aeries' | 'parent-square';
 
 interface IProviderInfo {
   readonly id: Provider;
@@ -59,6 +59,12 @@ const PROVIDERS: IProviderInfo[] = [
     id: 'aeries',
     name: 'Aeries Parent Portal',
     urlPlaceholder: 'https://yourschool.aeries.net',
+    loginMethod: 'direct',
+  },
+  {
+    id: 'parent-square',
+    name: 'ParentSquare',
+    urlPlaceholder: 'https://www.parentsquare.com',
     loginMethod: 'direct',
   },
 ];
