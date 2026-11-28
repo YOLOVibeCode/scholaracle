@@ -5,12 +5,12 @@
  */
 
 import type { Db } from 'mongodb';
-import type { IEmailDigestPendingItem } from '@scholaracle/database';
+import { StudentRepository, type IEmailDigestPendingItem } from '@scholaracle/database';
 import { logger } from '../logger';
-import { buildDigestEmail } from '@scholaracle/agents';
+import { buildDigestEmail, slcRowsOfChildren } from '@scholaracle/agents';
 import type { IEmailTransport, IDigestInsightService, IDigestSender } from './interfaces';
 import type { ICommunicationLogData } from '@scholaracle/database';
-import { fetchGradeBlocksForUser } from '../shared/grade-block-fetcher';
+import { fetchGradeBlocks } from '../shared/grade-block-fetcher';
 
 export class DigestSender implements IDigestSender {
   constructor(
@@ -21,7 +21,7 @@ export class DigestSender implements IDigestSender {
     private readonly _dashboardBaseUrl: string,
     private readonly _digestRepo: {
       findByUserId(userId: string): Promise<readonly IEmailDigestPendingItem[]>;
-      deleteByUserId(userId: string): Promise<number | void>;
+      deleteByIds(ids: readonly string[]): Promise<number | void>;
     },
     private readonly _commLogRepo: {
       create(log: ICommunicationLogData): Promise<unknown>;
@@ -38,49 +38,59 @@ export class DigestSender implements IDigestSender {
     if (itemFilter) items = items.filter(itemFilter);
     if (items.length === 0) return;
 
-    const byRecipient = new Map<string, IEmailDigestPendingItem[]>();
+    const byRecipientAndChild = new Map<string, IEmailDigestPendingItem[]>();
     for (const item of items) {
       if (allowedRecipients && !allowedRecipients.includes(item.recipientEmail)) continue;
-      const list = byRecipient.get(item.recipientEmail) ?? ([] as IEmailDigestPendingItem[]);
+      const key = `${item.recipientEmail.toLowerCase()}\n${item.studentId ?? ''}`;
+      const list = byRecipientAndChild.get(key) ?? ([] as IEmailDigestPendingItem[]);
       list.push(item);
-      byRecipient.set(item.recipientEmail, list);
+      byRecipientAndChild.set(key, list);
     }
 
-    const grades = await this._fetchGradeBlocks(userId);
+    const sentIds: string[] = [];
+    const gradesCache = new Map<string, import('@scholaracle/agents').IGradeBlock[]>();
 
-    for (const [recipientEmail, recipientItems] of byRecipient) {
+    for (const recipientItems of byRecipientAndChild.values()) {
       const first = recipientItems[0];
+      if (!first) continue;
+      const recipientEmail = first.recipientEmail;
       const dashboardUrl =
-        first?.dashboardUrl ??
+        first.dashboardUrl ??
         (this._dashboardBaseUrl ? `${this._dashboardBaseUrl}/dashboard` : undefined);
 
       let aiInsight: string | undefined;
       if (this._insightService) {
         try {
-          aiInsight = await this._insightService.generateInsight(
-            recipientItems,
-            first?.studentName
-          );
+          aiInsight = await this._insightService.generateInsight(recipientItems, first.studentName);
         } catch {
           // best-effort
         }
       }
 
+      const childKey = first.studentId ?? '';
+      let grades = gradesCache.get(childKey);
+      if (grades === undefined) {
+        grades = await this._fetchGradeBlocksForChild(first.studentId);
+        gradesCache.set(childKey, grades);
+      }
+
       const { subject, html } = buildDigestEmail({
         items: recipientItems,
         dashboardUrl,
-        studentName: first?.studentName,
-        recipientType: first?.recipientType,
+        studentName: first.studentName,
+        recipientType: first.recipientType,
         aiInsight,
         grades,
         baseUrl: this._dashboardBaseUrl?.replace(/\/$/, '') ?? undefined,
-        studentId: first?.studentId,
+        studentId: first.studentId,
       });
       const text = `${recipientItems.length} alert(s). View your dashboard for details.`;
       const isPreview = recipientItems.some((item) => item.preview);
+      const ids = recipientItems
+        .map((item) => item._id)
+        .filter((id): id is string => typeof id === 'string' && id !== '');
 
       if (isPreview) {
-        // Preview mode: store in history but don't send
         await this._commLogRepo.create({
           userId,
           channel: 'email' as const,
@@ -94,8 +104,9 @@ export class DigestSender implements IDigestSender {
           triggeredBy: 'user_action',
           templateName: 'email_digest',
           relatedEntityType: 'student',
-          relatedEntityId: first?.studentId,
+          relatedEntityId: first.studentId,
         });
+        sentIds.push(...ids);
         continue;
       }
 
@@ -120,8 +131,9 @@ export class DigestSender implements IDigestSender {
           triggeredBy: 'scheduled',
           templateName: 'email_digest',
           relatedEntityType: 'student',
-          relatedEntityId: first?.studentId,
+          relatedEntityId: first.studentId,
         });
+        sentIds.push(...ids);
       } catch (err) {
         logger.error({ err, recipientEmail, job: 'email-digest' }, 'failed to send digest');
         await this._commLogRepo
@@ -139,17 +151,33 @@ export class DigestSender implements IDigestSender {
             triggeredBy: 'scheduled',
             templateName: 'email_digest',
             relatedEntityType: 'student',
-            relatedEntityId: first?.studentId,
+            relatedEntityId: first.studentId,
           })
           .catch(() => {});
       }
     }
-    await this._digestRepo.deleteByUserId(userId);
+    if (sentIds.length > 0) {
+      await this._digestRepo.deleteByIds(sentIds);
+    }
   }
 
-  private async _fetchGradeBlocks(
-    userId: string
+  private async _fetchGradeBlocksForChild(
+    studentId: string | undefined
   ): Promise<import('@scholaracle/agents').IGradeBlock[]> {
-    return fetchGradeBlocksForUser(this._database, userId, this._dashboardBaseUrl ?? '');
+    if (!studentId || typeof this._database?.collection !== 'function') return [];
+    try {
+      const student = await new StudentRepository(this._database).findById(studentId);
+      if (!student) return [];
+      const rows = await slcRowsOfChildren(this._database, student.dataUserId(), [student]);
+      if (rows.length === 0) return [];
+      return fetchGradeBlocks(
+        this._database,
+        { deletedAt: null, $or: rows },
+        studentId,
+        this._dashboardBaseUrl ?? ''
+      );
+    } catch {
+      return [];
+    }
   }
 }
