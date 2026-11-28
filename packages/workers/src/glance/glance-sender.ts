@@ -3,7 +3,7 @@ import type { IEmailTransport } from '@scholaracle/agents';
 import { buildGlanceEmail } from '@scholaracle/agents';
 import type { ICommunicationLogData } from '@scholaracle/database';
 import type { GlanceInsightService, IGlanceInsightInput } from '@scholaracle/agents';
-import { fetchGlanceData } from './glance-data-fetcher';
+import { fetchGlanceData, type IGlanceChild } from './glance-data-fetcher';
 import { logger } from '../logger';
 
 export class GlanceSender {
@@ -21,18 +21,12 @@ export class GlanceSender {
 
   async sendGlanceForStudent(
     userId: string,
-    studentId: string,
-    studentName: string,
+    child: IGlanceChild,
     recipientEmail: string,
     recipientType?: 'parent' | 'student'
   ): Promise<void> {
-    const data = await fetchGlanceData(
-      this._database,
-      userId,
-      studentId,
-      studentName,
-      this._dashboardBaseUrl ?? ''
-    );
+    const { id: studentId, name: studentName } = child;
+    const data = await fetchGlanceData(this._database, child, this._dashboardBaseUrl ?? '');
 
     let aiInsight: string | undefined;
     if (this._insightService) {

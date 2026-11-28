@@ -6,6 +6,7 @@
 export { createMongoTodaySource, type IMongoTodaySourceConfig } from './mongoTodaySource';
 export { loadStudentMaterials, type ILoadStudentMaterialsParams } from './loadStudentMaterials';
 export { slcStudentFilter } from './slcStudentFilter';
+export { slcRowsOfChildren } from './slcStudentRows';
 export {
   DUE_SOON_MS,
   DONE_STATUSES,
