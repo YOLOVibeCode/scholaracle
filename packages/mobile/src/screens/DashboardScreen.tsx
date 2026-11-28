@@ -22,6 +22,10 @@ import type {
   IStudentMaterialsResponse,
 } from '@scholaracle/contracts';
 import { openURL } from 'expo-linking';
+import { connectedSourceStore, type IConnectedSource } from '../sources/ConnectedSourceStore';
+import { providerDisplayName } from '../sync/syncAllByPortalAccount';
+
+const MANAGE_SOURCES_URL = 'https://scholarmancy.com/dashboard/sources';
 
 interface IDashboardData {
   readonly assignments: IAssignmentItem[];
@@ -37,6 +41,8 @@ interface IDashboardScreenProps {
   /** Mongo `id` from GET /api/students — used for all API calls. */
   readonly studentId: string;
   readonly studentName: string;
+  /** External (portal) student id, when known. */
+  readonly studentExternalId?: string;
   onSync(): void;
   onBack(): void;
   onOpenCourse(course: ICourseGrade): void;
@@ -51,6 +57,7 @@ interface IDashboardScreenProps {
 export function DashboardScreen({
   studentId,
   studentName,
+  studentExternalId,
   onSync,
   onBack,
   onOpenCourse,
@@ -65,6 +72,7 @@ export function DashboardScreen({
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<DashboardTab>('grades');
   const [expandedDocId, setExpandedDocId] = useState<string | null>(null);
+  const [childSources, setChildSources] = useState<readonly IConnectedSource[]>([]);
 
   const load = useCallback(
     async (silent = false) => {
@@ -104,6 +112,12 @@ export function DashboardScreen({
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    void connectedSourceStore
+      .listForStudentRecord({ id: studentId, studentId: studentExternalId })
+      .then(setChildSources);
+  }, [studentId, studentExternalId]);
 
   const handleRefresh = (): void => {
     setIsRefreshing(true);
@@ -172,6 +186,28 @@ export function DashboardScreen({
             <Text style={styles.syncText}>Sync</Text>
           </TouchableOpacity>
         </View>
+      </View>
+
+      <View style={styles.card} testID="child-sources">
+        {childSources.length === 0 ? (
+          <Text style={styles.cardSub}>No portals on this phone yet.</Text>
+        ) : (
+          childSources.map((source) => (
+            <Text
+              key={source.sourceId}
+              style={styles.sourceLine}
+              testID={`child-source-${source.sourceId}`}
+            >
+              {providerDisplayName(source.provider)}
+            </Text>
+          ))
+        )}
+        <TouchableOpacity
+          onPress={() => void openURL(MANAGE_SOURCES_URL)}
+          testID="link-manage-sources-website"
+        >
+          <Text style={styles.manageLink}>Manage on website</Text>
+        </TouchableOpacity>
       </View>
 
       <View style={styles.tabs}>
@@ -475,6 +511,8 @@ const styles = StyleSheet.create({
   cardRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   cardTitle: { flex: 1, fontSize: 15, fontWeight: '600', color: '#1a1a2e', marginRight: 8 },
   cardSub: { fontSize: 13, color: '#6c757d', marginTop: 3 },
+  sourceLine: { fontSize: 15, fontWeight: '600', color: '#1a1a2e', marginTop: 2 },
+  manageLink: { fontSize: 14, color: '#4361ee', fontWeight: '600', marginTop: 8 },
   statusBadge: { fontSize: 12, fontWeight: '600' },
   gradeBadge: { fontSize: 16, fontWeight: '700', color: '#4361ee' },
   chevron: { color: '#adb5bd', fontSize: 22, marginLeft: 8 },

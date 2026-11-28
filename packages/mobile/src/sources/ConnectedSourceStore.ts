@@ -20,15 +20,33 @@ export interface IConnectedSource {
   readonly adapterVersion: string;
 }
 
+export interface IConnectedStudentRef {
+  readonly id: string;
+  readonly studentId?: string;
+}
+
 export interface IConnectedSourceStore {
   list(): Promise<readonly IConnectedSource[]>;
   getForStudent(studentExternalId: string): Promise<IConnectedSource | null>;
-  getForStudentRecord(student: {
-    readonly id: string;
-    readonly studentId?: string;
-  }): Promise<IConnectedSource | null>;
+  getForStudentRecord(student: IConnectedStudentRef): Promise<IConnectedSource | null>;
+  listForStudentRecord(student: IConnectedStudentRef): Promise<readonly IConnectedSource[]>;
   upsert(source: IConnectedSource): Promise<void>;
   remove(sourceId: string): Promise<void>;
+}
+
+/** True when a registry row belongs to the student. */
+export function sourceBelongsToStudent(
+  source: IConnectedSource,
+  student: IConnectedStudentRef
+): boolean {
+  if (source.studentId !== undefined && source.studentId !== '') {
+    return source.studentId === student.id;
+  }
+  return (
+    student.studentId !== undefined &&
+    student.studentId !== '' &&
+    source.studentExternalId === student.studentId
+  );
 }
 
 export class ConnectedSourceStore implements IConnectedSourceStore {
@@ -49,17 +67,14 @@ export class ConnectedSourceStore implements IConnectedSourceStore {
     return all.find((s) => s.studentExternalId === studentExternalId) ?? null;
   }
 
-  async getForStudentRecord(student: {
-    readonly id: string;
-    readonly studentId?: string;
-  }): Promise<IConnectedSource | null> {
+  async listForStudentRecord(student: IConnectedStudentRef): Promise<readonly IConnectedSource[]> {
     const all = await this.list();
-    return (
-      all.find((s) => s.studentId === student.id) ??
-      (student.studentId
-        ? (all.find((s) => s.studentExternalId === student.studentId) ?? null)
-        : null)
-    );
+    return all.filter((s) => sourceBelongsToStudent(s, student));
+  }
+
+  async getForStudentRecord(student: IConnectedStudentRef): Promise<IConnectedSource | null> {
+    const matches = await this.listForStudentRecord(student);
+    return matches[0] ?? null;
   }
 
   async upsert(source: IConnectedSource): Promise<void> {

@@ -41,6 +41,7 @@ import {
   clearSelectorPatchForHost,
   pickSelectorPatchForSync,
 } from '../sync/servedSelectorPatchesSession';
+import { useSyncKeepAwake } from '../sync/useSyncKeepAwake';
 
 interface ISavedCredential {
   readonly username: string;
@@ -93,6 +94,7 @@ export function SyncScreen({
   onDone,
   onCancel,
 }: ISyncScreenProps): React.ReactElement {
+  useSyncKeepAwake();
   const driverRef = useRef(new WebViewPageDriver());
   const [syncState, setSyncState] = useState<SyncState>('loading-creds');
   const [credential, setCredential] = useState<ISavedCredential | null>(null);

@@ -12,7 +12,11 @@
  */
 
 import * as SecureStore from 'expo-secure-store';
-import { connectedSourceStore, type IConnectedSource } from '../sources/ConnectedSourceStore';
+import {
+  connectedSourceStore,
+  sourceBelongsToStudent,
+  type IConnectedSource,
+} from '../sources/ConnectedSourceStore';
 import { runLedger } from '../ledger/RunLedger';
 
 export interface IStudentIdentity {
@@ -42,20 +46,7 @@ export interface IStudentLocalPurgeResult {
   readonly ledgerStudentIds: readonly string[];
 }
 
-/** True when a registry row belongs to the student (same match as getForStudentRecord). */
-export function sourceBelongsToStudent(
-  source: IConnectedSource,
-  student: IStudentIdentity
-): boolean {
-  if (source.studentId !== undefined && source.studentId !== '') {
-    return source.studentId === student.id;
-  }
-  return (
-    student.studentId !== undefined &&
-    student.studentId !== '' &&
-    source.studentExternalId === student.studentId
-  );
-}
+export { sourceBelongsToStudent } from '../sources/ConnectedSourceStore';
 
 /** Removes one portal source locally; keeps a credential another source still needs. */
 export async function removeSourceLocally(
