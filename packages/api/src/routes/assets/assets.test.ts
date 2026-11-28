@@ -176,20 +176,24 @@ describe('Asset serve router — HTTP caching', () => {
     expect(res.body.code).toBe('NOT_FOUND');
   });
 
-  it('lets a student JWT download an asset in the parent owner partition', async () => {
+  async function studentJwtForChild(
+    name: string,
+    portalId: string,
+    email: string
+  ): Promise<string> {
     const { StudentRepository, UserRepository } = await import('@scholaracle/database');
     const studentRepo = new StudentRepository(database);
     const profile = await studentRepo.create({
       userId: testUserId,
-      name: 'Emma Asset',
-      studentId: 'demo-emma-asset',
+      name,
+      studentId: portalId,
     });
     const studentMongoId = profile._id!.toString();
     const passwordHash = await UserRepository.hashPassword('password');
     const studentUser = await new UserRepository(database).create({
-      email: 'emma.asset@example.com',
+      email,
       passwordHash,
-      name: 'Emma Asset',
+      name,
       role: 'student',
       studentId: studentMongoId,
     });
@@ -200,13 +204,34 @@ describe('Asset serve router — HTTP caching', () => {
         createdAt: new Date(),
       },
     });
+    const login = await new AuthService(database).login(email, 'password');
+    if (!login.success || !login.token) throw new Error('student login failed');
+    return login.token;
+  }
 
-    const login = await new AuthService(database).login('emma.asset@example.com', 'password');
-    expect(login.success).toBe(true);
-
+  it("does not let a student JWT download a household file that is not this child's", async () => {
+    const token = await studentJwtForChild(
+      'Emma Asset',
+      'demo-emma-asset',
+      'emma.asset@example.com'
+    );
     const res = await request(app)
       .get(`/api/assets/${assetId}`)
-      .set('Authorization', `Bearer ${login.token}`);
+      .set('Authorization', `Bearer ${token}`);
+    expect(res.status).toBe(404);
+  });
+
+  it('lets a student JWT download a file that belongs to that child', async () => {
+    const token = await studentJwtForChild('Kai Asset', 'demo-kai-asset', 'kai.asset@example.com');
+    await database.collection('slc_course_materials').insertOne({
+      userId: testUserId,
+      deletedAt: null,
+      externalId: 'canvas-file-1',
+      studentExternalId: 'demo-kai-asset',
+    });
+    const res = await request(app)
+      .get(`/api/assets/${assetId}`)
+      .set('Authorization', `Bearer ${token}`);
     expect(res.status).toBe(200);
   });
 
