@@ -49,6 +49,7 @@ interface IStudentDataSource {
   readonly lastScraped?: Date;
   readonly lastSuccess?: Date;
   readonly lastSuccessAt?: Date;
+  readonly lastSyncedByUserId?: string;
 }
 
 /** Minimal student document shape. */
@@ -59,9 +60,9 @@ interface IStudentRecord {
   readonly dataSources?: readonly IStudentDataSource[];
 }
 
-/** The last stale-sync email an account owner was sent. One document per owner. */
+/** The last stale-sync email a person was sent. One document per recipient. */
 interface IStaleAlertRecord {
-  /** The owner's user id, as a string. */
+  /** The recipient's user id, as a string. */
   readonly _id: string;
   readonly alertedAt: Date;
   /** The sources that email named: `<student id>:<source id>`. */
@@ -255,13 +256,14 @@ export class SyncStalenessMonitor {
     const students = this._db.collection('students');
     const allStudents = (await students.find({}).toArray()) as unknown as IStudentRecord[];
 
-    const staleByOwner = new Map<
-      string,
-      {
-        ownerUserId: string;
-        staleSources: IStaleSourceLine[];
-      }
-    >();
+    const staleByRecipient = new Map<string, IStaleSourceLine[]>();
+
+    const addLine = (recipientUserId: string, line: IStaleSourceLine): void => {
+      const list = staleByRecipient.get(recipientUserId) ?? [];
+      if (list.some((existing) => existing.key === line.key)) return;
+      list.push(line);
+      staleByRecipient.set(recipientUserId, list);
+    };
 
     for (const student of allStudents) {
       const sources = student.dataSources ?? [];
@@ -269,35 +271,40 @@ export class SyncStalenessMonitor {
         if (ds.enabled === false) continue;
 
         if (isDataSourceStale(ds, staleThreshold)) {
-          const ownerKey = String(student.userId);
-          if (!staleByOwner.has(ownerKey)) {
-            staleByOwner.set(ownerKey, { ownerUserId: ownerKey, staleSources: [] });
-          }
-          staleByOwner.get(ownerKey)!.staleSources.push({
+          const line: IStaleSourceLine = {
             key: staleSourceKey(student, ds),
             studentName: student.name ?? 'Unknown Student',
             sourceName: ds.displayName ?? ds.pluginId ?? 'Unknown Source',
             lastSynced: latestSyncDate(ds),
-          });
+          };
+          const ownerKey = String(student.userId);
+          addLine(ownerKey, line);
+          const lastSyncer = ds.lastSyncedByUserId?.trim() ?? '';
+          if (lastSyncer !== '' && lastSyncer !== ownerKey) {
+            addLine(lastSyncer, line);
+          }
         }
       }
     }
 
-    if (staleByOwner.size === 0) return;
+    if (staleByRecipient.size === 0) return;
 
     const alerts = this._db.collection<IStaleAlertRecord>(STALE_ALERTS_COLLECTION);
-    const lastAlertByOwner = new Map<string, IStaleAlertRecord>();
-    for (const record of await alerts.find({ _id: { $in: [...staleByOwner.keys()] } }).toArray()) {
-      lastAlertByOwner.set(record._id, record);
+    const lastAlertByRecipient = new Map<string, IStaleAlertRecord>();
+    for (const record of await alerts
+      .find({ _id: { $in: [...staleByRecipient.keys()] } })
+      .toArray()) {
+      lastAlertByRecipient.set(record._id, record);
     }
 
     const users = this._db.collection('users');
-    for (const [ownerKey, info] of staleByOwner) {
-      if (!hasNewsSinceLastAlert(lastAlertByOwner.get(ownerKey), info.staleSources)) continue;
+    const thresholdHours = Math.round(this._thresholdMs / 3_600_000);
+    for (const [recipientKey, staleSources] of staleByRecipient) {
+      if (!hasNewsSinceLastAlert(lastAlertByRecipient.get(recipientKey), staleSources)) continue;
 
-      let owner: Record<string, unknown> | null = null;
+      let recipient: Record<string, unknown> | null = null;
       try {
-        owner = (await users.findOne({ _id: new ObjectId(ownerKey) })) as Record<
+        recipient = (await users.findOne({ _id: new ObjectId(recipientKey) })) as Record<
           string,
           unknown
         > | null;
@@ -305,42 +312,42 @@ export class SyncStalenessMonitor {
         continue;
       }
 
-      if (!owner?.['email']) {
-        logger.warn({ ownerKey, job: 'staleness-monitor' }, 'owner has no email - skipping alert');
+      if (!recipient?.['email']) {
+        logger.warn(
+          { recipientKey, job: 'staleness-monitor' },
+          'recipient has no email - skipping alert'
+        );
         continue;
       }
 
-      const email = owner['email'] as string;
-      const ownerName = (owner['name'] as string) ?? 'Parent';
-      const thresholdHours = Math.round(this._thresholdMs / 3_600_000);
+      const email = recipient['email'] as string;
+      const recipientName = (recipient['name'] as string) ?? 'Parent';
 
       try {
-        await this._sendStaleAlert(email, ownerName, info.staleSources, thresholdHours);
+        await this._sendStaleAlert(email, recipientName, staleSources, thresholdHours);
         logger.info(
-          { email, staleCount: info.staleSources.length, job: 'staleness-monitor' },
+          { email, staleCount: staleSources.length, job: 'staleness-monitor' },
           'stale-sync alert sent'
         );
       } catch (err) {
-        // Nothing is recorded, so the next check tries this owner again.
         logger.error({ err, email, job: 'staleness-monitor' }, 'failed to send stale-sync alert');
         continue;
       }
 
       try {
         await alerts.updateOne(
-          { _id: ownerKey },
+          { _id: recipientKey },
           {
             $set: {
               alertedAt: new Date(now),
-              sourceKeys: info.staleSources.map((source) => source.key),
+              sourceKeys: staleSources.map((source) => source.key),
             },
           },
           { upsert: true }
         );
       } catch (err) {
-        // The email went out but the record did not: the next check will send it once more.
         logger.error(
-          { err, ownerKey, job: 'staleness-monitor' },
+          { err, recipientKey, job: 'staleness-monitor' },
           'stale-sync alert sent but not recorded'
         );
       }

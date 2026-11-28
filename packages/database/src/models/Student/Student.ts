@@ -30,6 +30,8 @@ export interface IDataSource {
   /** Canonical successful ingest commit time (ISO-safe when serialized). */
   readonly lastSuccessAt?: Date;
   readonly lastRunId?: string;
+  /** Adult who last committed a successful sync of this source for this child. */
+  readonly lastSyncedByUserId?: string;
   readonly lastCounts?: ISourceIngestLastCounts;
   readonly lastError?: string | null;
   readonly status?: 'active' | 'error' | 'disabled';
