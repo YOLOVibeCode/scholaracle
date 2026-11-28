@@ -4,7 +4,12 @@ import type {
   IParentSquareFullExtract,
   IParentSquareStudentExtract,
 } from '../../extractors/parent-square/parent-square-extractors';
-import { postPlacement, transformParentSquareExtract } from './parent-square-transformer';
+import {
+  PARENTSQUARE_HOUSEHOLD_EXTERNAL_ID,
+  placeParentSquareThread,
+  postPlacement,
+  transformParentSquareExtract,
+} from './parent-square-transformer';
 
 const ctx = {
   provider: 'parent-square',
@@ -18,6 +23,7 @@ function kai(overrides: Partial<IParentSquareStudentExtract> = {}): IParentSquar
     name: 'Kai Example',
     districtStudentId: '10001',
     studentPsId: 'ps-kai',
+    studentUserId: 'user-kai',
     schoolId: '10',
     schoolName: 'North Example Middle School',
     grade: '8th Grade',
@@ -32,6 +38,7 @@ function kai(overrides: Partial<IParentSquareStudentExtract> = {}): IParentSquar
     posts: [],
     notices: [],
     events: [],
+    threads: [],
     ...overrides,
   };
 }
@@ -41,6 +48,8 @@ function extractOf(student: IParentSquareStudentExtract): IParentSquareFullExtra
     students: [student],
     districtName: 'Example Independent School District',
     timestamp: '2026-11-28T12:00:00.000Z',
+    parentUserId: 'user-parent',
+    householdThreads: [],
   };
 }
 
@@ -60,6 +69,7 @@ describe('ParentSquare transform keys by district student ID', () => {
               bodyText: 'Wear your shirt.',
               eventLabel: '',
               eventTime: '',
+              attachments: [{ id: 'att-1', name: 'picture-day.pdf' }],
             },
           ],
           notices: [
@@ -109,6 +119,7 @@ describe('ParentSquare transform keys by district student ID', () => {
       bodyText: 'Bring your instrument.',
       eventLabel: 'Nov 30',
       eventTime: '6:00 PM',
+      attachments: [],
     };
     const student = kai({ posts: [post] });
     expect(postPlacement(post, student, 'Example Independent School District')?.rule).toBe(
@@ -158,6 +169,7 @@ describe('ParentSquare transform keys by district student ID', () => {
               bodyText: 'Welcome.',
               eventLabel: '',
               eventTime: '',
+              attachments: [],
             },
           ],
         })
@@ -185,5 +197,131 @@ describe('ParentSquare transform keys by district student ID', () => {
     });
     expect(report.passed).toBe(true);
     expect(report.errorCount).toBe(0);
+  });
+
+  it('keeps files on a school post', () => {
+    const ops = transformParentSquareExtract(
+      extractOf(
+        kai({
+          posts: [
+            {
+              id: 'post-file',
+              subject: 'Handbook',
+              authorName: 'Office',
+              authorUserId: 'u-office',
+              publishedAtUtc: '2026-11-01T00:00:00.000Z',
+              audiences: ['North Example Middle School'],
+              bodyText: 'Attached.',
+              eventLabel: '',
+              eventTime: '',
+              attachments: [{ id: '9', name: 'handbook.pdf' }],
+            },
+          ],
+        })
+      ),
+      ctx
+    );
+    const msg = ops.find((o) => o.key.externalId === 'ps-post-post-file');
+    expect(msg?.record?.['attachments']).toEqual([
+      { name: 'handbook.pdf', url: '/attachment/9', type: 'file' },
+    ]);
+  });
+
+  it('places a staff thread on the child whose teacher is in it', () => {
+    const thread = {
+      id: 't-class',
+      schoolId: '10',
+      title: 'Band concert',
+      view: 'parent' as const,
+      isPrivate: true,
+      staffUserIds: ['u-reed'],
+      staffRoleLabels: ['Band Teacher'],
+      linkedStudentPsIds: [],
+      messages: [
+        {
+          id: 'm1',
+          authorId: 'u-reed',
+          authorName: 'Ms. Reed',
+          authorIsStudent: false,
+          isCurrentUser: false,
+          body: 'Please bring instruments.',
+          sentAt: '2026-11-18T12:00:00.000Z',
+          attachments: [],
+        },
+      ],
+    };
+    expect(placeParentSquareThread(thread, [kai()])).toEqual({ studentPsId: 'ps-kai' });
+    const ops = transformParentSquareExtract(extractOf(kai({ threads: [thread] })), ctx);
+    expect(ops.some((o) => o.key.externalId === 'ps-thread-t-class')).toBe(true);
+    expect(ops.find((o) => o.key.externalId === 'ps-thread-t-class')?.key.studentExternalId).toBe(
+      '10001'
+    );
+  });
+
+  it('keeps an unmatched staff thread on the household, not on Jules', () => {
+    const thread = {
+      id: 't-office',
+      schoolId: '10',
+      title: 'Office hours',
+      view: 'parent' as const,
+      isPrivate: true,
+      staffUserIds: ['u-office'],
+      staffRoleLabels: ['Counselor'],
+      linkedStudentPsIds: [],
+      messages: [
+        {
+          id: 'm1',
+          authorId: 'u-parent',
+          authorName: 'Parent',
+          authorIsStudent: false,
+          isCurrentUser: true,
+          body: 'When is the meeting?',
+          sentAt: '2026-11-18T12:00:00.000Z',
+          attachments: [],
+        },
+      ],
+    };
+    const jules = kai({
+      name: 'Jules Example',
+      districtStudentId: '10002',
+      studentPsId: 'ps-jules',
+      sections: [],
+    });
+    expect(placeParentSquareThread(thread, [kai(), jules])).toEqual({ household: true });
+    const ops = transformParentSquareExtract(
+      { ...extractOf(kai()), householdThreads: [thread] },
+      ctx
+    );
+    const household = ops.find((o) => o.key.externalId === 'ps-thread-t-office');
+    expect(household?.key.studentExternalId).toBe(PARENTSQUARE_HOUSEHOLD_EXTERNAL_ID);
+  });
+
+  it("keeps the child's own staff thread on that child", () => {
+    const thread = {
+      id: 't-child',
+      schoolId: '10',
+      title: 'From Kai',
+      view: 'child' as const,
+      isPrivate: false,
+      staffUserIds: ['u-reed'],
+      staffRoleLabels: ['Band Teacher'],
+      linkedStudentPsIds: ['ps-kai'],
+      messages: [
+        {
+          id: 'm1',
+          authorId: 'user-kai',
+          authorName: 'Kai Example',
+          authorIsStudent: true,
+          isCurrentUser: true,
+          body: 'I will be there.',
+          sentAt: '2026-11-18T12:00:00.000Z',
+          attachments: [],
+        },
+      ],
+    };
+    const ops = transformParentSquareExtract(extractOf(kai({ threads: [thread] })), ctx);
+    expect(ops.find((o) => o.key.externalId === 'ps-thread-t-child')?.key.studentExternalId).toBe(
+      '10001'
+    );
   });
 });

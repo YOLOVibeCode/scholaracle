@@ -20,6 +20,7 @@ describe('StudentSchoolMessagesTab', () => {
           body: 'Wear your shirt.',
           senderName: 'Office',
           sentAt: '2026-11-20T15:00:00.000Z',
+          attachments: [{ name: 'picture-day.pdf' }],
         },
       ],
     });
@@ -28,6 +29,7 @@ describe('StudentSchoolMessagesTab', () => {
       expect(screen.getByTestId('school-messages-list')).toBeTruthy();
     });
     expect(screen.getByText('Picture day')).toBeTruthy();
+    expect(screen.getByText('picture-day.pdf')).toBeTruthy();
     expect(screen.queryByText('Band concert')).toBeNull();
   });
 });

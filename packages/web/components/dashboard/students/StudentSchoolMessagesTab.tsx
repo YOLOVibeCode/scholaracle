@@ -52,6 +52,13 @@ export function StudentSchoolMessagesTab({
           </div>
           <p className="text-sm text-muted-foreground">{m.senderName}</p>
           <p className="mt-1 text-sm whitespace-pre-wrap">{m.body}</p>
+          {m.attachments && m.attachments.length > 0 ? (
+            <ul className="mt-2 text-sm">
+              {m.attachments.map((a) => (
+                <li key={`${m.id}-${a.name}`}>{a.name}</li>
+              ))}
+            </ul>
+          ) : null}
         </li>
       ))}
     </ul>

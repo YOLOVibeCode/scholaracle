@@ -4,7 +4,8 @@
  * WebView. Listed in page-fns/registry.ts.
  *
  * Feed and post-detail parsing follows the Nov 2026 prototype (private captures).
- * GET only — the site's cards contain vote/comment forms; this code never posts.
+ * HTML extractors are GET only. Direct messages use GraphQL queries (not the
+ * MarkThreadAsRead mutation) so opening a thread does not mark it read.
  */
 
 export interface IParentSquareTeacher {
@@ -19,6 +20,11 @@ export interface IParentSquareSection {
   readonly teachers: readonly IParentSquareTeacher[];
 }
 
+export interface IParentSquareAttachment {
+  readonly id: string;
+  readonly name: string;
+}
+
 export interface IParentSquarePost {
   readonly id: string;
   readonly subject: string;
@@ -29,6 +35,30 @@ export interface IParentSquarePost {
   readonly bodyText: string;
   readonly eventLabel: string;
   readonly eventTime: string;
+  readonly attachments: readonly IParentSquareAttachment[];
+}
+
+export interface IParentSquareThreadMessage {
+  readonly id: string;
+  readonly authorId: string;
+  readonly authorName: string;
+  readonly authorIsStudent: boolean;
+  readonly isCurrentUser: boolean;
+  readonly body: string;
+  readonly sentAt: string;
+  readonly attachments: readonly IParentSquareAttachment[];
+}
+
+export interface IParentSquareThread {
+  readonly id: string;
+  readonly schoolId: string;
+  readonly title: string;
+  readonly view: 'parent' | 'child';
+  readonly isPrivate: boolean;
+  readonly staffUserIds: readonly string[];
+  readonly staffRoleLabels: readonly string[];
+  readonly linkedStudentPsIds: readonly string[];
+  readonly messages: readonly IParentSquareThreadMessage[];
 }
 
 export interface IParentSquareNotice {
@@ -52,6 +82,7 @@ export interface IParentSquareStudentExtract {
   readonly name: string;
   readonly districtStudentId: string;
   readonly studentPsId: string;
+  readonly studentUserId: string;
   readonly schoolId: string;
   readonly schoolName: string;
   readonly grade: string;
@@ -59,12 +90,15 @@ export interface IParentSquareStudentExtract {
   readonly posts: readonly IParentSquarePost[];
   readonly notices: readonly IParentSquareNotice[];
   readonly events: readonly IParentSquareCalendarEvent[];
+  readonly threads: readonly IParentSquareThread[];
 }
 
 export interface IParentSquareFullExtract {
   readonly students: readonly IParentSquareStudentExtract[];
   readonly districtName: string;
   readonly timestamp: string;
+  readonly parentUserId: string;
+  readonly householdThreads: readonly IParentSquareThread[];
 }
 
 export interface IParentSquareFeedPage {
@@ -152,6 +186,7 @@ export function extractParentSquareStudentDashboard(): IParentSquareStudentExtra
     name,
     districtStudentId,
     studentPsId,
+    studentUserId: '',
     schoolId,
     schoolName,
     grade,
@@ -159,6 +194,7 @@ export function extractParentSquareStudentDashboard(): IParentSquareStudentExtra
     posts: [],
     notices: [],
     events: [],
+    threads: [],
   };
 }
 
@@ -255,6 +291,16 @@ export async function extractParentSquareFeedPage(args: {
       bodyText = desc ? clean(desc.textContent || '') : '';
     }
     const publishedAtUtc = stamp ? stamp.getAttribute('data-timestamp') || '' : '';
+    const attSeen: Record<string, true> = {};
+    const attachments: IParentSquareAttachment[] = [];
+    const attLinks = card.querySelectorAll('a[href*="/attachment/"]');
+    for (let a = 0; a < attLinks.length; a++) {
+      const attId = idOf(attLinks[a]!.getAttribute('href') || '', /attachment\/(\d+)/);
+      const attName = clean(attLinks[a]!.textContent || '');
+      if (!attId || attSeen[attId]) continue;
+      attSeen[attId] = true;
+      attachments.push({ id: attId, name: attName || `file-${attId}` });
+    }
     if (!id) problems.push(`item ${i}: no id`);
     if (!subject) problems.push(`post ${id}: no subject`);
     posts.push({
@@ -267,6 +313,7 @@ export async function extractParentSquareFeedPage(args: {
       bodyText,
       eventLabel,
       eventTime,
+      attachments,
     });
   });
   return { schoolId, page, posts, pagerMax, problems };
@@ -334,4 +381,183 @@ export async function extractParentSquareCalendarIcs(args: {
     events.push({ uid, title, start, end, origin: 'school' });
   }
   return events;
+}
+
+/** Signed-in parent user id from the account menu. */
+export function extractParentSquareAccountUserId(): string {
+  const manage = document.querySelector('#account-menu-manage-account-btn');
+  const href = manage ? manage.getAttribute('href') || '' : '';
+  const fromManage = href.match(/\/users\/(\d+)/);
+  if (fromManage) return fromManage[1]!;
+  const chats = document.querySelector('a[href*="/users/"][href$="/chats"]');
+  const chatsHref = chats ? chats.getAttribute('href') || '' : '';
+  const fromChats = chatsHref.match(/\/users\/(\d+)/);
+  return fromChats ? fromChats[1]! : '';
+}
+
+/** Student user id from the communications island (needed for the child's own chats). */
+export async function extractParentSquareStudentAppContext(args: {
+  readonly studentPsId: string;
+}): Promise<{ readonly studentUserId: string }> {
+  const studentPsId = String(args.studentPsId);
+  const res = await fetch(`/students/${studentPsId}/communications`, {
+    credentials: 'same-origin',
+    headers: { Accept: 'text/html,application/xhtml+xml' },
+  });
+  if (res.status !== 200) return { studentUserId: '' };
+  const html = await res.text();
+  const m = html.match(/data-app-context="([^"]+)"/);
+  if (!m) return { studentUserId: '' };
+  try {
+    const raw = m[1]!.replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+    const ctx = JSON.parse(raw) as { studentUserId?: number | string };
+    return { studentUserId: ctx.studentUserId ? String(ctx.studentUserId) : '' };
+  } catch {
+    return { studentUserId: '' };
+  }
+}
+
+/**
+ * Direct-message threads for one school and one viewed user.
+ * Parent view: viewedUserId is the parent. Child view: viewedUserId is the student.
+ * Other families' names and replies are dropped in the child view.
+ */
+// eslint-disable-next-line complexity
+export async function extractParentSquareSchoolMessages(args: {
+  readonly schoolId: string;
+  readonly viewedUserId: string;
+  readonly studentPsId?: string;
+  readonly keepOnlyViewedStudentAuthors?: boolean;
+}): Promise<readonly IParentSquareThread[]> {
+  const schoolId = String(args.schoolId);
+  const viewedUserId = String(args.viewedUserId || '');
+  if (!schoolId || !viewedUserId) return [];
+  const keepOnlyViewed = !!args.keepOnlyViewedStudentAuthors;
+  const csrfEl = document.querySelector('meta[name="csrf-token"]');
+  const csrf = csrfEl ? csrfEl.getAttribute('content') || '' : '';
+  const gql = async (
+    operationName: string,
+    query: string,
+    variables: Record<string, unknown>
+  ): Promise<{ data?: Record<string, unknown> } | null> => {
+    const res = await fetch('/graphql', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        'X-CSRF-Token': csrf,
+      },
+      body: JSON.stringify({ operationName, query, variables }),
+    });
+    if (res.status !== 200) return null;
+    try {
+      return (await res.json()) as { data?: Record<string, unknown> };
+    } catch {
+      return null;
+    }
+  };
+  const institute = { id: parseInt(schoolId, 10), type: 'school' };
+  const listQuery =
+    'query DirectMessageThreadList($institute: InstituteInputType!, $page: Int!, $pageSize: Int!, $studentId: Int, $viewedUserId: Int) { directMessageThreadList(institute: $institute, page: $page, pageSize: $pageSize, studentId: $studentId, viewedUserId: $viewedUserId) { threads { id chatThreadId instituteId title isPrivate isGroupChat lastMessageAt messagesCount } hasNextPage } }';
+  const listVars: Record<string, unknown> = {
+    institute,
+    page: 1,
+    pageSize: 10,
+    viewedUserId: parseInt(viewedUserId, 10),
+  };
+  if (args.studentPsId) listVars['studentId'] = parseInt(String(args.studentPsId), 10);
+  const listed = await gql('DirectMessageThreadList', listQuery, listVars);
+  const listData = listed && listed.data ? listed.data['directMessageThreadList'] : undefined;
+  const rawThreads =
+    listData && typeof listData === 'object'
+      ? ((listData as { threads?: unknown }).threads as Array<Record<string, unknown>> | undefined)
+      : undefined;
+  if (!rawThreads || rawThreads.length === 0) return [];
+  const detailsQuery =
+    'query DirectMessageThreadDetails($institute: InstituteInputType!, $chatThreadId: Int!, $viewedUserId: Int) { directMessageThreadDetails(institute: $institute, chatThreadId: $chatThreadId, viewedUserId: $viewedUserId) { id chatThreadId title isPrivate isGroupChat participants { userId roleLabel isStudent children { studentId } } } }';
+  const messagesQuery =
+    'query DirectMessageThreadMessages($institute: InstituteInputType!, $chatThreadId: Int!, $messagesPerPage: Int!, $viewedUserId: Int) { directMessageThreadMessages(institute: $institute, chatThreadId: $chatThreadId, messagesPerPage: $messagesPerPage, viewedUserId: $viewedUserId) { messages { id authorId authorName authorIsStudent isCurrentUser body sentAt attachments { id fileName } } } }';
+  const cap = rawThreads.length < 8 ? rawThreads.length : 8;
+  const out: IParentSquareThread[] = [];
+  for (let i = 0; i < cap; i++) {
+    const summary = rawThreads[i]!;
+    const chatThreadId = Number(summary['chatThreadId'] ?? summary['id']);
+    if (!chatThreadId) continue;
+    const detJson = await gql('DirectMessageThreadDetails', detailsQuery, {
+      institute,
+      chatThreadId,
+      viewedUserId: parseInt(viewedUserId, 10),
+    });
+    const msgJson = await gql('DirectMessageThreadMessages', messagesQuery, {
+      institute,
+      chatThreadId,
+      messagesPerPage: 20,
+      viewedUserId: parseInt(viewedUserId, 10),
+    });
+    const det =
+      detJson && detJson.data
+        ? (detJson.data['directMessageThreadDetails'] as Record<string, unknown> | undefined)
+        : undefined;
+    const msgWrap =
+      msgJson && msgJson.data
+        ? (msgJson.data['directMessageThreadMessages'] as Record<string, unknown> | undefined)
+        : undefined;
+    const participants = (det && (det['participants'] as Array<Record<string, unknown>>)) || [];
+    const staffUserIds: string[] = [];
+    const staffRoleLabels: string[] = [];
+    const linkedStudentPsIds: string[] = [];
+    for (let p = 0; p < participants.length; p++) {
+      const part = participants[p]!;
+      const role = String(part['roleLabel'] || '');
+      const isStudent = !!part['isStudent'];
+      if (!isStudent && role !== 'Parent' && role !== 'Guardian') {
+        staffUserIds.push(String(part['userId'] || ''));
+        if (role) staffRoleLabels.push(role);
+      }
+      const kids = (part['children'] as Array<Record<string, unknown>>) || [];
+      for (let c = 0; c < kids.length; c++) {
+        const sid = kids[c]!['studentId'];
+        if (sid) linkedStudentPsIds.push(String(sid));
+      }
+    }
+    const rawMsgs = (msgWrap && (msgWrap['messages'] as Array<Record<string, unknown>>)) || [];
+    const messages: IParentSquareThreadMessage[] = [];
+    for (let m = 0; m < rawMsgs.length; m++) {
+      const raw = rawMsgs[m]!;
+      const authorIsStudent = !!raw['authorIsStudent'];
+      const isCurrentUser = !!raw['isCurrentUser'];
+      if (keepOnlyViewed && authorIsStudent && !isCurrentUser) continue;
+      const atts = (raw['attachments'] as Array<Record<string, unknown>>) || [];
+      const attachments: IParentSquareAttachment[] = [];
+      for (let a = 0; a < atts.length; a++) {
+        attachments.push({
+          id: String(atts[a]!['id'] || ''),
+          name: String(atts[a]!['fileName'] || atts[a]!['id'] || 'file'),
+        });
+      }
+      messages.push({
+        id: String(raw['id'] || ''),
+        authorId: String(raw['authorId'] || ''),
+        authorName: String(raw['authorName'] || ''),
+        authorIsStudent,
+        isCurrentUser,
+        body: String(raw['body'] || ''),
+        sentAt: String(raw['sentAt'] || ''),
+        attachments,
+      });
+    }
+    out.push({
+      id: String(summary['id'] || chatThreadId),
+      schoolId,
+      title: String((det && det['title']) || summary['title'] || 'Message'),
+      view: keepOnlyViewed ? 'child' : 'parent',
+      isPrivate: !!(det && det['isPrivate']) || !!summary['isPrivate'],
+      staffUserIds,
+      staffRoleLabels,
+      linkedStudentPsIds,
+      messages,
+    });
+  }
+  return out;
 }

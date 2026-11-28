@@ -106,4 +106,78 @@ describe('GET /api/students/:id/messages', () => {
       .set('Authorization', `Bearer ${otherReg.token}`);
     expect(outsider.status).toBe(404);
   });
+
+  it('shows household staff threads only to an adult who can see every child', async () => {
+    await database.collection('users').deleteMany({
+      email: { $in: ['priya-hh@test.com', 'noor-hh@test.com'] },
+    });
+    await database.collection('students').deleteMany({ name: { $in: ['Kai HH', 'Jules HH'] } });
+    await database.collection('slc_messages').deleteMany({
+      studentExternalId: 'household',
+    });
+
+    const ownerReg = await authService.register('priya-hh@test.com', 'password123', 'Priya');
+    const oneChildReg = await authService.register('noor-hh@test.com', 'password123', 'Noor');
+    if (!ownerReg.success || !oneChildReg.success || !ownerReg.user?.id || !oneChildReg.user?.id) {
+      throw new Error('register failed');
+    }
+    const ownerId = ownerReg.user.id;
+    const repo = new StudentRepository(database);
+    const kai = await repo.create({
+      userId: ownerId,
+      name: 'Kai HH',
+      grade: 8,
+      studentId: '20001',
+    });
+    await repo.create({ userId: ownerId, name: 'Jules HH', grade: 10, studentId: '20002' });
+    const kaiId = kai._id?.toString() ?? '';
+    await database.collection('students').updateOne(
+      { _id: kai._id },
+      {
+        $set: {
+          sharedWith: [
+            {
+              userId: oneChildReg.user.id,
+              email: 'noor-hh@test.com',
+              role: 'parent',
+              status: 'accepted',
+              invitedAt: new Date(),
+              acceptedAt: new Date(),
+            },
+          ],
+        },
+      }
+    );
+    await database.collection('slc_messages').insertOne({
+      userId: ownerId,
+      provider: 'parent-square',
+      adapterId: 'parent-square',
+      externalId: 'ps-thread-office',
+      studentExternalId: 'household',
+      deletedAt: null,
+      observedAt: new Date('2026-11-22T15:00:00.000Z'),
+      record: {
+        subject: 'Office hours',
+        body: 'When is the meeting?',
+        senderName: 'Counselor',
+        sentAt: '2026-11-22T15:00:00.000Z',
+      },
+    });
+
+    const ownerView = await request(app)
+      .get(`/api/students/${kaiId}/messages`)
+      .set('Authorization', `Bearer ${ownerReg.token}`);
+    expect(ownerView.status).toBe(200);
+    expect((ownerView.body.messages as Array<{ subject: string }>).map((m) => m.subject)).toContain(
+      'Office hours'
+    );
+
+    const oneChildView = await request(app)
+      .get(`/api/students/${kaiId}/messages`)
+      .set('Authorization', `Bearer ${oneChildReg.token}`);
+    expect(oneChildView.status).toBe(200);
+    expect(
+      (oneChildView.body.messages as Array<{ subject: string }>).map((m) => m.subject)
+    ).not.toContain('Office hours');
+  });
 });
