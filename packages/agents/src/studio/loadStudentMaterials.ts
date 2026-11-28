@@ -71,12 +71,40 @@ export async function loadStudentMaterials(
     assignmentCourseId = (assignmentDoc?.['courseExternalId'] as string | undefined) ?? null;
   }
 
-  const [materialDocs, courseDocs, assetDocs] = await Promise.all([
-    materialsColl.find(materialFilter).toArray(),
-    coursesColl.find({ userId: params.ownerUserId, deletedAt: null }).toArray(),
-    assetsColl
-      .find({ userId: params.ownerUserId, deletedAt: null, entityType: 'courseMaterial' })
-      .toArray(),
+  const materialDocs = await materialsColl.find(materialFilter).toArray();
+  const materialCourseIds = [
+    ...new Set(
+      materialDocs
+        .map((m) => {
+          const rec = asRecord(m['record']);
+          return optionalString(m['courseExternalId']) ?? optionalString(rec?.['courseExternalId']);
+        })
+        .filter((id): id is string => id !== undefined)
+    ),
+  ];
+  const materialExtIds = materialDocs
+    .map((m) => optionalString(m['externalId']))
+    .filter((id): id is string => id !== undefined);
+  const [courseDocs, assetDocs] = await Promise.all([
+    materialCourseIds.length === 0
+      ? Promise.resolve([])
+      : coursesColl
+          .find({
+            userId: params.ownerUserId,
+            deletedAt: null,
+            externalId: { $in: materialCourseIds },
+          })
+          .toArray(),
+    materialExtIds.length === 0
+      ? Promise.resolve([])
+      : assetsColl
+          .find({
+            userId: params.ownerUserId,
+            deletedAt: null,
+            entityType: 'courseMaterial',
+            entityExternalId: { $in: materialExtIds },
+          })
+          .toArray(),
   ]);
 
   const courseMap = new Map<string, string>();

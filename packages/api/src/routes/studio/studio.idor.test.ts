@@ -184,6 +184,14 @@ describe('student JWT — IDOR / COPPA leftovers', () => {
       updatedAt: new Date(),
       record: { title: 'Other household homework', dueAt: due, status: 'missing' },
     });
+    await database.collection('slc_course_materials').insertOne({
+      userId: parentUserId,
+      studentId: emmaMongoId,
+      studentExternalId: 'demo-emma',
+      externalId: 'emma-file',
+      deletedAt: null,
+      record: { title: 'Emma file' },
+    });
     await database.collection('slc_assets').insertOne({
       assetId: EMMA_ASSET_ID,
       sourceId: 'src-idor',

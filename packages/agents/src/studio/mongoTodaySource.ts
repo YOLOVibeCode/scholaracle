@@ -90,16 +90,27 @@ export function createMongoTodaySource(config: IMongoTodaySourceConfig): IWeekSo
   // One request = one source instance; the assignment docs are shared by all three reads.
   let docsPromise: Promise<IAssignmentDocs> | undefined;
   const loadDocs = (): Promise<IAssignmentDocs> => {
-    docsPromise ??= Promise.all([
-      config.database.collection('slc_assignments').find(slcStudentFilter(student)).toArray(),
-      config.database
-        .collection('slc_courses')
-        .find({ userId: ownerUserId, deletedAt: null })
-        .toArray(),
-    ]).then(([assignmentDocs, courseDocs]) => ({
-      assignmentDocs,
-      courseNames: courseNameMap(courseDocs),
-    }));
+    docsPromise ??= (async (): Promise<IAssignmentDocs> => {
+      const assignmentDocs = await config.database
+        .collection('slc_assignments')
+        .find(slcStudentFilter(student))
+        .toArray();
+      const courseIds = [
+        ...new Set(
+          assignmentDocs
+            .map((d) => d['courseExternalId'] as string | undefined)
+            .filter((id): id is string => typeof id === 'string' && id !== '')
+        ),
+      ];
+      const courseDocs =
+        courseIds.length === 0
+          ? []
+          : await config.database
+              .collection('slc_courses')
+              .find({ userId: ownerUserId, deletedAt: null, externalId: { $in: courseIds } })
+              .toArray();
+      return { assignmentDocs, courseNames: courseNameMap(courseDocs) };
+    })();
     return docsPromise;
   };
 

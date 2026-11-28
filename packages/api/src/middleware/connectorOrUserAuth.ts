@@ -7,6 +7,11 @@ import { verifyAssetSignature } from '../services/assets/signedUrl';
 export interface IAssetAuthenticatedRequest extends Request {
   /** Set when either connector or user JWT is valid; use for asset ownership check. */
   assetUserId?: string;
+  /**
+   * When the caller is a child's login, the child they are. Asset GET must only
+   * serve files that belong to this child, not a sibling in the same partition.
+   */
+  assetStudentId?: string;
   /** Set when access is via signed URL (skip userId ownership check). */
   signedUrlAccess?: boolean;
 }
@@ -97,6 +102,7 @@ export function connectorOrUserAuthMiddleware(
             return;
           }
           req.assetUserId = student.dataUserId();
+          req.assetStudentId = userDecoded.studentId;
         } catch {
           res.status(403).json({ success: false, error: 'Forbidden', code: 'FORBIDDEN' });
           return;

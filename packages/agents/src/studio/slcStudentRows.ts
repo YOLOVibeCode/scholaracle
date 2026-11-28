@@ -47,6 +47,16 @@ export async function slcRowsOfChildren(
   return clauses;
 }
 
+/** Find-filter for one child's slc_* rows, or null when they have no ids (skip the read). */
+export async function slcQueryForChild(
+  database: Db,
+  student: Student
+): Promise<Record<string, unknown> | null> {
+  const rows = await slcRowsOfChildren(database, student.dataUserId(), [student]);
+  if (rows.length === 0) return null;
+  return { deletedAt: null, $or: rows };
+}
+
 function portalIdsOf(studentId: string | undefined): string[] {
   const raw = studentId?.trim() ?? '';
   if (raw === '') return [];
