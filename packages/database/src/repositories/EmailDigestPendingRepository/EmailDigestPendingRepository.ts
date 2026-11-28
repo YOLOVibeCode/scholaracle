@@ -1,7 +1,8 @@
-import type { Db, Collection } from 'mongodb';
-import type { ObjectId } from 'mongodb';
+import type { Collection, Db, Filter } from 'mongodb';
+import { ObjectId } from 'mongodb';
 
 export interface IEmailDigestPendingItem {
+  readonly _id?: string;
   readonly userId: string;
   readonly recipientEmail: string;
   readonly alertType: string;
@@ -25,23 +26,37 @@ export interface IEmailDigestPendingItem {
 
 const COLLECTION_NAME = 'email_digest_pending';
 
+type EmailDigestPendingDoc = Omit<IEmailDigestPendingItem, '_id'> & { _id?: ObjectId };
+
 /**
  * Repository for pending email digest items. Used to batch alert emails into one daily message per recipient.
  */
 export class EmailDigestPendingRepository {
-  private readonly _collection: Collection<IEmailDigestPendingItem & { _id?: ObjectId }>;
+  private readonly _collection: Collection<EmailDigestPendingDoc>;
 
   constructor(database: Db) {
-    this._collection = database.collection<IEmailDigestPendingItem & { _id?: ObjectId }>(
-      COLLECTION_NAME
-    );
+    this._collection = database.collection<EmailDigestPendingDoc>(COLLECTION_NAME);
   }
 
   /** Append one alert to a recipient's digest queue. */
   async add(item: IEmailDigestPendingItem): Promise<void> {
     await this._collection.insertOne({
-      ...item,
+      userId: item.userId,
+      recipientEmail: item.recipientEmail,
+      alertType: item.alertType,
+      severity: item.severity,
+      subject: item.subject,
+      body: item.body,
+      studentName: item.studentName,
+      courseName: item.courseName,
+      assignmentTitle: item.assignmentTitle,
+      dashboardUrl: item.dashboardUrl,
+      recipientType: item.recipientType,
+      studentId: item.studentId,
+      courseExternalId: item.courseExternalId,
+      assignmentExternalId: item.assignmentExternalId,
       createdAt: item.createdAt ?? new Date(),
+      preview: item.preview,
     });
   }
 
@@ -49,6 +64,7 @@ export class EmailDigestPendingRepository {
   async findByUserId(userId: string): Promise<readonly IEmailDigestPendingItem[]> {
     const docs = await this._collection.find({ userId }).sort({ createdAt: 1 }).toArray();
     return docs.map((d) => ({
+      ...(d._id ? { _id: d._id.toString() } : {}),
       userId: d.userId,
       recipientEmail: d.recipientEmail,
       alertType: d.alertType,
@@ -71,6 +87,16 @@ export class EmailDigestPendingRepository {
   /** Remove all pending items for a user after sending the digest. */
   async deleteByUserId(userId: string): Promise<number> {
     const result = await this._collection.deleteMany({ userId });
+    return result.deletedCount;
+  }
+
+  /** Remove only the pending items that were sent. */
+  async deleteByIds(ids: readonly string[]): Promise<number> {
+    const objectIds = ids.filter((id) => ObjectId.isValid(id)).map((id) => new ObjectId(id));
+    if (objectIds.length === 0) return 0;
+    const result = await this._collection.deleteMany({
+      _id: { $in: objectIds },
+    } as Filter<EmailDigestPendingDoc>);
     return result.deletedCount;
   }
 
