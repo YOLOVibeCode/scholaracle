@@ -3,7 +3,7 @@ import express, { type Express } from 'express';
 import { MongoClient, type Db } from 'mongodb';
 import { resolveModelForRole, SmsNotSentError } from '@scholaracle/agents';
 import { AuthService } from '@scholaracle/auth';
-import { StudentRepository } from '@scholaracle/database';
+import { SlcBindingRepository, StudentRepository } from '@scholaracle/database';
 import { agendaRouter } from './agenda';
 import { createErrorHandler } from '../../middleware/errorHandler';
 import { logger } from '../../logger';
@@ -781,6 +781,173 @@ describe('Agenda API', () => {
       } finally {
         warn.mockRestore();
       }
+    });
+  });
+
+  /**
+   * The agenda feeds the agenda page and the dashboard's upcoming deadlines. An adult shared on
+   * one child gets that child's work and nothing of a sibling's; an adult who sees every child
+   * keeps everything the account holds, school-wide events included.
+   */
+  describe('who sees which child', () => {
+    const OWNER = 'agenda-owner@test.com';
+    const ONE_CHILD = 'agenda-one-child@test.com';
+    const BOTH = 'agenda-both-children@test.com';
+    const EVERYTHING = [
+      'Leo away game',
+      'Leo lab report',
+      'Maya essay',
+      'Maya linked worksheet',
+      'Maya quiz from her second portal',
+      'No school',
+    ];
+    let ownerId = '';
+    let mayaId = '';
+    const tokens = { owner: '', oneChild: '', both: '' };
+
+    async function signUp(email: string, name: string): Promise<{ id: string; token: string }> {
+      await database.collection('users').deleteMany({ email });
+      const reg = await authService.register(email, 'password123', name);
+      if (!reg.success || !reg.token || !reg.user?.id) {
+        throw new Error(`Failed to create ${email}`);
+      }
+      return { id: reg.user.id, token: reg.token };
+    }
+
+    function accepted(userId: string, email: string) {
+      return {
+        userId,
+        email,
+        role: 'parent' as const,
+        status: 'accepted' as const,
+        invitedAt: new Date(),
+        acceptedAt: new Date(),
+      };
+    }
+
+    beforeAll(async () => {
+      const owner = await signUp(OWNER, 'Dana');
+      const oneChild = await signUp(ONE_CHILD, 'Sam');
+      const both = await signUp(BOTH, 'Kim');
+      ownerId = owner.id;
+      tokens.owner = owner.token;
+      tokens.oneChild = oneChild.token;
+      tokens.both = both.token;
+
+      const students = new StudentRepository(database);
+      await database
+        .collection('students')
+        .deleteMany({ studentId: { $in: ['skyward:agenda-maya', 'agenda-leo'] } });
+      const maya = await students.create({
+        userId: owner.id,
+        name: 'Maya',
+        grade: 7,
+        studentId: 'skyward:agenda-maya',
+        sharedWith: [accepted(oneChild.id, ONE_CHILD), accepted(both.id, BOTH)],
+      });
+      await students.create({
+        userId: owner.id,
+        name: 'Leo',
+        grade: 9,
+        studentId: 'agenda-leo',
+        sharedWith: [accepted(both.id, BOTH)],
+      });
+      mayaId = maya._id?.toString() ?? '';
+      await new SlcBindingRepository(database).upsert({
+        userId: owner.id,
+        portalAccountId: 'agenda-portal-2',
+        studentId: mayaId,
+        sourceId: 'agenda-source-2',
+        studentExternalId: 'agenda-maya-portal-2',
+      });
+    });
+
+    /** Written in each test, beside the read: other test files clear these collections. */
+    async function seedHousehold(): Promise<void> {
+      await database.collection('slc_assignments').deleteMany({ userId: ownerId });
+      await database.collection('slc_event_series').deleteMany({ userId: ownerId });
+      const dueAt = new Date(Date.now() + 24 * 60 * 60_000).toISOString();
+      const startsAt = new Date(Date.now() + 2 * 24 * 60 * 60_000).toISOString();
+      const base = {
+        userId: ownerId,
+        provider: 'fixture',
+        adapterId: 'com.scholaracle.fixture',
+        deletedAt: null,
+      };
+      await database.collection('slc_assignments').insertMany([
+        {
+          ...base,
+          externalId: 'maya-essay',
+          studentExternalId: 'agenda-maya',
+          record: { title: 'Maya essay', dueAt },
+        },
+        {
+          ...base,
+          externalId: 'maya-linked',
+          studentId: mayaId,
+          studentExternalId: 'agenda-maya-before-linking',
+          record: { title: 'Maya linked worksheet', dueAt },
+        },
+        {
+          ...base,
+          externalId: 'maya-quiz',
+          studentExternalId: 'agenda-maya-portal-2',
+          record: { title: 'Maya quiz from her second portal', dueAt },
+        },
+        {
+          ...base,
+          externalId: 'leo-lab',
+          studentExternalId: 'agenda-leo',
+          record: { title: 'Leo lab report', dueAt },
+        },
+      ]);
+      await database.collection('slc_event_series').insertMany([
+        {
+          ...base,
+          externalId: 'leo-game',
+          studentExternalId: 'agenda-leo',
+          record: { title: 'Leo away game', startsAt, recurrence: { rrule: 'FREQ=DAILY;COUNT=1' } },
+        },
+        {
+          ...base,
+          externalId: 'school-day-off',
+          studentExternalId: null,
+          record: { title: 'No school', startsAt, recurrence: { rrule: 'FREQ=DAILY;COUNT=1' } },
+        },
+      ]);
+    }
+
+    async function agendaTitles(token: string): Promise<string[]> {
+      const from = new Date().toISOString();
+      const to = new Date(Date.now() + 7 * 24 * 60 * 60_000).toISOString();
+      const res = await request(app)
+        .get('/api/agenda')
+        .query({ from, to })
+        .set('Authorization', `Bearer ${token}`);
+      expect(res.status).toBe(200);
+      return (res.body.data.items as { title: string }[]).map((item) => item.title).sort();
+    }
+
+    it("gives an adult shared on one child that child's work, by any of the child's ids, and nothing else", async () => {
+      await seedHousehold();
+
+      expect(await agendaTitles(tokens.oneChild)).toEqual([
+        'Maya essay',
+        'Maya linked worksheet',
+        'Maya quiz from her second portal',
+      ]);
+    });
+
+    it('gives the owner everything the account holds', async () => {
+      await seedHousehold();
+
+      expect(await agendaTitles(tokens.owner)).toEqual(EVERYTHING);
+    });
+
+    it('gives an adult shared on every child what the owner gets', async () => {
+      await seedHousehold();
+
+      expect(await agendaTitles(tokens.both)).toEqual(EVERYTHING);
     });
   });
 });
