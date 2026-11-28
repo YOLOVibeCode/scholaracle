@@ -15,6 +15,7 @@ import type { IConnectedSource } from '../sources/ConnectedSourceStore';
 import { ensureBindingAfterSync } from '../sources/ensureBindingAfterSync';
 import { runLedger } from '../ledger/RunLedger';
 import type { ISyncOrchestratorConfig } from '../scraper/SyncOrchestrator';
+import { useSyncKeepAwake } from '../sync/useSyncKeepAwake';
 
 interface ISyncAllItem {
   readonly config: ISyncOrchestratorConfig;
@@ -23,7 +24,6 @@ interface ISyncAllItem {
 }
 
 interface ISyncAllScreenProps {
-  readonly credentialKey: string;
   readonly items: readonly ISyncAllItem[];
   onDone(): void;
   onCancel?(): void;
@@ -40,11 +40,11 @@ interface ISavedCredential {
 type SyncState = 'loading-creds' | 'login' | 'syncing' | 'done' | 'error';
 
 export function SyncAllScreen({
-  credentialKey,
   items,
   onDone,
   onCancel,
 }: ISyncAllScreenProps): React.ReactElement {
+  useSyncKeepAwake();
   const driverRef = useRef(new WebViewPageDriver());
   const webViewRef = useRef<ISyncWebViewRef>(null);
   const [syncState, setSyncState] = useState<SyncState>('loading-creds');
@@ -53,21 +53,25 @@ export function SyncAllScreen({
   const [progress, setProgress] = useState<ISyncProgress | null>(null);
   const [failure, setFailure] = useState<ISyncFailureView | null>(null);
   const [showWebView, setShowWebView] = useState(false);
-  const hasPortalSession = useRef(false);
   const isRunning = useRef(false);
   const keepWebViewMounted = useRef(true);
 
   const activeItem = items[queueIndex];
+  const credentialKey = activeItem?.connectedSource.credentialKey ?? '';
 
   useEffect(() => {
+    if (!credentialKey) return;
+    let cancelled = false;
+    setSyncState('loading-creds');
     SecureStore.getItemAsync(credentialKey)
       .then((raw) => {
+        if (cancelled) return;
         if (!raw) {
           setFailure(
             describeSyncFailure({
               phase: 'local',
               message: 'Missing credentials',
-              provider: items[0]?.config.provider ?? 'canvas',
+              provider: activeItem?.config.provider ?? 'canvas',
               loginFormShowing: false,
             })
           );
@@ -79,9 +83,12 @@ export function SyncAllScreen({
         setShowWebView(true);
       })
       .catch(() => {
-        setSyncState('error');
+        if (!cancelled) setSyncState('error');
       });
-  }, [credentialKey]);
+    return () => {
+      cancelled = true;
+    };
+  }, [credentialKey, activeItem?.config.provider]);
 
   const runActiveSync = useCallback(
     async (index: number): Promise<void> => {
@@ -120,11 +127,16 @@ export function SyncAllScreen({
         } catch {
           // Binding registration is best-effort after a successful sync.
         }
-        hasPortalSession.current = true;
         if (index < items.length - 1) {
+          const next = items[index + 1]!;
           setQueueIndex(index + 1);
           isRunning.current = false;
-          await runActiveSync(index + 1);
+          if (next.connectedSource.credentialKey === item.connectedSource.credentialKey) {
+            await runActiveSync(index + 1);
+          } else {
+            setShowWebView(true);
+            setSyncState('login');
+          }
           return;
         }
         setSyncState('done');
@@ -155,6 +167,7 @@ export function SyncAllScreen({
     <View style={styles.container} testID="sync-all-screen">
       {credential && keepWebViewMounted.current ? (
         <SyncWebView
+          key={credentialKey}
           ref={webViewRef}
           driver={driverRef.current}
           visible={showWebView && syncState === 'login'}
@@ -168,7 +181,7 @@ export function SyncAllScreen({
           onPress={handleContinue}
           testID="button-sync-all-continue"
         >
-          <Text style={styles.buttonText}>I’m signed in, sync all children</Text>
+          <Text style={styles.buttonText}>I’m signed in, continue sync</Text>
         </TouchableOpacity>
       )}
 
