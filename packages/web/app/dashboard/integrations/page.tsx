@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { integrationsApi } from '@/lib/api/integrations';
@@ -29,7 +30,11 @@ export default function IntegrationsPage() {
         <div>
           <h1 className="text-3xl font-bold tracking-tight">Integrations</h1>
           <p className="text-muted-foreground">
-            Manage LMS providers and assign them to students. Each student can have their own credentials per provider.
+            Manage LMS providers and assign them to students. Each student can have their own credentials per provider.{' '}
+            <Link href="/dashboard/sources" className="underline-offset-4 hover:underline">
+              See Sources
+            </Link>{' '}
+            for where each child&apos;s data comes from and how old it is.
           </p>
         </div>
         <Button

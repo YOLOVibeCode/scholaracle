@@ -18,6 +18,8 @@ export interface IAgendaItem {
   readonly importance?: AgendaImportance;
   readonly aiSummary?: string;
   readonly labels?: readonly string[];
+  readonly provider?: string;
+  readonly observedAt?: string;
   /** Newest first. `failed` is an attempt that did not go out; its `sentAt` is when it was tried. */
   readonly reminders?: readonly {
     readonly sentAt: string;

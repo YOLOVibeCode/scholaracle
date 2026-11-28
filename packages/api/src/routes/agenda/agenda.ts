@@ -112,6 +112,10 @@ export interface IAgendaItem {
   readonly importance: AgendaImportance;
   readonly aiSummary?: string;
   readonly reminders: IAgendaReminder[];
+  /** Portal that produced this row. */
+  readonly provider?: string;
+  /** When the portal last showed this row (ISO). */
+  readonly observedAt?: string;
 }
 
 function parseDateParam(v: unknown): Date | null {
@@ -305,6 +309,15 @@ export function agendaRouter(config: IAgendaRouterConfig): Router {
         const studentName = studentExternalId
           ? (studentNameByExternalId.get(studentExternalId) ?? studentExternalId)
           : undefined;
+        const provider =
+          typeof doc['provider'] === 'string' && doc['provider'] ? doc['provider'] : undefined;
+        const observedAtRaw = doc['observedAt'];
+        const observedAt =
+          observedAtRaw instanceof Date
+            ? observedAtRaw.toISOString()
+            : typeof observedAtRaw === 'string' && observedAtRaw
+              ? observedAtRaw
+              : undefined;
         items.push({
           id,
           type: 'assignment',
@@ -322,6 +335,8 @@ export function agendaRouter(config: IAgendaRouterConfig): Router {
           labels,
           importance,
           reminders: [],
+          ...(provider ? { provider } : {}),
+          ...(observedAt ? { observedAt } : {}),
         });
       }
 
@@ -355,6 +370,17 @@ export function agendaRouter(config: IAgendaRouterConfig): Router {
           const studentName = studentExternalId
             ? (studentNameByExternalId.get(studentExternalId) ?? studentExternalId)
             : undefined;
+          const provider =
+            typeof series['provider'] === 'string' && series['provider']
+              ? series['provider']
+              : undefined;
+          const observedAtRaw = series['observedAt'];
+          const observedAt =
+            observedAtRaw instanceof Date
+              ? observedAtRaw.toISOString()
+              : typeof observedAtRaw === 'string' && observedAtRaw
+                ? observedAtRaw
+                : undefined;
           items.push({
             id,
             type: 'event_occurrence',
@@ -367,6 +393,8 @@ export function agendaRouter(config: IAgendaRouterConfig): Router {
             labels,
             importance,
             reminders: [],
+            ...(provider ? { provider } : {}),
+            ...(observedAt ? { observedAt } : {}),
           });
         }
       }

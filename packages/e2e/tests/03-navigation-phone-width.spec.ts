@@ -23,6 +23,7 @@ const SIDEBAR_PAGES = [
   '/dashboard/alerts',
   '/dashboard/agenda',
   '/dashboard/courses',
+  '/dashboard/sources',
   '/dashboard/integrations',
   '/dashboard/billing',
   '/dashboard/account',

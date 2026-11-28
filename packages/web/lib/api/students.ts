@@ -83,6 +83,10 @@ export interface ICourseAssignment {
   readonly description?: string;
   /** Direct link to the assignment on the school portal. */
   readonly lmsUrl?: string;
+  /** Portal that produced this row. */
+  readonly provider?: string;
+  /** When the portal last showed this row (ISO). */
+  readonly observedAt?: string;
 }
 
 export type RiskLevel = 'none' | 'low' | 'medium' | 'high' | 'critical';
@@ -115,6 +119,8 @@ export interface ICourseGrade {
   readonly tutorialWindow?: string;
   readonly isTutorialManual?: boolean;
   readonly canResetTutorial?: boolean;
+  /** Display names of the portals this class was joined from. */
+  readonly sources?: readonly string[];
 }
 
 export interface IStudentGradesResponse {

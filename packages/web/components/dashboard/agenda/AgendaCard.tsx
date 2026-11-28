@@ -15,6 +15,7 @@ import type { IAgendaItem, AgendaImportance } from '@/lib/api/agenda';
 import { agendaApi } from '@/lib/api/agenda';
 import { ApiClientError } from '@/lib/api/client';
 import { cn } from '@/lib/utils';
+import { SourceTag } from '@/components/dashboard/SourceTag';
 
 const importanceBorder: Record<AgendaImportance, string> = {
   critical: 'border-l-4 border-l-red-500',
@@ -93,6 +94,7 @@ export function AgendaCard({ item, onSnooze, onReminderSent }: AgendaCardProps) 
               <span className="truncate font-medium" data-testid="agenda-item-title">
                 {item.title}
               </span>
+              <SourceTag provider={item.provider} />
             </div>
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
               {item.courseName && (
