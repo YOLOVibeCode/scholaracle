@@ -9,9 +9,12 @@
  *   it must never overwrite what the user is typing.
  * - A 401 invalidates the saved password — otherwise the form silently
  *   resubmits a dead credential forever.
+ * - Email and password are uncontrolled. A controlled `value=""` fights iOS
+ *   Password AutoFill / 1Password: the native field shows the fill, React
+ *   state stays empty, and Sign In posts Missing required fields.
  */
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Image,
   Text,
@@ -32,6 +35,7 @@ import {
   clearSavedPassword,
   resolvePrefill,
 } from '../credentials/savedLoginStore';
+import { fieldTextFromChange, nativeTextOf, resolveLoginFields } from '../credentials/loginFields';
 import { ApiError } from '../api/ApiError';
 import { forgotPasswordUrl } from '../auth/forgotPasswordUrl';
 
@@ -45,13 +49,18 @@ export function LoginScreen({ onCreateAccount }: ILoginScreenProps = {}): React.
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [prefillReady, setPrefillReady] = useState(false);
   const userEdited = useRef({ email: false, password: false });
   const currentValues = useRef({ email: '', password: '' });
   const isSubmitting = useRef(false);
+  const emailRef = useRef<TextInput>(null);
+  const passwordRef = useRef<TextInput>(null);
 
   useEffect(() => {
-    loadSavedLogin()
+    let cancelled = false;
+    void loadSavedLogin()
       .then((saved) => {
+        if (cancelled) return;
         const fill = resolvePrefill(saved, currentValues.current, userEdited.current);
         if (fill.email !== undefined) {
           currentValues.current.email = fill.email;
@@ -64,28 +73,71 @@ export function LoginScreen({ onCreateAccount }: ILoginScreenProps = {}): React.
       })
       .catch(() => {
         // Keychain unavailable — start with an empty form.
+      })
+      .finally(() => {
+        if (!cancelled) setPrefillReady(true);
       });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  const handleEmailChange = (value: string): void => {
+  const handleEmailChange = useCallback((value: string): void => {
     userEdited.current.email = true;
     currentValues.current.email = value;
     setEmail(value);
-  };
+  }, []);
 
-  const handlePasswordChange = (value: string): void => {
+  const handlePasswordChange = useCallback((value: string): void => {
     userEdited.current.password = true;
     currentValues.current.password = value;
     setPassword(value);
-  };
+  }, []);
+
+  const emailChangeHandlers = useMemo(
+    () => ({
+      onChangeText: handleEmailChange,
+      onChange: (event: { nativeEvent: { text?: unknown } }): void => {
+        handleEmailChange(fieldTextFromChange(event));
+      },
+      onEndEditing: (event: { nativeEvent: { text?: unknown } }): void => {
+        handleEmailChange(fieldTextFromChange(event));
+      },
+    }),
+    [handleEmailChange]
+  );
+
+  const passwordChangeHandlers = useMemo(
+    () => ({
+      onChangeText: handlePasswordChange,
+      onChange: (event: { nativeEvent: { text?: unknown } }): void => {
+        handlePasswordChange(fieldTextFromChange(event));
+      },
+      onEndEditing: (event: { nativeEvent: { text?: unknown } }): void => {
+        handlePasswordChange(fieldTextFromChange(event));
+      },
+    }),
+    [handlePasswordChange]
+  );
 
   const handleLogin = async (): Promise<void> => {
     if (isSubmitting.current || isAuthenticating) return;
     isSubmitting.current = true;
-    const trimmedEmail = email.trim();
+    emailRef.current?.blur();
+    passwordRef.current?.blur();
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 50);
+    });
+    const { email: trimmedEmail, password: passwordValue } = resolveLoginFields(
+      currentValues.current,
+      {
+        email: nativeTextOf(emailRef),
+        password: nativeTextOf(passwordRef),
+      }
+    );
     try {
-      await login(trimmedEmail, password);
-      await saveLogin({ email: trimmedEmail, password }).catch(() => undefined);
+      await login(trimmedEmail, passwordValue);
+      await saveLogin({ email: trimmedEmail, password: passwordValue }).catch(() => undefined);
     } catch (err: unknown) {
       // Context owns the error display. A 401 means the stored password is
       // dead — invalidate it so the next mount doesn't resubmit it.
@@ -112,36 +164,53 @@ export function LoginScreen({ onCreateAccount }: ILoginScreenProps = {}): React.
         <Text style={styles.title}>Scholarmancy</Text>
         <Text style={styles.subtitle}>Sign in to your account</Text>
 
-        <TextInput
-          style={styles.input}
-          placeholder="Email"
-          placeholderTextColor="#999"
-          autoCapitalize="none"
-          autoCorrect={false}
-          keyboardType="email-address"
-          textContentType="username"
-          returnKeyType="next"
-          value={email}
-          onChangeText={handleEmailChange}
-          testID="input-email"
-        />
-        <View style={styles.passwordRow}>
+        {prefillReady ? (
           <TextInput
-            style={styles.passwordInput}
-            placeholder="Password"
+            ref={emailRef}
+            style={styles.input}
+            placeholder="Email"
             placeholderTextColor="#999"
-            secureTextEntry={!showPassword}
-            textContentType="password"
             autoCapitalize="none"
             autoCorrect={false}
-            spellCheck={false}
-            autoComplete="current-password"
-            returnKeyType="done"
-            value={password}
-            onChangeText={handlePasswordChange}
-            onSubmitEditing={handleLogin}
-            testID="input-password"
+            keyboardType="email-address"
+            textContentType="username"
+            autoComplete="username"
+            importantForAutofill="yes"
+            returnKeyType="next"
+            defaultValue={email}
+            onChange={emailChangeHandlers.onChange}
+            onChangeText={emailChangeHandlers.onChangeText}
+            onEndEditing={emailChangeHandlers.onEndEditing}
+            testID="input-email"
           />
+        ) : (
+          <View style={styles.input} />
+        )}
+        <View style={styles.passwordRow}>
+          {prefillReady ? (
+            <TextInput
+              ref={passwordRef}
+              style={styles.passwordInput}
+              placeholder="Password"
+              placeholderTextColor="#999"
+              secureTextEntry={!showPassword}
+              textContentType="password"
+              autoCapitalize="none"
+              autoCorrect={false}
+              spellCheck={false}
+              autoComplete="current-password"
+              importantForAutofill="yes"
+              returnKeyType="done"
+              defaultValue={password}
+              onChange={passwordChangeHandlers.onChange}
+              onChangeText={passwordChangeHandlers.onChangeText}
+              onEndEditing={passwordChangeHandlers.onEndEditing}
+              onSubmitEditing={handleLogin}
+              testID="input-password"
+            />
+          ) : (
+            <View style={styles.passwordInput} />
+          )}
           <TouchableOpacity
             style={styles.eyeButton}
             onPress={() => setShowPassword((v) => !v)}
