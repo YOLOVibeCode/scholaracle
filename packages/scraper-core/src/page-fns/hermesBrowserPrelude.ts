@@ -44,9 +44,11 @@ var fetch = function() {
   return Promise.resolve({
     ok: false,
     status: 404,
+    url: 'https://example.com/',
     headers: { get: function() { return null; } },
     arrayBuffer: function() { return Promise.resolve(new ArrayBuffer(0)); },
-    json: function() { return Promise.resolve([]); }
+    json: function() { return Promise.resolve([]); },
+    text: function() { return Promise.resolve(''); }
   });
 };
 var btoa = function(s) { return s; };

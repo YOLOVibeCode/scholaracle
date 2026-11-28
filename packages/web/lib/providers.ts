@@ -117,6 +117,26 @@ export const PROVIDERS: readonly IProviderDescriptor[] = [
     },
   },
   {
+    id: 'parent-square',
+    adapterId: 'parent-square',
+    name: 'ParentSquare',
+    description: 'School posts, grade notices, and calendar — used next to Aeries',
+    available: true,
+    brandColor: '#1B5E20',
+    urlPlaceholder: 'https://www.parentsquare.com',
+    urlPatterns: [/parentsquare\.com/i],
+    dataTypes: ['calendar', 'messages'],
+    credentialHelp: {
+      title: 'ParentSquare login',
+      steps: [
+        'Enter https://www.parentsquare.com',
+        'Use the email and password for this ParentSquare account (not Google sign-in inside the app)',
+        'Finish connecting in the Scholarmancy app on your phone — credentials stay on your device',
+      ],
+      note: 'School posts and notices are read-only. Messages with staff come in a later slice.',
+    },
+  },
+  {
     id: 'parentvue',
     adapterId: 'com.edupoint.parentvue',
     name: 'ParentVUE / StudentVUE',

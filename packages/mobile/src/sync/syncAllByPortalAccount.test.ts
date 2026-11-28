@@ -1,7 +1,9 @@
 import type { IConnectedSource } from '../sources/ConnectedSourceStore';
 import {
+  displayNameForSource,
   groupSourcesByPortalAccount,
   portalAccountGroupKey,
+  providerDisplayName,
   runSerializedSameHostSyncs,
 } from './syncAllByPortalAccount';
 
@@ -47,5 +49,17 @@ describe('syncAllByPortalAccount', () => {
     );
     expect(maxActive).toBe(1);
     expect(order).toEqual(['start-a', 'end-a', 'start-b', 'end-b']);
+  });
+
+  it('labels a source with the child name, not the portal id', () => {
+    const source = makeSource({
+      studentId: 'mongo-kai',
+      studentExternalId: 'kai-ext-999',
+    });
+    expect(
+      displayNameForSource(source, [{ id: 'mongo-kai', name: 'Kai', studentId: 'kai-ext-999' }])
+    ).toBe('Kai');
+    expect(displayNameForSource(source, [])).toBe('kai-ext-999');
+    expect(providerDisplayName('aeries')).toBe('Aeries');
   });
 });

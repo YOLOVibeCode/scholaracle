@@ -51,3 +51,32 @@ export interface IStudentUpdateRequest {
   readonly grade?: number;
   readonly studentId?: string;
 }
+
+/**
+ * Staff threads that cannot be tied to one child. GET /messages includes these
+ * only for adults who can see every child of the owner.
+ */
+export const PARENTSQUARE_HOUSEHOLD_EXTERNAL_ID = 'household';
+
+export interface ISchoolMessageAttachment {
+  readonly name: string;
+  readonly url?: string;
+}
+
+/** One school post, notice, or message thread on GET /api/students/:id/messages. */
+export interface ISchoolMessage {
+  readonly id: string;
+  readonly subject: string;
+  readonly body: string;
+  readonly senderName: string;
+  readonly sentAt: string;
+  readonly category?: string;
+  readonly provider?: string;
+  readonly observedAt?: string;
+  readonly attachments?: readonly ISchoolMessageAttachment[];
+}
+
+export interface IStudentSchoolMessagesResponse {
+  readonly studentId: string;
+  readonly messages: readonly ISchoolMessage[];
+}

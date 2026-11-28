@@ -2,9 +2,11 @@ import type { Db } from 'mongodb';
 import type { ISlcRunCoverage, ISourceIngestLastCounts } from '@scholaracle/contracts';
 import {
   IngestSourceRepository,
+  SlcBindingRepository,
   StudentRepository,
   type IDataSource,
   type IngestSource,
+  type Student,
 } from '@scholaracle/database';
 
 function externalIdFromStudentId(studentId: string | undefined): string | undefined {
@@ -49,6 +51,33 @@ function baseDataSourceFromIngest(
   };
 }
 
+function coverageIncludesStudent(
+  coverage: ISlcRunCoverage | null | undefined,
+  student: Student
+): boolean {
+  const ids = coverage?.students?.map((s) => s.studentExternalId) ?? [];
+  if (ids.length === 0) return false;
+  const extId = externalIdFromStudentId(student.studentId);
+  const raw = student.studentId ?? '';
+  return ids.some((id) => id === extId || id === raw || id === student._id?.toHexString());
+}
+
+async function studentWasInThisSync(params: {
+  readonly database: Db;
+  readonly dataUserId: string;
+  readonly sourceId: string;
+  readonly coverage: ISlcRunCoverage | null | undefined;
+  readonly student: Student;
+}): Promise<boolean> {
+  if (coverageIncludesStudent(params.coverage, params.student)) return true;
+  if (!params.student._id) return false;
+  const bindings = await new SlcBindingRepository(params.database).findByStudentId(
+    params.dataUserId,
+    params.student._id
+  );
+  return bindings.some((binding) => binding.sourceId === params.sourceId);
+}
+
 /** After a successful ingest commit, refresh per-student data source health fields. */
 export async function syncStudentDataSourcesAfterIngestSuccess(params: {
   readonly database: Db;
@@ -58,6 +87,7 @@ export async function syncStudentDataSourcesAfterIngestSuccess(params: {
   readonly committedAt: Date;
   readonly coverage: ISlcRunCoverage | null | undefined;
   readonly opCount: number | undefined;
+  readonly actorUserId?: string;
 }): Promise<void> {
   const sourceRepo = new IngestSourceRepository(params.database);
   let meta = await sourceRepo.findByUserIdAndSourceId(params.dataUserId, params.sourceId);
@@ -77,6 +107,17 @@ export async function syncStudentDataSourcesAfterIngestSuccess(params: {
   const students = await studentRepo.findOwnedByUserId(params.dataUserId);
 
   for (const student of students) {
+    if (
+      !(await studentWasInThisSync({
+        database: params.database,
+        dataUserId: params.dataUserId,
+        sourceId: params.sourceId,
+        coverage: params.coverage,
+        student,
+      }))
+    ) {
+      continue;
+    }
     const extId = externalIdFromStudentId(student.studentId) ?? student._id?.toHexString();
     if (!extId) continue;
 
@@ -100,6 +141,7 @@ export async function syncStudentDataSourcesAfterIngestSuccess(params: {
       lastSuccess: params.committedAt,
       lastScraped: params.committedAt,
       lastRunId: params.runId,
+      ...(params.actorUserId ? { lastSyncedByUserId: params.actorUserId } : {}),
       ...(lastCounts !== undefined ? { lastCounts } : {}),
       lastError: null,
       status: 'active',
@@ -134,6 +176,17 @@ export async function syncStudentDataSourcesAfterIngestFailure(params: {
   const students = await studentRepo.findOwnedByUserId(params.dataUserId);
 
   for (const student of students) {
+    if (
+      !(await studentWasInThisSync({
+        database: params.database,
+        dataUserId: params.dataUserId,
+        sourceId: params.sourceId,
+        coverage: null,
+        student,
+      }))
+    ) {
+      continue;
+    }
     const extId = externalIdFromStudentId(student.studentId) ?? student._id?.toHexString();
     if (!extId) continue;
 

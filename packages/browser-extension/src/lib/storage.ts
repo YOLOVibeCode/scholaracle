@@ -11,7 +11,7 @@ export interface IExtensionConfig {
 }
 
 export interface IPortalCredential {
-  readonly provider: 'canvas' | 'skyward' | 'aeries';
+  readonly provider: 'canvas' | 'skyward' | 'aeries' | 'parent-square';
   readonly sourceId: string;
   readonly studentExternalId: string;
   readonly institutionExternalId: string;
