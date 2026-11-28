@@ -6,6 +6,7 @@ import type { ICourseAssignment, IAttachment, AssignmentStatus } from '@/lib/api
 import { DataTable } from '@/components/ui/data-table';
 import { Paperclip } from 'lucide-react';
 import { AttachmentPreviewDialog } from './AttachmentPreviewDialog';
+import { SourceTag } from '@/components/dashboard/SourceTag';
 
 export interface AssignmentTableProps {
   assignments: readonly ICourseAssignment[];
@@ -87,7 +88,16 @@ export function AssignmentTable({ assignments, courseName, onAssignmentClick }: 
 
   const columns: ColumnDef<ICourseAssignment, unknown>[] = useMemo(
     () => [
-      { accessorKey: 'title', header: 'Title', cell: ({ row }) => <span className="font-medium">{row.original.title}</span> },
+      {
+        accessorKey: 'title',
+        header: 'Title',
+        cell: ({ row }) => (
+          <span className="inline-flex flex-wrap items-center gap-2">
+            <span className="font-medium">{row.original.title}</span>
+            <SourceTag provider={row.original.provider} />
+          </span>
+        ),
+      },
       ...(hasCategories
         ? [
             {

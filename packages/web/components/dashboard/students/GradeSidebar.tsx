@@ -2,6 +2,7 @@
 
 import type { ICourseGrade, RiskLevel } from '@/lib/api/students';
 import { gradeColorClass as _gradeColorClass } from '@/lib/grade-colors';
+import { SourceTag } from '@/components/dashboard/SourceTag';
 
 export interface GradeSidebarProps {
   courseGrades: readonly ICourseGrade[];
@@ -68,6 +69,7 @@ export function GradeSidebar({
             </div>
             <div className={`text-xl font-bold tabular-nums ${colorClass}`}>{course.grade}</div>
             <div className={`text-xs font-medium ${colorClass}`}>{course.letterGrade}</div>
+            <SourceTag sources={course.sources} />
             {course.materialCount != null && course.materialCount > 0 && (
               <div className="mt-0.5 text-[10px] text-muted-foreground">
                 {course.materialCount} material{course.materialCount !== 1 ? 's' : ''}

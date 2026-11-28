@@ -282,6 +282,7 @@ describe('students API contract', () => {
         'riskLevel',
         'materialCount',
         'assignments',
+        'sources',
       ],
       [
         'gradeBreakdown',
@@ -307,6 +308,10 @@ describe('students API contract', () => {
         'categoryWeight',
         'rubricScores',
         'attachments',
+        'description',
+        'lmsUrl',
+        'provider',
+        'observedAt',
       ],
       'ICourseGradeAssignment'
     );

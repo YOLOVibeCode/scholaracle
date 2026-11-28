@@ -1,5 +1,9 @@
 import {
   INGEST_MISSING_BINDING_CODE,
+  householdSourceKind,
+  sourceDisplayName,
+  uniqueSourceDisplayNames,
+  type IHouseholdSourcesResponse,
   type IPortalAccountUpsertRequest,
   type IPortalBindingUpsertRequest,
   type ISlcBinding,
@@ -38,5 +42,19 @@ describe('household wire types', () => {
     };
     const binding: ISlcBinding = { ...req, portalAccountId: account.portalAccountId };
     expect(binding.studentExternalId).toBe('stu-emma');
+  });
+
+  it('labels providers and kinds for the household sources page', () => {
+    expect(sourceDisplayName('aeries')).toBe('Aeries');
+    expect(sourceDisplayName('parent_square')).toBe('ParentSquare');
+    expect(householdSourceKind('aeries')).toBe('gradebook');
+    expect(householdSourceKind('parent-square')).toBe('school_messages');
+    expect(householdSourceKind('canvas', ['messages'])).toBe('school_messages');
+    expect(uniqueSourceDisplayNames(['aeries', 'Aeries', 'canvas', ''])).toEqual([
+      'Aeries',
+      'Canvas',
+    ]);
+    const body: IHouseholdSourcesResponse = { children: [], logins: [] };
+    expect(body.children).toEqual([]);
   });
 });
