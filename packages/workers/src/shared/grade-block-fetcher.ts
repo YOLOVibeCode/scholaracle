@@ -18,16 +18,32 @@ export async function fetchGradeBlocksForUser(
 ): Promise<IGradeBlock[]> {
   if (typeof database?.collection !== 'function') return [];
   try {
-    const snapshots = await database
-      .collection('slc_grade_snapshots')
-      .find({ userId, deletedAt: null })
-      .toArray();
+    const student = await database.collection('students').findOne({ userId });
+    const studentId = student?._id ? String(student._id) : null;
+    return await fetchGradeBlocks(
+      database,
+      { userId, deletedAt: null },
+      studentId,
+      dashboardBaseUrl
+    );
+  } catch {
+    return [];
+  }
+}
+
+/** Grade blocks from the snapshots and courses that match `filter`, lowest grade first. */
+export async function fetchGradeBlocks(
+  database: Db,
+  filter: Record<string, unknown>,
+  studentId: string | null,
+  dashboardBaseUrl: string
+): Promise<IGradeBlock[]> {
+  if (typeof database?.collection !== 'function') return [];
+  try {
+    const snapshots = await database.collection('slc_grade_snapshots').find(filter).toArray();
     if (snapshots.length === 0) return [];
 
-    const courses = await database
-      .collection('slc_courses')
-      .find({ userId, deletedAt: null })
-      .toArray();
+    const courses = await database.collection('slc_courses').find(filter).toArray();
     const courseNameByExtId = new Map<string, string>();
     for (const c of courses) {
       const rec = c as {
@@ -38,12 +54,6 @@ export async function fetchGradeBlocksForUser(
       const extId = rec.externalId ?? rec.courseExternalId;
       const title = rec.record?.title;
       if (extId && title) courseNameByExtId.set(extId, title);
-    }
-
-    let studentId: string | null = null;
-    const student = await database.collection('students').findOne({ userId });
-    if (student && (student as { _id?: unknown })._id) {
-      studentId = String((student as { _id: unknown })._id);
     }
 
     const baseUrl = dashboardBaseUrl.replace(/\/$/, '');

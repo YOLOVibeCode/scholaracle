@@ -1,11 +1,13 @@
 import type { Db } from 'mongodb';
 import type { IEmailTransport } from '@scholaracle/agents';
 import type { GlanceInsightService } from '@scholaracle/agents';
+import { slcRowsOfChildren } from '@scholaracle/agents';
 import { logger } from '../logger';
 import {
   CommunicationLogRepository,
   StudentRepository,
   UserRepository,
+  type Student,
 } from '@scholaracle/database';
 import { GlanceSender } from './glance-sender';
 import { userLocalHhmm, userLocalDateYmd } from '../digest/timezone-utils';
@@ -27,13 +29,20 @@ export async function flushGlanceEmails(
   fromEmail: string,
   fromName: string,
   dashboardBaseUrl: string,
-  insightService?: GlanceInsightService
+  insightService?: GlanceInsightService,
+  now: Date = new Date()
 ): Promise<void> {
   const userRepo = new UserRepository(database);
   const studentRepo = new StudentRepository(database);
   const commLogRepo = new CommunicationLogRepository(database);
 
-  const now = new Date();
+  const ownerEmails = new Map<string, string | undefined>();
+  const ownerEmailOf = async (ownerUserId: string): Promise<string | undefined> => {
+    if (!ownerEmails.has(ownerUserId)) {
+      ownerEmails.set(ownerUserId, (await userRepo.findById(ownerUserId))?.email);
+    }
+    return ownerEmails.get(ownerUserId);
+  };
 
   const userDocs = (await database
     .collection('users')
@@ -98,12 +107,41 @@ export async function flushGlanceEmails(
         });
         if (alreadySent) continue;
 
-        for (const recipientEmail of recipientEmails) {
-          await glanceSender.sendGlanceForStudent(userId, studentId, student.name, recipientEmail);
+        const ownerUserId = student.dataUserId();
+        let recipients = recipientEmails;
+        if (recipientMode === 'specific') {
+          const allowed = addressesAllowedFor(student, await ownerEmailOf(ownerUserId));
+          recipients = recipientEmails.filter((email) => allowed.has(normalizeEmail(email)));
+        }
+        if (recipients.length === 0) continue;
+
+        const child = {
+          id: studentId,
+          name: student.name,
+          rows: await slcRowsOfChildren(database, ownerUserId, [student]),
+        };
+        for (const recipientEmail of recipients) {
+          await glanceSender.sendGlanceForStudent(userId, child, recipientEmail);
         }
       }
     } catch (err) {
       logger.error({ err, userId: String(doc._id), job: 'glance-email' }, 'error processing user');
     }
   }
+}
+
+/** Who may get a child's email: the owner, adults the child is shared with, and its alert address. */
+function addressesAllowedFor(student: Student, ownerEmail: string | undefined): Set<string> {
+  const sharedWith = student.sharedWith
+    .filter((person) => person.status === 'accepted')
+    .map((person) => person.email);
+  return new Set(
+    [ownerEmail, student.alertEmail, ...sharedWith].flatMap((address) =>
+      address && normalizeEmail(address) !== '' ? [normalizeEmail(address)] : []
+    )
+  );
+}
+
+function normalizeEmail(address: string): string {
+  return address.trim().toLowerCase();
 }

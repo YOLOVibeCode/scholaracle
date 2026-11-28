@@ -1,6 +1,13 @@
 import type { Db } from 'mongodb';
 import type { IGradeBlock } from '@scholaracle/agents';
-import { fetchGradeBlocksForUser } from '../shared/grade-block-fetcher';
+import { fetchGradeBlocks } from '../shared/grade-block-fetcher';
+
+/** One child, and their rows in the owner's account as `$or` clauses (`slcRowsOfChildren`). */
+export interface IGlanceChild {
+  readonly id: string;
+  readonly name: string;
+  readonly rows: readonly Record<string, unknown>[];
+}
 
 export interface IMissingAssignment {
   readonly title: string;
@@ -26,19 +33,19 @@ export interface IGlanceStudentData {
 
 export async function fetchGlanceData(
   database: Db,
-  userId: string,
-  studentId: string,
-  studentName: string,
+  child: IGlanceChild,
   dashboardBaseUrl: string
 ): Promise<IGlanceStudentData> {
-  const grades = await fetchGradeBlocksForUser(database, userId, dashboardBaseUrl);
+  const { id: studentId, name: studentName } = child;
+  if (child.rows.length === 0) {
+    return { studentId, studentName, grades: [], missingAssignments: [], upcomingDeadlines: [] };
+  }
+  const filter = { deletedAt: null, $or: [...child.rows] };
+  const grades = await fetchGradeBlocks(database, filter, studentId, dashboardBaseUrl);
 
   const courseNameByExtId = new Map<string, string>();
   try {
-    const courses = await database
-      .collection('slc_courses')
-      .find({ userId, deletedAt: null })
-      .toArray();
+    const courses = await database.collection('slc_courses').find(filter).toArray();
     for (const c of courses) {
       const rec = c as {
         externalId?: string;
@@ -60,10 +67,7 @@ export async function fetchGlanceData(
   let upcomingDeadlines: IUpcomingDeadline[] = [];
 
   try {
-    const assignments = await database
-      .collection('slc_assignments')
-      .find({ userId, deletedAt: null })
-      .toArray();
+    const assignments = await database.collection('slc_assignments').find(filter).toArray();
 
     for (const a of assignments) {
       const doc = a as {
