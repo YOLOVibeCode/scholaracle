@@ -23,7 +23,7 @@ import {
   type IOwnerAlertPrefs,
   type Student,
 } from '@scholaracle/database';
-import { GradeRiskService, resolveLlmConfig } from '@scholaracle/agents';
+import { GradeRiskService, resolveLlmConfig, slcQueryForChild } from '@scholaracle/agents';
 import {
   AuthenticationError,
   ConflictError,
@@ -2188,8 +2188,6 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
       }
 
       const dataUserId = student.dataUserId();
-      const studentExternalId = student.studentId ?? '';
-      const studentDbIdStr = student._id?.toString() ?? '';
       const baseUrl = resolveApiBaseUrl(config.baseUrl);
 
       const assignmentsColl = config.database.collection('slc_assignments');
@@ -2199,32 +2197,48 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
       const assetsColl = config.database.collection('slc_assets');
       const termsColl = config.database.collection('slc_academic_terms');
 
-      const assignmentFilter = studentDbIdStr
-        ? {
-            userId: dataUserId,
-            deletedAt: null,
-            $or: [
-              { studentId: studentDbIdStr },
-              ...(studentExternalId ? [{ studentExternalId }] : []),
-            ],
-          }
-        : { userId: dataUserId, studentExternalId, deletedAt: null };
+      const childFilter = await slcQueryForChild(config.database, student);
+      const none = { userId: '__none__' };
+      const assignmentFilter = childFilter ?? none;
 
-      const [assignmentDocs, courseDocs, gradeDocs, materialDocs, assetDocs, termDocs] =
-        await Promise.all([
-          assignmentsColl.find(assignmentFilter).toArray(),
-          coursesColl.find({ userId: dataUserId, deletedAt: null }).toArray(),
-          gradeSnapshotsColl.find({ userId: dataUserId, deletedAt: null }).toArray(),
-          materialsColl.find({ userId: dataUserId, deletedAt: null }).toArray(),
-          assetsColl
-            .find({
-              userId: dataUserId,
-              deletedAt: null,
-              entityType: { $in: ['assignment', 'courseMaterial'] },
-            })
-            .toArray(),
-          termsColl.find({ userId: dataUserId, deletedAt: null }).toArray(),
-        ]);
+      const [assignmentDocs, gradeDocs, materialDocs, termDocs] = await Promise.all([
+        assignmentsColl.find(assignmentFilter).toArray(),
+        gradeSnapshotsColl.find(assignmentFilter).toArray(),
+        materialsColl.find(assignmentFilter).toArray(),
+        termsColl.find({ userId: dataUserId, deletedAt: null }).toArray(),
+      ]);
+      const courseIds = [
+        ...new Set(
+          [...assignmentDocs, ...gradeDocs, ...materialDocs]
+            .map((d) => d['courseExternalId'] as string | undefined)
+            .filter((id): id is string => typeof id === 'string' && id !== '')
+        ),
+      ];
+      const entityIds = [
+        ...new Set(
+          [
+            ...assignmentDocs.map((d) => d['externalId'] as string | undefined),
+            ...materialDocs.map((d) => d['externalId'] as string | undefined),
+          ].filter((id): id is string => typeof id === 'string' && id !== '')
+        ),
+      ];
+      const [courseDocs, assetDocs] = await Promise.all([
+        courseIds.length === 0
+          ? Promise.resolve([])
+          : coursesColl
+              .find({ userId: dataUserId, deletedAt: null, externalId: { $in: courseIds } })
+              .toArray(),
+        entityIds.length === 0
+          ? Promise.resolve([])
+          : assetsColl
+              .find({
+                userId: dataUserId,
+                deletedAt: null,
+                entityType: { $in: ['assignment', 'courseMaterial'] },
+                entityExternalId: { $in: entityIds },
+              })
+              .toArray(),
+      ]);
 
       const termEndDates = new Map<string, string>();
       for (const t of termDocs) {
@@ -2422,10 +2436,8 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
       }
       const dataUserId = student.dataUserId();
       const studentExternalId = student.studentId ?? '';
-      const assignmentFilter = {
-        userId: dataUserId,
-        deletedAt: null,
-        $or: [{ studentId: studentDbId }, ...(studentExternalId ? [{ studentExternalId }] : [])],
+      const assignmentFilter = (await slcQueryForChild(config.database, student)) ?? {
+        userId: '__none__',
       };
       const courseParam = (req.query['course'] as string)?.trim() || null;
       const assignmentParam = (req.query['assignment'] as string)?.trim() || null;
@@ -2455,10 +2467,25 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
       if (courseParam) assignFilter['courseExternalId'] = courseParam;
       if (assignmentParam) assignFilter['externalId'] = assignmentParam;
 
-      const [assignmentDocs, courseDocs, activityDocs, alertDocs, commentDocs, gradeHistoryDocs] =
+      const assignmentDocs = await assignmentsColl.find(assignFilter).toArray();
+      const assignmentExtIds = assignmentDocs
+        .map((d) => d['externalId'] as string | undefined)
+        .filter((id): id is string => typeof id === 'string' && id !== '');
+      const courseIds = [
+        ...new Set(
+          assignmentDocs
+            .map((d) => d['courseExternalId'] as string | undefined)
+            .filter((id): id is string => typeof id === 'string' && id !== '')
+        ),
+      ];
+      const commentAssignmentIds = assignmentParam ? [assignmentParam] : assignmentExtIds;
+      const [courseDocs, activityDocs, alertDocs, commentDocs, gradeHistoryDocs] =
         await Promise.all([
-          assignmentsColl.find(assignFilter).toArray(),
-          coursesColl.find({ userId: dataUserId, deletedAt: null }).toArray(),
+          courseIds.length === 0
+            ? Promise.resolve([])
+            : coursesColl
+                .find({ userId: dataUserId, deletedAt: null, externalId: { $in: courseIds } })
+                .toArray(),
           activityLogColl
             .find({
               userId: dataUserId,
@@ -2477,15 +2504,17 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
               ...(toDate ? { createdAt: { $lte: toDate } } : {}),
             })
             .toArray(),
-          commentsColl
-            .find({
-              userId: dataUserId,
-              deletedAt: { $in: [null, undefined] },
-              ...(assignmentParam ? { assignmentExternalId: assignmentParam } : {}),
-              ...(fromDate ? { createdAt: { $gte: fromDate } } : {}),
-              ...(toDate ? { createdAt: { $lte: toDate } } : {}),
-            })
-            .toArray(),
+          commentAssignmentIds.length === 0
+            ? Promise.resolve([])
+            : commentsColl
+                .find({
+                  userId: dataUserId,
+                  deletedAt: { $in: [null, undefined] },
+                  assignmentExternalId: { $in: commentAssignmentIds },
+                  ...(fromDate ? { createdAt: { $gte: fromDate } } : {}),
+                  ...(toDate ? { createdAt: { $lte: toDate } } : {}),
+                })
+                .toArray(),
           gradeHistoryColl
             .find({
               userId: dataUserId,
@@ -2694,22 +2723,31 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
       }
 
       const dataUserId = student.dataUserId();
-      const studentExternalId = student.studentId ?? '';
-      const assignmentFilter = {
-        userId: dataUserId,
-        deletedAt: null,
-        $or: [{ studentId: studentDbId }, ...(studentExternalId ? [{ studentExternalId }] : [])],
+      const assignmentFilter = (await slcQueryForChild(config.database, student)) ?? {
+        userId: '__none__',
       };
 
       const assignmentsColl = config.database.collection('slc_assignments');
       const coursesColl = config.database.collection('slc_courses');
       const gradeSnapshotsColl = config.database.collection('slc_grade_snapshots');
 
-      const [assignmentDocs, courseDocs, gradeDocs] = await Promise.all([
+      const [assignmentDocs, gradeDocs] = await Promise.all([
         assignmentsColl.find(assignmentFilter).toArray(),
-        coursesColl.find({ userId: dataUserId, deletedAt: null }).toArray(),
-        gradeSnapshotsColl.find({ userId: dataUserId, deletedAt: null }).toArray(),
+        gradeSnapshotsColl.find(assignmentFilter).toArray(),
       ]);
+      const workflowCourseIds = [
+        ...new Set(
+          [...assignmentDocs, ...gradeDocs]
+            .map((d) => d['courseExternalId'] as string | undefined)
+            .filter((id): id is string => typeof id === 'string' && id !== '')
+        ),
+      ];
+      const courseDocs =
+        workflowCourseIds.length === 0
+          ? []
+          : await coursesColl
+              .find({ userId: dataUserId, deletedAt: null, externalId: { $in: workflowCourseIds } })
+              .toArray();
 
       const courseMap = new Map<string, string>();
       for (const c of courseDocs) {
@@ -3933,19 +3971,36 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
         throw new ValidationError('No recipients found or all opted out');
       }
 
-      // Build full digest items from live grade data
+      // Build full digest items from this child's rows only
+      const digestFilter = (await slcQueryForChild(config.database, student)) ?? {
+        userId: '__none__',
+      };
       const gradeSnapshots = await config.database
         .collection('slc_grade_snapshots')
-        .find({ userId: student.userId.toString(), deletedAt: null })
-        .toArray();
-      const courseDocs = await config.database
-        .collection('slc_courses')
-        .find({ userId: student.userId.toString(), deletedAt: null })
+        .find(digestFilter)
         .toArray();
       const assignmentDocs = await config.database
         .collection('slc_assignments')
-        .find({ userId: student.userId.toString(), deletedAt: null })
+        .find(digestFilter)
         .toArray();
+      const digestCourseIds = [
+        ...new Set(
+          [...gradeSnapshots, ...assignmentDocs]
+            .map((d) => d['courseExternalId'] as string | undefined)
+            .filter((id): id is string => typeof id === 'string' && id !== '')
+        ),
+      ];
+      const courseDocs =
+        digestCourseIds.length === 0
+          ? []
+          : await config.database
+              .collection('slc_courses')
+              .find({
+                userId: student.dataUserId(),
+                deletedAt: null,
+                externalId: { $in: digestCourseIds },
+              })
+              .toArray();
 
       // Build course name lookup
       const courseNameByExtId = new Map<string, string>();

@@ -1,6 +1,6 @@
 import { MongoClient, type Db } from 'mongodb';
 import { SlcBindingRepository, StudentRepository, type Student } from '@scholaracle/database';
-import { slcRowsOfChildren } from './slcStudentRows';
+import { slcQueryForChild, slcRowsOfChildren } from './slcStudentRows';
 
 describe('slcRowsOfChildren', () => {
   const OWNER = '65f0000000000000000000d1';
@@ -91,5 +91,10 @@ describe('slcRowsOfChildren', () => {
 
   it('gives no clauses for no children', async () => {
     expect(await slcRowsOfChildren(db, OWNER, [])).toEqual([]);
+  });
+
+  it('wraps one child as a find filter', async () => {
+    const filter = await slcQueryForChild(db, maya);
+    expect(filter).toEqual({ deletedAt: null, $or: await slcRowsOfChildren(db, OWNER, [maya]) });
   });
 });

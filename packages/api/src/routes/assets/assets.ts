@@ -5,7 +5,9 @@ import type { Db } from 'mongodb';
 import { ConnectorTokenService } from '@scholaracle/auth';
 import type { AuthService } from '@scholaracle/auth';
 import { AuthenticationError, NotFoundError, ValidationError } from '@scholaracle/contracts';
-import { IngestSourceRepository } from '@scholaracle/database';
+import { slcQueryForChild } from '@scholaracle/agents';
+import { IngestSourceRepository, StudentRepository } from '@scholaracle/database';
+import type { IAssetDocument } from '../../services/assets/AssetRepository';
 import {
   connectorAuthMiddleware,
   type IConnectorAuthenticatedRequest,
@@ -26,6 +28,30 @@ export interface IAssetsRouterConfig {
   readonly baseUrl: string;
   /** Required for GET/HEAD so web app can download with user JWT. */
   readonly authService?: AuthService;
+}
+
+const ENTITY_COLLECTION: Readonly<Record<string, string>> = {
+  assignment: 'slc_assignments',
+  courseMaterial: 'slc_course_materials',
+};
+
+/** True when this file is this child's, not a sibling's in the same owner partition. */
+export async function assetBelongsToStudent(
+  database: Db,
+  asset: Pick<IAssetDocument, 'entityType' | 'entityExternalId'>,
+  studentId: string
+): Promise<boolean> {
+  const collectionName = ENTITY_COLLECTION[asset.entityType];
+  if (collectionName === undefined) return false;
+  const student = await new StudentRepository(database).findById(studentId);
+  if (!student) return false;
+  const filter = await slcQueryForChild(database, student);
+  if (!filter) return false;
+  const parent = await database.collection(collectionName).findOne({
+    ...filter,
+    externalId: asset.entityExternalId,
+  });
+  return parent !== null;
 }
 
 const upload = multer({
@@ -250,6 +276,13 @@ export function createAssetServeRouter(config: IAssetsRouterConfig): Router {
     if (!asset || (!req.signedUrlAccess && asset.userId !== userId)) {
       throw new NotFoundError('Asset not found');
     }
+    if (
+      req.assetStudentId &&
+      !req.signedUrlAccess &&
+      !(await assetBelongsToStudent(config.database, asset, req.assetStudentId))
+    ) {
+      throw new NotFoundError('Asset not found');
+    }
     const etag = `"${asset.contentHash}"`;
     const lastModified =
       asset.uploadedAt instanceof Date
@@ -282,6 +315,14 @@ export function createAssetServeRouter(config: IAssetsRouterConfig): Router {
     }
     const asset = await assetRepo.findByAssetId(assetId);
     if (!asset || (!req.signedUrlAccess && asset.userId !== userId)) {
+      res.status(404).end();
+      return;
+    }
+    if (
+      req.assetStudentId &&
+      !req.signedUrlAccess &&
+      !(await assetBelongsToStudent(config.database, asset, req.assetStudentId))
+    ) {
       res.status(404).end();
       return;
     }
