@@ -27,7 +27,7 @@ const parentMenuItems = [
   { title: 'Alerts', url: '/dashboard/alerts', icon: Bell },
   { title: 'Agenda', url: '/dashboard/agenda', icon: Calendar },
   { title: 'Courses', url: '/dashboard/courses', icon: BookOpen },
-  { title: 'Integrations', url: '/dashboard/integrations', icon: Plug },
+  { title: 'Sources', url: '/dashboard/sources', icon: Plug },
   { title: 'Billing', url: '/dashboard/billing', icon: CreditCard },
   { title: 'Account', url: '/dashboard/account', icon: UserCircle },
   { title: 'Email History', url: '/dashboard/email-history', icon: Mail },

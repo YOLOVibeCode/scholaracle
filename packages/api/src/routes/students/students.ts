@@ -50,6 +50,7 @@ import {
   type ITriggerSyncResponse,
   type IStudentMaterialsResponse,
   type ISlcCourse,
+  uniqueSourceDisplayNames,
 } from '@scholaracle/contracts';
 import type { IAuthenticatedRequest } from '../../middleware/auth';
 import { asyncHandler } from '../../middleware/asyncHandler';
@@ -1646,6 +1647,8 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
             }>;
             description?: string;
             lmsUrl?: string;
+            provider?: string;
+            observedAt?: string;
           }>;
           recentPointsPossible: number;
           recentPointsEarned: number;
@@ -1727,6 +1730,15 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
         const isOverdue = dueAt ? new Date(dueAt).getTime() < now.getTime() : false;
         const description = (record?.['description'] as string) ?? undefined;
         const lmsUrl = (record?.['url'] as string) ?? undefined;
+        const provider =
+          typeof doc['provider'] === 'string' && doc['provider'] ? doc['provider'] : undefined;
+        const observedAtRaw = doc['observedAt'];
+        const observedAt =
+          observedAtRaw instanceof Date
+            ? observedAtRaw.toISOString()
+            : typeof observedAtRaw === 'string' && observedAtRaw
+              ? observedAtRaw
+              : undefined;
 
         data.assignments.push({
           externalId,
@@ -1742,6 +1754,8 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
           attachments,
           description: description || undefined,
           lmsUrl: lmsUrl || undefined,
+          ...(provider ? { provider } : {}),
+          ...(observedAt ? { observedAt } : {}),
         });
 
         // Track latest assignment date (as epoch ms) and term associations per course
@@ -1805,6 +1819,7 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
         tutorialWindow?: string;
         isTutorialManual?: boolean;
         canResetTutorial?: boolean;
+        sources: readonly string[];
         assignments: Array<{
           externalId: string;
           title: string;
@@ -1824,6 +1839,10 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
             comments?: string;
           }>;
           attachments?: Array<{ name: string; url?: string; type?: string; downloadUrl?: string }>;
+          description?: string;
+          lmsUrl?: string;
+          provider?: string;
+          observedAt?: string;
         }>;
       }> = [];
 
@@ -1928,6 +1947,10 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
         const scheduleView = mergedScheduleById.get(courseExternalId);
         const manualOverride = tutorialOverrideByMerged.get(courseExternalId);
         const mergedSources = mergedIdToSources.get(courseExternalId);
+        const sourceLabels = uniqueSourceDisplayNames([
+          ...(mergedSources ?? []).map((s) => s.provider),
+          ...data.assignments.map((a) => a.provider).filter((p): p is string => Boolean(p)),
+        ]);
         let scrapedTutorial = scheduleView?.scrapedTutorialWindow;
         if (scrapedTutorial == null && mergedSources) {
           for (const src of mergedSources) {
@@ -1962,6 +1985,7 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
           tutorialWindow: effectiveTutorial,
           isTutorialManual: manualOverride != null,
           canResetTutorial: manualOverride != null,
+          sources: sourceLabels,
           assignments: data.assignments.sort((a, b) => {
             const ta = a.dueAt ? new Date(a.dueAt).getTime() : 0;
             const tb = b.dueAt ? new Date(b.dueAt).getTime() : 0;

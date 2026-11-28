@@ -11,6 +11,7 @@ import { cliAuthRouter } from './routes/auth/cli-auth';
 import { studentsRouter } from './routes/students/students';
 import { sharingRouter } from './routes/sharing/sharing';
 import { portalAccountsRouter } from './routes/household/portalAccounts';
+import { householdSourcesRouter } from './routes/household/householdSources';
 import { integrationsRouter } from './routes/integrations/integrations';
 import { alertsApiRouter } from './routes/alerts-api/alerts-api';
 import { emailHistoryRouter } from './routes/email-history/email-history';
@@ -489,6 +490,12 @@ export function createApp(config: IServerConfig = {}, database?: Db): Express {
       authMiddleware(authService),
       requireParent,
       portalAccountsRouter({ database })
+    );
+    app.use(
+      '/api/household',
+      authMiddleware(authService),
+      requireParent,
+      householdSourcesRouter({ database })
     );
     app.use(
       '/api/students',

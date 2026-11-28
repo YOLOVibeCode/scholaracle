@@ -5,10 +5,23 @@ import Link from 'next/link';
 import { Key, Link2, Plug, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { sourceDisplayName } from '@scholaracle/contracts';
 import { sourcesApi, type IDataSource } from '@/lib/api/sources';
+import { sharingApi } from '@/lib/api/sharing';
+import { formatDataAge } from '@/lib/formatDataAge';
 import { SyncHistorySheet } from './SyncHistorySheet';
 import { SourceCredentialsSheet } from './SourceCredentialsSheet';
 import { ConnectToIntegrationSheet } from '@/components/dashboard/integrations/ConnectToIntegrationSheet';
+
+const DATA_KIND_LABELS: Record<string, string> = {
+  grades: 'Grades',
+  assignments: 'Assignments',
+  calendar: 'Calendar',
+  events: 'Calendar',
+  messages: 'School messages',
+  posts: 'School messages',
+  materials: 'Materials',
+};
 
 export interface StudentDataSourcesTabProps {
   studentId: string;
@@ -23,6 +36,7 @@ export function StudentDataSourcesTab({
   canManageSources = true,
 }: StudentDataSourcesTabProps) {
   const [sources, setSources] = useState<readonly IDataSource[]>([]);
+  const [viewerNames, setViewerNames] = useState<readonly string[]>([]);
   const [loading, setLoading] = useState(true);
   const [openRunSourceId, setOpenRunSourceId] = useState<string | null>(null);
   const [credentialsSource, setCredentialsSource] = useState<IDataSource | null>(null);
@@ -30,8 +44,16 @@ export function StudentDataSourcesTab({
 
   const loadSources = useCallback(async () => {
     setLoading(true);
-    const list = await sourcesApi.listForStudent(studentId);
+    const [list, people] = await Promise.all([
+      sourcesApi.listForStudent(studentId),
+      sharingApi.listPeople(studentId).catch(() => []),
+    ]);
     setSources(list);
+    setViewerNames(
+      people
+        .filter((p) => p.status === 'accepted' || p.isOwner)
+        .map((p) => p.name ?? p.email ?? 'Someone')
+    );
     setLoading(false);
   }, [studentId]);
 
@@ -164,6 +186,47 @@ export function StudentDataSourcesTab({
             </Card>
           ))}
         </div>
+      )}
+
+      {sources.length > 0 && (
+        <Card data-testid="where-this-comes-from">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-base">Where this comes from</CardTitle>
+            <CardDescription>
+              Each kind of data, its portal, how old it is, and who can see this child.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {(['grades', 'assignments', 'calendar', 'messages'] as const).map((kind) => {
+              const matching = sources.filter((s) =>
+                kind === 'messages'
+                  ? s.dataTypes.some((t) => t === 'messages' || t === 'posts') ||
+                    s.provider === 'parent-square' ||
+                    s.provider === 'parentsquare'
+                  : s.dataTypes.includes(kind) || (kind === 'calendar' && s.dataTypes.includes('events'))
+              );
+              if (matching.length === 0) return null;
+              return (
+                <div key={kind} data-testid={`provenance-${kind}`}>
+                  <div className="text-sm font-medium">{DATA_KIND_LABELS[kind] ?? kind}</div>
+                  <ul className="mt-1 space-y-0.5 text-sm text-muted-foreground">
+                    {matching.map((s) => (
+                      <li key={`${kind}-${s.id}`}>
+                        {sourceDisplayName(s.provider)} ·{' '}
+                        {formatDataAge(s.lastSuccessAt ?? s.lastSuccess)}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              );
+            })}
+            {viewerNames.length > 0 && (
+              <p className="text-sm" data-testid="provenance-viewers">
+                Who sees this child: {viewerNames.join(', ')}
+              </p>
+            )}
+          </CardContent>
+        </Card>
       )}
 
       {sources.length > 0 && (

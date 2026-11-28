@@ -4,6 +4,7 @@ import Link from 'next/link';
 import type { ICourseGrade, ICourseAssignment } from '@/lib/api/students';
 import { GradeTrendChart } from './GradeTrendChart';
 import { gradeTextColor } from '@/lib/grade-colors';
+import { SourceTag } from '@/components/dashboard/SourceTag';
 
 export interface CourseGradeSummaryCardProps {
   course: ICourseGrade;
@@ -73,7 +74,10 @@ export function CourseGradeSummaryCard({ course, studentId }: CourseGradeSummary
   return (
     <div className="space-y-4" data-testid="course-grade-summary-card">
       <div className="rounded-lg border bg-card p-4">
-        <h2 className="mb-3 text-lg font-semibold">{course.courseName}</h2>
+        <h2 className="mb-3 flex flex-wrap items-center gap-2 text-lg font-semibold">
+          {course.courseName}
+          <SourceTag sources={course.sources} />
+        </h2>
         <div className="flex flex-wrap items-baseline gap-4">
           <span
             className={`text-3xl font-bold tabular-nums ${gradeTextColor(course.grade)}`}

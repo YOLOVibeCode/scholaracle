@@ -50,6 +50,10 @@ export interface ICourseGradeAssignment {
   readonly description?: string;
   /** Direct link to the assignment on the school portal (LMS URL). */
   readonly lmsUrl?: string;
+  /** Portal that produced this row (`aeries`, `skyward`, `canvas`, …). */
+  readonly provider?: string;
+  /** When the portal last showed this row (ISO). */
+  readonly observedAt?: string;
 }
 
 export interface ICourseGrade {
@@ -80,6 +84,8 @@ export interface ICourseGrade {
   readonly tutorialWindow?: string;
   readonly isTutorialManual?: boolean;
   readonly canResetTutorial?: boolean;
+  /** Display names of the portals this class was joined from (Aeries + Canvas). */
+  readonly sources?: readonly string[];
 }
 
 export interface IStudentGradesResponse {

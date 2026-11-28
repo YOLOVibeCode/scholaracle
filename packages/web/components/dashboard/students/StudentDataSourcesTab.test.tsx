@@ -4,7 +4,9 @@
 import '@testing-library/jest-dom';
 import { render, screen, waitFor } from '@testing-library/react';
 import { StudentDataSourcesTab } from './StudentDataSourcesTab';
+import type { ISharingPerson } from '@scholaracle/contracts';
 import { sourcesApi } from '@/lib/api/sources';
+import { sharingApi } from '@/lib/api/sharing';
 
 jest.mock('@/lib/api/sources', () => ({
   sourcesApi: {
@@ -12,11 +14,27 @@ jest.mock('@/lib/api/sources', () => ({
   },
 }));
 
+jest.mock('@/lib/api/sharing', () => ({
+  sharingApi: {
+    listPeople: jest.fn(),
+  },
+}));
+
 const listMock = sourcesApi.listForStudent as jest.MockedFunction<typeof sourcesApi.listForStudent>;
+const peopleMock = sharingApi.listPeople as jest.MockedFunction<typeof sharingApi.listPeople>;
 
 describe('StudentDataSourcesTab', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    peopleMock.mockResolvedValue([
+      {
+        role: 'parent',
+        status: 'accepted',
+        isOwner: true,
+        isAdmin: true,
+        name: 'Priya',
+      } as ISharingPerson,
+    ]);
   });
 
   it('shows Last sync from lastSuccessAt when present', async () => {
@@ -89,5 +107,26 @@ describe('StudentDataSourcesTab', () => {
     expect(actions).toHaveClass('flex-wrap');
     expect(actions).toContainElement(screen.getByTestId('button-connect-to-integration'));
     expect(actions).toContainElement(screen.getAllByTestId('button-connect-source')[0]);
+  });
+
+  it('lists each kind of data with its source, age, and who sees the child', async () => {
+    const iso = new Date(Date.now() - 2 * 60 * 60_000).toISOString();
+    listMock.mockResolvedValue([
+      {
+        id: 'src-1',
+        pluginId: 'p',
+        provider: 'aeries',
+        displayName: 'Aeries',
+        enabled: true,
+        schedule: 'manual',
+        dataTypes: ['grades', 'assignments'],
+        status: 'active',
+        lastSuccessAt: iso,
+      },
+    ]);
+    render(<StudentDataSourcesTab studentId="stu-1" />);
+    expect(await screen.findByTestId('where-this-comes-from')).toBeInTheDocument();
+    expect(screen.getByTestId('provenance-grades')).toHaveTextContent('Aeries');
+    expect(screen.getByTestId('provenance-viewers')).toHaveTextContent('Priya');
   });
 });
