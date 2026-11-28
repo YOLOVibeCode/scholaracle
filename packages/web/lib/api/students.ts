@@ -1,6 +1,11 @@
 import type { StudentAccess } from '@scholaracle/contracts';
 import { apiClient } from './client';
 
+export interface ISchoolMessageAttachment {
+  readonly name: string;
+  readonly url?: string;
+}
+
 export interface ISchoolMessage {
   readonly id: string;
   readonly subject: string;
@@ -10,6 +15,7 @@ export interface ISchoolMessage {
   readonly category?: string;
   readonly provider?: string;
   readonly observedAt?: string;
+  readonly attachments?: readonly ISchoolMessageAttachment[];
 }
 
 export interface IStudentSchoolMessagesResponse {

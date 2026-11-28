@@ -507,7 +507,7 @@ describe('students API contract', () => {
     assertKeys(
       res.body.messages[0] as Record<string, unknown>,
       ['id', 'subject', 'body', 'senderName', 'sentAt'],
-      ['category', 'provider', 'observedAt'],
+      ['category', 'provider', 'observedAt', 'attachments'],
       'ISchoolMessage'
     );
   });

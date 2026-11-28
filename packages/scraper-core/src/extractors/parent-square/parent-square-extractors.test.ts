@@ -2,9 +2,12 @@
  * @jest-environment jsdom
  */
 import {
+  extractParentSquareAccountUserId,
   extractParentSquareCalendarIcs,
   extractParentSquareFeedPage,
   extractParentSquareNoticesPage,
+  extractParentSquareSchoolMessages,
+  extractParentSquareStudentAppContext,
   extractParentSquareStudentDashboard,
   extractParentSquareStudentList,
 } from './parent-square-extractors';
@@ -62,7 +65,7 @@ describe('ParentSquare page functions', () => {
             <div id="feed_55" data-feed-levels='["North Example Middle School"]'>
               <a data-slot="post-header-title-link">Picture day</a>
               <a data-slot="post-header-author" href="/users/9">Office</a>
-              <div data-slot="post-card-content">Wear your shirt.</div>
+              <div data-slot="post-card-content">Wear your shirt. <a href="/attachment/9">picture-day.pdf</a></div>
               <span data-timestamp="2026-11-20T15:00:00.000Z"></span>
             </div>
           </li>
@@ -78,6 +81,116 @@ describe('ParentSquare page functions', () => {
     expect(feed.posts).toHaveLength(1);
     expect(feed.posts[0]?.subject).toBe('Picture day');
     expect(feed.posts[0]?.audiences).toEqual(['North Example Middle School']);
+    expect(feed.posts[0]?.attachments).toEqual([{ id: '9', name: 'picture-day.pdf' }]);
+  });
+
+  it('reads the parent user id from the account menu', () => {
+    document.body.innerHTML =
+      '<a id="account-menu-manage-account-btn" href="/schools/10/users/55">Manage account</a>';
+    expect(extractParentSquareAccountUserId()).toBe('55');
+  });
+
+  it('reads the student user id from the communications island', async () => {
+    globalThis.fetch = jest.fn().mockResolvedValue({
+      status: 200,
+      url: 'https://www.parentsquare.com/students/111/communications',
+      text: async () =>
+        '<div id="react-app-root" data-app-context="{&quot;studentUserId&quot;:99,&quot;studentId&quot;:111}"></div>',
+    }) as unknown as typeof fetch;
+    expect(await extractParentSquareStudentAppContext({ studentPsId: '111' })).toEqual({
+      studentUserId: '99',
+    });
+  });
+
+  it("drops other students' replies from the child message view", async () => {
+    const csrf = document.createElement('meta');
+    csrf.setAttribute('name', 'csrf-token');
+    csrf.setAttribute('content', 't');
+    document.head.appendChild(csrf);
+    globalThis.fetch = jest.fn().mockImplementation(async (_url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as { operationName?: string };
+      if (body.operationName === 'DirectMessageThreadList') {
+        return {
+          status: 200,
+          json: async () => ({
+            data: {
+              directMessageThreadList: {
+                threads: [{ id: 1, chatThreadId: 10, title: 'Class chat', isPrivate: false }],
+              },
+            },
+          }),
+        };
+      }
+      if (body.operationName === 'DirectMessageThreadDetails') {
+        return {
+          status: 200,
+          json: async () => ({
+            data: {
+              directMessageThreadDetails: {
+                title: 'Class chat',
+                isPrivate: false,
+                participants: [
+                  { userId: 2, roleLabel: 'Teacher', isStudent: false, children: [] },
+                  { userId: 99, roleLabel: '', isStudent: true, children: [] },
+                  { userId: 100, roleLabel: '', isStudent: true, children: [] },
+                ],
+              },
+            },
+          }),
+        };
+      }
+      return {
+        status: 200,
+        json: async () => ({
+          data: {
+            directMessageThreadMessages: {
+              messages: [
+                {
+                  id: 1,
+                  authorId: 99,
+                  authorName: 'Kai Example',
+                  authorIsStudent: true,
+                  isCurrentUser: true,
+                  body: 'I will be there.',
+                  sentAt: '2026-11-18T12:00:00.000Z',
+                  attachments: [],
+                },
+                {
+                  id: 2,
+                  authorId: 100,
+                  authorName: 'Other Student',
+                  authorIsStudent: true,
+                  isCurrentUser: false,
+                  body: 'Me too.',
+                  sentAt: '2026-11-18T12:01:00.000Z',
+                  attachments: [],
+                },
+                {
+                  id: 3,
+                  authorId: 2,
+                  authorName: 'Ms. Reed',
+                  authorIsStudent: false,
+                  isCurrentUser: false,
+                  body: 'See you then.',
+                  sentAt: '2026-11-18T12:02:00.000Z',
+                  attachments: [{ id: 8, fileName: 'map.pdf' }],
+                },
+              ],
+            },
+          },
+        }),
+      };
+    }) as unknown as typeof fetch;
+    const threads = await extractParentSquareSchoolMessages({
+      schoolId: '10',
+      viewedUserId: '99',
+      studentPsId: '111',
+      keepOnlyViewedStudentAuthors: true,
+    });
+    expect(threads).toHaveLength(1);
+    expect(threads[0]?.messages.map((m) => m.body)).toEqual(['I will be there.', 'See you then.']);
+    expect(threads[0]?.messages.map((m) => m.authorName)).not.toContain('Other Student');
+    expect(threads[0]?.messages[1]?.attachments).toEqual([{ id: '8', name: 'map.pdf' }]);
   });
 
   it('parses notices addressed to a child', async () => {

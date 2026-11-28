@@ -38,6 +38,8 @@ import {
   type ISharingPendingInvite,
   type ISharingPerson,
   type IStudentGradesResponse,
+  PARENTSQUARE_HOUSEHOLD_EXTERNAL_ID,
+  type ISchoolMessageAttachment,
   type IStudentSchoolMessagesResponse,
   type ISourceListItem,
   type ITriggerSyncResponse,
@@ -1297,7 +1299,9 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
 
   /**
    * GET /api/students/:id/messages
-   * School posts and grade notices for this child only.
+   * School posts, grade notices, and this child's messages. Staff threads that
+   * cannot be tied to one child are included only when the viewer can see every
+   * child of the owner.
    */
   router.get(
     '/:id/messages',
@@ -1314,12 +1318,17 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
       if (!student || !student.hasAccess(userId)) {
         throw new NotFoundError('Student not found');
       }
-      const rows = await slcRowsOfChildren(
-        config.database,
-        student.dataUserId(),
-        [student],
-        [student.dataUserId(), userId]
-      );
+      const ownerId = student.dataUserId();
+      const rows = await slcRowsOfChildren(config.database, ownerId, [student], [ownerId, userId]);
+      const owned = await studentRepository.findByUserId(ownerId);
+      const viewerSeesEveryChild =
+        owned.length > 0 && owned.every((child) => child.hasAccess(userId));
+      if (viewerSeesEveryChild) {
+        rows.push({
+          userId: ownerId,
+          studentExternalId: PARENTSQUARE_HOUSEHOLD_EXTERNAL_ID,
+        });
+      }
       if (rows.length === 0) {
         const empty: IStudentSchoolMessagesResponse = {
           studentId: studentDbId,
@@ -1342,6 +1351,17 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
             : typeof doc['observedAt'] === 'string'
               ? doc['observedAt']
               : undefined;
+        const rawAtts = record['attachments'];
+        const attachments: ISchoolMessageAttachment[] | undefined = Array.isArray(rawAtts)
+          ? rawAtts.flatMap((item): ISchoolMessageAttachment[] => {
+              if (!item || typeof item !== 'object') return [];
+              const att = item as Record<string, unknown>;
+              const name = typeof att['name'] === 'string' ? att['name'] : '';
+              if (!name) return [];
+              const url = typeof att['url'] === 'string' ? att['url'] : undefined;
+              return url !== undefined ? [{ name, url }] : [{ name }];
+            })
+          : undefined;
         return {
           id: String(doc['externalId'] ?? doc['_id'] ?? ''),
           subject: String(record['subject'] ?? ''),
@@ -1351,6 +1371,7 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
           category: typeof record['category'] === 'string' ? record['category'] : undefined,
           provider: typeof doc['provider'] === 'string' ? doc['provider'] : undefined,
           observedAt: observed,
+          attachments,
         };
       });
       const payload: IStudentSchoolMessagesResponse = { studentId: studentDbId, messages };

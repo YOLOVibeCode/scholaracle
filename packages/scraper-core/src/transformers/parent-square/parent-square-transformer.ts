@@ -8,13 +8,15 @@
  * Class posts attach through period + teacher (the #236 join).
  */
 
-import type { ISlcDeltaOp } from '@scholaracle/contracts';
+import { PARENTSQUARE_HOUSEHOLD_EXTERNAL_ID, type ISlcDeltaOp } from '@scholaracle/contracts';
 import type {
+  IParentSquareAttachment,
   IParentSquareFullExtract,
   IParentSquareNotice,
   IParentSquarePost,
   IParentSquareSection,
   IParentSquareStudentExtract,
+  IParentSquareThread,
 } from '../../extractors/parent-square/parent-square-extractors';
 
 export interface ITransformContext {
@@ -23,6 +25,8 @@ export interface ITransformContext {
   studentExternalId: string;
   institutionExternalId: string;
 }
+
+export { PARENTSQUARE_HOUSEHOLD_EXTERNAL_ID };
 
 const SECTION_RE = /^\((\d+)\)-(.+)$/;
 const GRADE_RE = /\b(\d{1,2})(?:st|nd|rd|th)\s+grade\b/i;
@@ -98,6 +102,68 @@ export function postPlacement(
   }
   if (student.schoolId) return { rule: 'school feed' };
   return undefined;
+}
+
+function slcAttachments(
+  atts: readonly IParentSquareAttachment[]
+): Array<{ name: string; url?: string; type: string }> {
+  const out: Array<{ name: string; url?: string; type: string }> = [];
+  for (const a of atts) {
+    if (!a.id && !a.name) continue;
+    out.push({
+      name: a.name || a.id,
+      url: a.id ? `/attachment/${a.id}` : undefined,
+      type: 'file',
+    });
+  }
+  return out;
+}
+
+function escapeRe(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Tie a parent staff thread to one child, or to the household when it is not
+ * uniquely about one child (so a co-parent who only sees some children never
+ * sees the adult's private staff chats).
+ */
+export function placeParentSquareThread(
+  thread: IParentSquareThread,
+  students: readonly IParentSquareStudentExtract[]
+): { readonly studentPsId: string } | { readonly household: true } {
+  const scores = new Map<string, number>();
+  const add = (psId: string, rank: number): void => {
+    const prev = scores.get(psId);
+    if (prev === undefined || rank < prev) scores.set(psId, rank);
+  };
+  const known = new Set(students.map((s) => s.studentPsId));
+  for (const linked of thread.linkedStudentPsIds) {
+    if (known.has(linked)) add(linked, 0);
+  }
+  for (const student of students) {
+    const teacherIds = new Set(student.sections.flatMap((s) => s.teachers.map((t) => t.userId)));
+    if (thread.staffUserIds.some((id) => teacherIds.has(id))) add(student.studentPsId, 0);
+  }
+  const attNames = thread.messages.flatMap((m) => m.attachments.map((a) => a.name)).join(' ');
+  for (const student of students) {
+    if (student.districtStudentId && attNames.includes(student.districtStudentId)) {
+      add(student.studentPsId, 0);
+    }
+  }
+  const bodies = thread.messages.map((m) => m.body).join(' ');
+  for (const student of students) {
+    const first = student.name.split(' ')[0] ?? '';
+    if (first.length > 1 && new RegExp(`\\b${escapeRe(first)}\\b`, 'i').test(bodies)) {
+      add(student.studentPsId, 1);
+    }
+  }
+  const ranked = [...scores.entries()].sort((a, b) => a[1] - b[1]);
+  if (ranked.length === 0) return { household: true };
+  const top = ranked[0]![1];
+  const tied = ranked.filter((e) => e[1] === top);
+  if (tied.length === 1) return { studentPsId: tied[0]![0] };
+  return { household: true };
 }
 
 function noticeBelongsToStudent(
@@ -183,6 +249,7 @@ export function transformParentSquareExtract(
         courseExternalId,
         category: post.eventLabel ? ('event' as const) : ('administrative' as const),
         recipients: post.audiences.join(', ') || placed.rule,
+        attachments: slcAttachments(post.attachments),
       },
     });
     if (post.eventLabel) {
@@ -221,6 +288,51 @@ export function transformParentSquareExtract(
         recipients: notice.regarding || student.name,
       },
     });
+  }
+
+  const emitThread = (thread: IParentSquareThread, studentExternalId: string): void => {
+    const last = thread.messages[thread.messages.length - 1];
+    const body =
+      thread.messages
+        .map((m) => `${m.sentAt} ${m.authorName}: ${m.body}`.trim())
+        .filter((line) => line.length > 0)
+        .join('\n\n') || ' ';
+    const atts = thread.messages.flatMap((m) => slcAttachments(m.attachments));
+    const staff = thread.staffRoleLabels[0] || 'Staff';
+    const senderRole = last?.authorIsStudent
+      ? ('student' as const)
+      : thread.view === 'parent'
+        ? ('teacher' as const)
+        : ('teacher' as const);
+    ops.push({
+      op: 'upsert',
+      entity: 'message',
+      key: {
+        provider: ctx.provider,
+        adapterId: ctx.adapterId,
+        studentExternalId,
+        institutionExternalId: ctx.institutionExternalId,
+        externalId: `ps-thread-${thread.id}`,
+      },
+      observedAt: now,
+      record: {
+        subject: thread.title || `Message from ${staff}`,
+        body,
+        senderName: last?.authorName || staff,
+        senderRole,
+        sentAt: last?.sentAt || now,
+        category: 'other' as const,
+        recipients: thread.staffRoleLabels.join(', ') || thread.view,
+        attachments: atts,
+      },
+    });
+  };
+
+  for (const thread of student.threads ?? []) {
+    emitThread(thread, studentExt);
+  }
+  for (const thread of extract.householdThreads ?? []) {
+    emitThread(thread, PARENTSQUARE_HOUSEHOLD_EXTERNAL_ID);
   }
 
   for (const event of student.events) {

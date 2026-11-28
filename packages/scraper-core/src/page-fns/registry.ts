@@ -71,6 +71,10 @@ export const PAGE_FNS: Readonly<Record<string, AnyPageFn>> = Object.freeze({
   'parentsquare.extractParentSquareFeedPage': parentsquare.extractParentSquareFeedPage,
   'parentsquare.extractParentSquareNoticesPage': parentsquare.extractParentSquareNoticesPage,
   'parentsquare.extractParentSquareCalendarIcs': parentsquare.extractParentSquareCalendarIcs,
+  'parentsquare.extractParentSquareAccountUserId': parentsquare.extractParentSquareAccountUserId,
+  'parentsquare.extractParentSquareStudentAppContext':
+    parentsquare.extractParentSquareStudentAppContext,
+  'parentsquare.extractParentSquareSchoolMessages': parentsquare.extractParentSquareSchoolMessages,
   // Assets and common
   'assets.fetchAssetInWebView': fetchAssetInWebView,
   'assets.fetchPageInWebView': fetchPageInWebView,
