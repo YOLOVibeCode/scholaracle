@@ -1,5 +1,5 @@
 import { Router, type Request, type Response } from 'express';
-import type { Db } from 'mongodb';
+import type { Db, Document } from 'mongodb';
 import { RRule } from 'rrule';
 import { AuthService } from '@scholaracle/auth';
 import {
@@ -20,6 +20,7 @@ import { logger } from '../../logger';
 import { AgendaOverrideRepository, StudentRepository, UserRepository } from '@scholaracle/database';
 import type { NotificationService } from '@scholaracle/agents';
 import { checkAiRateLimit, recordAiUsage } from '../../services/ai-rate-limit';
+import { visibleSlcRows } from './visibleSlcRows';
 
 export interface IAgendaRouterConfig {
   readonly database: Db;
@@ -234,8 +235,21 @@ export function agendaRouter(config: IAgendaRouterConfig): Router {
         if (s.studentId) studentNameByExternalId.set(s.studentId, s.name);
       }
 
-      // Collect all unique owner userIds for slc_* data queries.
-      const dataUserIds = [...new Set(students.map((s) => s.dataUserId()))];
+      const visibleRows = await visibleSlcRows({
+        database: config.database,
+        viewerUserId: userId,
+        students,
+      });
+      const findVisible = async (
+        collection: string,
+        filter: Record<string, unknown>
+      ): Promise<Document[]> =>
+        visibleRows.length === 0
+          ? []
+          : config.database
+              .collection(collection)
+              .find({ ...filter, deletedAt: null, $or: [...visibleRows] })
+              .toArray();
 
       const pendingColl = config.database.collection('slc_pending_student_reconciliation');
       const linkedPending = await pendingColl
@@ -250,10 +264,7 @@ export function agendaRouter(config: IAgendaRouterConfig): Router {
         }
       }
 
-      const courseDocs = await config.database
-        .collection('slc_courses')
-        .find({ userId: { $in: dataUserIds }, deletedAt: null })
-        .toArray();
+      const courseDocs = await findVisible('slc_courses', {});
       const courseMap = new Map<string, string>();
       for (const courseDoc of courseDocs) {
         const courseExternalId = courseDoc['externalId'] as string | undefined;
@@ -266,14 +277,9 @@ export function agendaRouter(config: IAgendaRouterConfig): Router {
       const itemIds: string[] = [];
       const items: IAgendaItem[] = [];
 
-      const assignmentDocs = await config.database
-        .collection('slc_assignments')
-        .find({
-          userId: { $in: dataUserIds },
-          deletedAt: null,
-          'record.dueAt': { $gte: from.toISOString(), $lte: to.toISOString() },
-        })
-        .toArray();
+      const assignmentDocs = await findVisible('slc_assignments', {
+        'record.dueAt': { $gte: from.toISOString(), $lte: to.toISOString() },
+      });
 
       for (const doc of assignmentDocs) {
         const dueAt = (doc['record']?.dueAt as string | undefined) ?? undefined;
@@ -319,10 +325,7 @@ export function agendaRouter(config: IAgendaRouterConfig): Router {
         });
       }
 
-      const seriesDocs = await config.database
-        .collection('slc_event_series')
-        .find({ userId: { $in: dataUserIds }, deletedAt: null })
-        .toArray();
+      const seriesDocs = await findVisible('slc_event_series', {});
 
       for (const series of seriesDocs) {
         const r = series['record'];
