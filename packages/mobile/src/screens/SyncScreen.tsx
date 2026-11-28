@@ -46,12 +46,12 @@ interface ISavedCredential {
   readonly username: string;
   readonly password: string;
   readonly baseUrl: string;
-  readonly provider: 'canvas' | 'skyward' | 'aeries';
+  readonly provider: 'canvas' | 'skyward' | 'aeries' | 'parent-square';
   readonly loginMethod: string;
 }
 
 interface ISyncConfig {
-  readonly provider: 'canvas' | 'skyward' | 'aeries';
+  readonly provider: 'canvas' | 'skyward' | 'aeries' | 'parent-square';
   readonly adapterId: string;
   readonly baseUrl: string;
   readonly studentExternalId: string;
@@ -74,6 +74,7 @@ const ADAPTER_IDS: Record<string, string> = {
   canvas: 'canvas',
   skyward: 'skyward',
   aeries: 'aeries',
+  'parent-square': 'parent-square',
 };
 
 const ADAPTER_VERSION = '0.1.0';

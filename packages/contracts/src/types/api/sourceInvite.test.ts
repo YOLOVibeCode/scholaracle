@@ -25,8 +25,8 @@ const AMY_PAYLOAD: ISourceInvitePayload = {
 };
 
 describe('source invite contracts', () => {
-  it('SOURCE_INVITE_PROVIDERS is exactly canvas/skyward/aeries', () => {
-    expect([...SOURCE_INVITE_PROVIDERS]).toEqual(['canvas', 'skyward', 'aeries']);
+  it('SOURCE_INVITE_PROVIDERS includes ParentSquare', () => {
+    expect([...SOURCE_INVITE_PROVIDERS]).toEqual(['canvas', 'skyward', 'aeries', 'parent-square']);
   });
 
   it('payload JSON keys are exactly the allowlist', () => {

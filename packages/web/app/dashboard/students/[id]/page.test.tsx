@@ -55,6 +55,21 @@ describe('EditStudentPage (TDD / ISP)', () => {
     });
     expect(screen.getByTestId('tab-overview').getAttribute('aria-controls')).toBe('tabpanel-overview');
     expect(screen.getByTestId('tab-trends').getAttribute('aria-controls')).toBe('tabpanel-trends');
+    expect(screen.getByTestId('tab-messages').getAttribute('aria-controls')).toBe('tabpanel-messages');
+    expect(screen.getByTestId('tab-messages').textContent).toBe('School messages');
+  });
+
+  it('opens the School messages panel', async () => {
+    (studentsApi.getSchoolMessages as jest.Mock).mockResolvedValue({
+      studentId: 'student-1',
+      messages: [],
+    });
+    render(<EditStudentPage />);
+    await waitFor(() => expect(screen.getByTestId('tab-messages')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('tab-messages'));
+    await waitFor(() => {
+      expect(document.getElementById('tabpanel-messages')).toBeTruthy();
+    });
   });
 
   it('tabpanel has id that matches aria-controls', async () => {

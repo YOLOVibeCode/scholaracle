@@ -1,6 +1,28 @@
 import type { StudentAccess } from '@scholaracle/contracts';
 import { apiClient } from './client';
 
+export interface ISchoolMessageAttachment {
+  readonly name: string;
+  readonly url?: string;
+}
+
+export interface ISchoolMessage {
+  readonly id: string;
+  readonly subject: string;
+  readonly body: string;
+  readonly senderName: string;
+  readonly sentAt: string;
+  readonly category?: string;
+  readonly provider?: string;
+  readonly observedAt?: string;
+  readonly attachments?: readonly ISchoolMessageAttachment[];
+}
+
+export interface IStudentSchoolMessagesResponse {
+  readonly studentId: string;
+  readonly messages: readonly ISchoolMessage[];
+}
+
 export interface IStudent {
   readonly id: string;
   readonly userId: string;
@@ -410,6 +432,10 @@ export const studentsApi = {
    */
   async getGrades(id: string): Promise<IStudentGradesResponse | null> {
     return await apiClient.get<IStudentGradesResponse>(`/students/${id}/grades`);
+  },
+
+  async getSchoolMessages(id: string): Promise<IStudentSchoolMessagesResponse | null> {
+    return await apiClient.get<IStudentSchoolMessagesResponse>(`/students/${id}/messages`);
   },
 
   async updateCourseTutorial(

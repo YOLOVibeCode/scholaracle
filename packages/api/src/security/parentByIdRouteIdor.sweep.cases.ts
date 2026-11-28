@@ -242,6 +242,11 @@ export function buildSweepRows(i: ISweepIds): ISweepRow[] {
     { method: 'get', path: `/api/students/${s}/grades`, template: '/api/students/:id/grades' },
     {
       method: 'get',
+      path: `/api/students/${s}/messages`,
+      template: '/api/students/:id/messages',
+    },
+    {
+      method: 'get',
       path: `/api/students/${s}/materials`,
       template: '/api/students/:id/materials',
     },

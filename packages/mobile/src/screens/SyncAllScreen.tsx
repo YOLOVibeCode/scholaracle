@@ -33,7 +33,7 @@ interface ISavedCredential {
   readonly username: string;
   readonly password: string;
   readonly baseUrl: string;
-  readonly provider: 'canvas' | 'skyward' | 'aeries';
+  readonly provider: 'canvas' | 'skyward' | 'aeries' | 'parent-square';
   readonly loginMethod: string;
 }
 

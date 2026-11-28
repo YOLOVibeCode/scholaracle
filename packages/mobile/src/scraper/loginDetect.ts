@@ -61,6 +61,7 @@ const PROVIDER_LABEL: Record<string, string> = {
   canvas: 'Canvas',
   skyward: 'Skyward',
   aeries: 'Aeries',
+  'parent-square': 'ParentSquare',
 };
 
 /**
