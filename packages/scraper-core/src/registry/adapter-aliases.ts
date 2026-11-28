@@ -2,12 +2,13 @@
  * Built-in portal adapter ids (decision D2): one canonical per provider.
  */
 
-export type CanonicalBuiltinAdapterId = 'canvas' | 'skyward' | 'aeries';
+export type CanonicalBuiltinAdapterId = 'canvas' | 'skyward' | 'aeries' | 'parent-square';
 
 export const CANONICAL_BUILTIN_ADAPTER_IDS: Readonly<Record<string, CanonicalBuiltinAdapterId>> = {
   canvas: 'canvas',
   skyward: 'skyward',
   aeries: 'aeries',
+  'parent-square': 'parent-square',
 };
 
 /** Alias key → canonical adapterId. Includes canonicals as identity entries. */
@@ -25,6 +26,9 @@ export const BUILTIN_ADAPTER_ID_ALIASES: Readonly<Record<string, CanonicalBuilti
   'com.aeries.portal': 'aeries',
   'com.aeries': 'aeries',
   'aeries-browser': 'aeries',
+  'parent-square': 'parent-square',
+  parentsquare: 'parent-square',
+  'com.local.parent-square': 'parent-square',
 };
 
 /** @deprecated Use BUILTIN_ADAPTER_ID_ALIASES — kept for BuiltinScraperResolver lookup keys. */

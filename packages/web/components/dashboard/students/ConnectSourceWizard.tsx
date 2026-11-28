@@ -25,6 +25,7 @@ const PROVIDERS = [
   { id: 'canvas', name: 'Canvas LMS', adapterId: 'canvas', available: true },
   { id: 'skyward', name: 'Skyward', adapterId: 'skyward', available: true },
   { id: 'aeries', name: 'Aeries', adapterId: 'aeries', available: true },
+  { id: 'parent-square', name: 'ParentSquare', adapterId: 'parent-square', available: true },
 ] as const;
 
 export function ConnectSourceWizard({
@@ -61,6 +62,10 @@ export function ConnectSourceWizard({
   const handleStep1Next = (p: typeof PROVIDERS[number]) => {
     if (!p.available) return;
     setProvider(p);
+    if (p.id === 'parent-square') {
+      setDataTypes(['calendar', 'messages']);
+      if (!portalBaseUrl.trim()) setPortalBaseUrl('https://www.parentsquare.com');
+    }
     setStep(2);
   };
 
@@ -248,8 +253,10 @@ export function ConnectSourceWizard({
                       )}
                     </div>
                   )}
-                  {/* Skyward / Aeries: portal login is on-device only */}
-                  {(provider.id === 'skyward' || provider.id === 'aeries') && (
+                  {/* Skyward / Aeries / ParentSquare: portal login is on-device only */}
+                  {(provider.id === 'skyward' ||
+                    provider.id === 'aeries' ||
+                    provider.id === 'parent-square') && (
                     <div className="rounded-lg border border-blue-200 bg-blue-50 dark:bg-blue-950 dark:border-blue-800 p-4 space-y-2">
                       <p className="text-sm font-semibold text-blue-800 dark:text-blue-200">
                         Portal login happens in the Scholarmancy mobile app
@@ -296,7 +303,7 @@ export function ConnectSourceWizard({
               <div className="space-y-2">
                 <Label>Data to sync</Label>
                 <div className="flex gap-2 flex-wrap">
-                  {['grades', 'assignments', 'calendar', 'attendance'].map((t) => (
+                  {['grades', 'assignments', 'calendar', 'attendance', 'messages'].map((t) => (
                     <label key={t} className="flex items-center gap-1">
                       <input
                         type="checkbox"

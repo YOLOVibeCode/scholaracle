@@ -23,7 +23,7 @@ import {
   type IOwnerAlertPrefs,
   type Student,
 } from '@scholaracle/database';
-import { GradeRiskService, resolveLlmConfig } from '@scholaracle/agents';
+import { GradeRiskService, resolveLlmConfig, slcRowsOfChildren } from '@scholaracle/agents';
 import {
   AuthenticationError,
   ConflictError,
@@ -38,6 +38,7 @@ import {
   type ISharingPendingInvite,
   type ISharingPerson,
   type IStudentGradesResponse,
+  type IStudentSchoolMessagesResponse,
   type ISourceListItem,
   type ITriggerSyncResponse,
   type IStudentMaterialsResponse,
@@ -1291,6 +1292,69 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
         mergedCourseId,
       });
       res.status(200).json({ success: true });
+    })
+  );
+
+  /**
+   * GET /api/students/:id/messages
+   * School posts and grade notices for this child only.
+   */
+  router.get(
+    '/:id/messages',
+    asyncHandler(async (req: Request, res: Response) => {
+      const userId = getUserId(req);
+      if (!userId) {
+        throw new AuthenticationError('Unauthorized');
+      }
+      const { id: studentDbId } = req.params;
+      if (!studentDbId) {
+        throw new ValidationError('Missing student ID');
+      }
+      const student = await studentRepository.findById(studentDbId);
+      if (!student || !student.hasAccess(userId)) {
+        throw new NotFoundError('Student not found');
+      }
+      const rows = await slcRowsOfChildren(
+        config.database,
+        student.dataUserId(),
+        [student],
+        [student.dataUserId(), userId]
+      );
+      if (rows.length === 0) {
+        const empty: IStudentSchoolMessagesResponse = {
+          studentId: studentDbId,
+          messages: [],
+        };
+        res.status(200).json(empty);
+        return;
+      }
+      const docs = await config.database
+        .collection('slc_messages')
+        .find({ deletedAt: null, $or: rows })
+        .sort({ observedAt: -1 })
+        .limit(200)
+        .toArray();
+      const messages = docs.map((doc) => {
+        const record = (doc['record'] as Record<string, unknown> | undefined) ?? {};
+        const observed =
+          doc['observedAt'] instanceof Date
+            ? doc['observedAt'].toISOString()
+            : typeof doc['observedAt'] === 'string'
+              ? doc['observedAt']
+              : undefined;
+        return {
+          id: String(doc['externalId'] ?? doc['_id'] ?? ''),
+          subject: String(record['subject'] ?? ''),
+          body: String(record['body'] ?? ''),
+          senderName: String(record['senderName'] ?? ''),
+          sentAt: String(record['sentAt'] ?? observed ?? ''),
+          category: typeof record['category'] === 'string' ? record['category'] : undefined,
+          provider: typeof doc['provider'] === 'string' ? doc['provider'] : undefined,
+          observedAt: observed,
+        };
+      });
+      const payload: IStudentSchoolMessagesResponse = { studentId: studentDbId, messages };
+      res.status(200).json(payload);
     })
   );
 

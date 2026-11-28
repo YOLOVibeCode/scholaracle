@@ -475,6 +475,43 @@ describe('students API contract', () => {
     expect(res.body[0].error).toBeNull();
   });
 
+  it('GET /api/students/:id/messages — exact top-level and message keys', async () => {
+    await database.collection('slc_messages').deleteMany({ studentExternalId: 'contract-stu-1' });
+    await database.collection('slc_messages').insertOne({
+      userId,
+      provider: 'parent-square',
+      adapterId: 'parent-square',
+      externalId: 'ps-post-contract-1',
+      studentExternalId: 'contract-stu-1',
+      deletedAt: null,
+      observedAt: new Date('2026-11-20T15:00:00.000Z'),
+      record: {
+        subject: 'Picture day',
+        body: 'Wear your shirt.',
+        senderName: 'Office',
+        sentAt: '2026-11-20T15:00:00.000Z',
+        category: 'administrative',
+      },
+    });
+    const res = await request(app)
+      .get(`/api/students/${studentDbId}/messages`)
+      .set('Authorization', `Bearer ${testToken}`);
+    expect(res.status).toBe(200);
+    assertKeys(
+      res.body as Record<string, unknown>,
+      ['studentId', 'messages'],
+      [],
+      'IStudentSchoolMessagesResponse'
+    );
+    expect(res.body.messages.length).toBe(1);
+    assertKeys(
+      res.body.messages[0] as Record<string, unknown>,
+      ['id', 'subject', 'body', 'senderName', 'sentAt'],
+      ['category', 'provider', 'observedAt'],
+      'ISchoolMessage'
+    );
+  });
+
   it('error envelope — non-ObjectId student id yields the standard error body', async () => {
     const res = await request(app)
       .get('/api/students/not-an-objectid/grades')

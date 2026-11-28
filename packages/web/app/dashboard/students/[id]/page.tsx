@@ -20,10 +20,30 @@ import { ShareDialog } from '@/components/dashboard/sharing/ShareDialog';
 import { SharedWithYouLine } from '@/components/dashboard/sharing/SharedWithYouLine';
 import { StudentDocumentsTab } from '@/components/dashboard/students/StudentDocumentsTab';
 import { StudentTrendsTab } from '@/components/dashboard/students/StudentTrendsTab';
+import { StudentSchoolMessagesTab } from '@/components/dashboard/students/StudentSchoolMessagesTab';
 
-type TabId = 'overview' | 'sources' | 'alerts' | 'activity' | 'grades' | 'documents' | 'parents' | 'trends';
+type TabId =
+  | 'overview'
+  | 'sources'
+  | 'alerts'
+  | 'activity'
+  | 'grades'
+  | 'documents'
+  | 'messages'
+  | 'parents'
+  | 'trends';
 
-const VALID_TABS: TabId[] = ['overview', 'sources', 'alerts', 'activity', 'grades', 'documents', 'parents', 'trends'];
+const VALID_TABS: TabId[] = [
+  'overview',
+  'sources',
+  'alerts',
+  'activity',
+  'grades',
+  'documents',
+  'messages',
+  'parents',
+  'trends',
+];
 
 /** Tab ids stay stable (`?tab=parents`, `data-testid="tab-parents"`); only the label changed. */
 const TAB_LABELS: Record<TabId, string> = {
@@ -33,6 +53,7 @@ const TAB_LABELS: Record<TabId, string> = {
   activity: 'Activity',
   grades: 'Grades',
   documents: 'Documents',
+  messages: 'School messages',
   parents: 'Family & guardians',
   trends: 'Trends',
 };
@@ -317,6 +338,12 @@ export default function EditStudentPage() {
       {activeTab === 'documents' && (
         <div id="tabpanel-documents" role="tabpanel" aria-labelledby="tab-documents">
           <StudentDocumentsTab studentId={studentId} />
+        </div>
+      )}
+
+      {activeTab === 'messages' && (
+        <div id="tabpanel-messages" role="tabpanel" aria-labelledby="tab-messages">
+          <StudentSchoolMessagesTab studentId={studentId} />
         </div>
       )}
 

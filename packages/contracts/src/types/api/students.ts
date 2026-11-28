@@ -51,3 +51,20 @@ export interface IStudentUpdateRequest {
   readonly grade?: number;
   readonly studentId?: string;
 }
+
+/** One school post or grade notice on GET /api/students/:id/messages. */
+export interface ISchoolMessage {
+  readonly id: string;
+  readonly subject: string;
+  readonly body: string;
+  readonly senderName: string;
+  readonly sentAt: string;
+  readonly category?: string;
+  readonly provider?: string;
+  readonly observedAt?: string;
+}
+
+export interface IStudentSchoolMessagesResponse {
+  readonly studentId: string;
+  readonly messages: readonly ISchoolMessage[];
+}

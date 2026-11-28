@@ -6,11 +6,12 @@ import { getBuiltinModules } from './builtin-modules';
 import { matchHost } from './manifest';
 
 describe('getBuiltinModules', () => {
-  it('includes canvas, skyward, and aeries modules', () => {
+  it('includes canvas, skyward, aeries, and parent-square modules', () => {
     const ids = getBuiltinModules().map((m) => m.metadata.id);
     expect(ids).toContain('canvas');
     expect(ids).toContain('skyward');
     expect(ids).toContain('aeries');
+    expect(ids).toContain('parent-square');
   });
 
   describe('skyward module', () => {
@@ -31,6 +32,14 @@ describe('getBuiltinModules', () => {
           'https://skyward.iscorp.com/scripts/wsisa.dll/WService=wsFin/seplog01.w'
         )
       ).toBe(true);
+    });
+  });
+
+  describe('parent-square module', () => {
+    it('matches www.parentsquare.com', () => {
+      const mod = getBuiltinModules().find((m) => m.metadata.id === 'parent-square');
+      if (!mod) throw new Error('parent-square builtin not found');
+      expect(matchHost(mod.metadata.hosts, 'https://www.parentsquare.com/')).toBe(true);
     });
   });
 });

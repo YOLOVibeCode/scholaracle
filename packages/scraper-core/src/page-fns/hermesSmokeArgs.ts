@@ -57,5 +57,17 @@ export function smokeArgsForPageFn(id: string): unknown {
   if (id === 'assets.fetchAssetInWebView' || id === 'assets.fetchPageInWebView') {
     return ['https://example.com/asset', 4096, 1000];
   }
+  if (
+    id === 'parentsquare.extractParentSquareStudentList' ||
+    id === 'parentsquare.extractParentSquareStudentDashboard'
+  ) {
+    return [];
+  }
+  if (id === 'parentsquare.extractParentSquareFeedPage') {
+    return { schoolId: '1', page: 1 };
+  }
+  if (id.startsWith('parentsquare.')) {
+    return { schoolId: '1' };
+  }
   throw new Error(`No Hermes smoke args configured for page function "${id}"`);
 }

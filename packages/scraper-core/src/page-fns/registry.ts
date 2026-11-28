@@ -17,6 +17,7 @@
 import * as canvas from '../extractors/canvas/canvas-extractors';
 import * as skyward from '../extractors/skyward/skyward-extractors';
 import * as aeries from '../extractors/aeries/aeries-extractors';
+import * as parentsquare from '../extractors/parent-square/parent-square-extractors';
 import { fetchAssetInWebView, fetchPageInWebView } from './asset-fns';
 import { getDocumentOuterHtml, isLoginFormShowing } from './common-fns';
 import { captureSkeleton } from './captureSkeleton';
@@ -63,6 +64,13 @@ export const PAGE_FNS: Readonly<Record<string, AnyPageFn>> = Object.freeze({
   'aeries.switchAeriesStudentByName': aeries.switchAeriesStudentByName,
   'aeries.isAeriesDashboardReady': aeries.isAeriesDashboardReady,
   'aeries.isAeriesAttendanceReady': aeries.isAeriesAttendanceReady,
+  // ParentSquare
+  'parentsquare.extractParentSquareStudentList': parentsquare.extractParentSquareStudentList,
+  'parentsquare.extractParentSquareStudentDashboard':
+    parentsquare.extractParentSquareStudentDashboard,
+  'parentsquare.extractParentSquareFeedPage': parentsquare.extractParentSquareFeedPage,
+  'parentsquare.extractParentSquareNoticesPage': parentsquare.extractParentSquareNoticesPage,
+  'parentsquare.extractParentSquareCalendarIcs': parentsquare.extractParentSquareCalendarIcs,
   // Assets and common
   'assets.fetchAssetInWebView': fetchAssetInWebView,
   'assets.fetchPageInWebView': fetchPageInWebView,
