@@ -8,7 +8,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 const STORE_KEY = 'slc_connected_sources';
 
 export interface IConnectedSource {
-  readonly provider: 'canvas' | 'skyward' | 'aeries';
+  readonly provider: 'canvas' | 'skyward' | 'aeries' | 'parent-square';
   readonly adapterId: string;
   readonly baseUrl: string;
   readonly sourceId: string;
@@ -82,6 +82,7 @@ export const ADAPTER_IDS: Record<string, string> = {
   canvas: 'canvas',
   skyward: 'skyward',
   aeries: 'aeries',
+  'parent-square': 'parent-square',
 };
 
 export function sourceIdForStudent(

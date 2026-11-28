@@ -61,6 +61,8 @@ describe('BuiltinScraperResolver', () => {
     ['aeries', 'aeries'],
     ['com.aeries.sis', 'aeries'],
     ['com.aeries.portal', 'aeries'],
+    ['parent-square', 'parent-square'],
+    ['parentsquare', 'parent-square'],
   ] as const)('resolves %s → adapterId %s', async (key, adapterId) => {
     const result = await resolver.resolve(key);
     expect(result.module.metadata.adapterId).toBe(adapterId);

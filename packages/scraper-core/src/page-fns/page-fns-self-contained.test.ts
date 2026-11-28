@@ -11,6 +11,7 @@ const EXTRACTORS = [
   'aeries/aeries-extractors.ts',
   'skyward/skyward-extractors.ts',
   'canvas/canvas-extractors.ts',
+  'parent-square/parent-square-extractors.ts',
 ]
   .map((f) => join(__dirname, '..', 'extractors', f))
   .concat(join(__dirname, 'captureSkeleton.ts'));

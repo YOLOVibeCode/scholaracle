@@ -40,6 +40,7 @@ const PROVIDERS: readonly { id: OnboardingProvider; name: string; urlHint: strin
   { id: 'skyward', name: 'Skyward Family Access', urlHint: 'https://skyward.iscorp.com' },
   { id: 'canvas', name: 'Canvas LMS', urlHint: 'https://yourschool.instructure.com' },
   { id: 'aeries', name: 'Aeries Parent Portal', urlHint: 'https://yourschool.aeries.net' },
+  { id: 'parent-square', name: 'ParentSquare', urlHint: 'https://www.parentsquare.com' },
 ];
 
 export interface IOnboardingScreenProps {

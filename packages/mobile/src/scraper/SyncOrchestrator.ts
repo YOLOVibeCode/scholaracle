@@ -35,7 +35,7 @@ import type {
 
 // Exported for callers that inspect the progress shape
 export interface ISyncOrchestratorConfig {
-  readonly provider: 'canvas' | 'skyward' | 'aeries';
+  readonly provider: 'canvas' | 'skyward' | 'aeries' | 'parent-square';
   readonly adapterId: string;
   readonly baseUrl: string;
   readonly studentExternalId: string;

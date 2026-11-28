@@ -17,7 +17,15 @@ export interface SourceCredentialsSheetProps {
   onSaved?: () => void;
 }
 
-const HTML_PORTAL_PROVIDERS = new Set(['canvas', 'skyward', 'aeries', 'powerschool', 'infinite_campus', 'genesis']);
+const HTML_PORTAL_PROVIDERS = new Set([
+  'canvas',
+  'skyward',
+  'aeries',
+  'parent-square',
+  'powerschool',
+  'infinite_campus',
+  'genesis',
+]);
 
 export function SourceCredentialsSheet({
   open,

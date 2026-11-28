@@ -4,7 +4,7 @@ export type OnboardingEntry = 'logged-out' | 'logged-in';
 
 export type OnboardingStep = 'account' | 'children' | 'provider' | 'portal-url' | 'credentials';
 
-export type OnboardingProvider = 'canvas' | 'skyward' | 'aeries';
+export type OnboardingProvider = 'canvas' | 'skyward' | 'aeries' | 'parent-square';
 
 export type AccountMode = 'create' | 'signin';
 

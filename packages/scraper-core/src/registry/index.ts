@@ -35,6 +35,7 @@ export {
   canvasBuiltinModule,
   skywardBuiltinModule,
   aeriesBuiltinModule,
+  parentSquareBuiltinModule,
   BUILTIN_ALIAS_TO_ADAPTER,
   BUILTIN_MODULES_BY_ADAPTER,
 } from './builtin-modules';
