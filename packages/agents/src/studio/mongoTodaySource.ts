@@ -90,7 +90,7 @@ export function createMongoTodaySource(config: IMongoTodaySourceConfig): IWeekSo
   // One request = one source instance; the assignment docs are shared by all three reads.
   let docsPromise: Promise<IAssignmentDocs> | undefined;
   const loadDocs = (): Promise<IAssignmentDocs> => {
-    docsPromise ??= (async () => {
+    docsPromise ??= (async (): Promise<IAssignmentDocs> => {
       const assignmentDocs = await config.database
         .collection('slc_assignments')
         .find(slcStudentFilter(student))
