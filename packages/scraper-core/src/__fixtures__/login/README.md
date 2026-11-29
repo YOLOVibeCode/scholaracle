@@ -22,3 +22,4 @@ Captured pages tagged elements that were not visible with `data-captured-hidden=
 - Removed scripts, styles, images, comments, and inline event handlers.
 - Hidden input `value` attributes were cleared; district names and contact info were replaced with synthetic **Example ISD** / demo hostnames.
 - No fixture names a real school district, person, phone number, or street address.
+- **ParentSquare** additionally drops site chrome (`header`, `footer`, `nav`, `template`, forgot-password dialog), mobile-app download blocks, and `class` tokens longer than 60 characters; the code-verification form keeps only its code `input`.
