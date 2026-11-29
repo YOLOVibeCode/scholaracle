@@ -42,6 +42,8 @@ import {
   pickSelectorPatchForSync,
 } from '../sync/servedSelectorPatchesSession';
 import { useSyncKeepAwake } from '../sync/useSyncKeepAwake';
+import { usePortalLoginAutomation } from '../sync/usePortalLoginAutomation';
+import { GoogleSignInPanel, PortalPasswordPrompt } from '../sync/PortalSignInOverlays';
 
 interface ISyncConfig {
   readonly provider: 'canvas' | 'skyward' | 'aeries' | 'parent-square';
@@ -57,6 +59,8 @@ interface ISyncScreenProps {
   readonly credentialKey: string;
   readonly config: ISyncConfig;
   readonly connectedSource: IConnectedSource;
+  /** Probe/fill only — stop after a successful sign-in (Settings “Check sign-in”). */
+  readonly signInOnly?: boolean;
   onDone(): void;
   onCancel?(): void;
 }
@@ -83,6 +87,7 @@ export function SyncScreen({
   credentialKey,
   config,
   connectedSource,
+  signInOnly = false,
   onDone,
   onCancel,
 }: ISyncScreenProps): React.ReactElement {
@@ -234,20 +239,47 @@ export function SyncScreen({
     }
   }, [config, checkLoginForm, connectedSource]);
 
+  const onLoginReady = useCallback((): void => {
+    if (signInOnly) {
+      setSyncState('done');
+      return;
+    }
+    void startSync();
+  }, [signInOnly, startSync]);
+
+  const portalAuto = usePortalLoginAutomation({
+    driver: driverRef.current,
+    credential,
+    credentialKey,
+    onSignedIn: onLoginReady,
+    onManual: (): void => setShowWebView(true),
+    isActive: syncState === 'login',
+    cancelledRef,
+  });
+
+  const { tryAutoSignIn } = portalAuto;
+
+  useEffect(() => {
+    if (syncState === 'login' && credential) {
+      void tryAutoSignIn();
+    }
+  }, [syncState, credential, tryAutoSignIn]);
+
   /** A finished navigation on the portal: start only if no sign-in form is showing. */
   const handleLoginCandidate = useCallback(
     async (_url: string): Promise<void> => {
       if (hasStartedSync.current || isCheckingLoginRef.current) return;
       isCheckingLoginRef.current = true;
       try {
+        await portalAuto.tryAutoSignIn();
+        if (hasStartedSync.current || signInOnly) return;
         const showing = await checkLoginForm();
         if (showing === false) await startSync();
-        // true: still signing in. null: unknown; the parent can tap Continue.
       } finally {
         isCheckingLoginRef.current = false;
       }
     },
-    [checkLoginForm, startSync]
+    [checkLoginForm, startSync, portalAuto, signInOnly]
   );
 
   /** "I'm signed in, continue". */
@@ -302,6 +334,26 @@ export function SyncScreen({
 
   return (
     <View style={styles.container}>
+      <GoogleSignInPanel
+        guidance={portalAuto.googleGuidance}
+        onDismiss={portalAuto.dismissGooglePanel}
+        onOpenPortal={portalAuto.openGooglePortalUrl}
+      />
+      <PortalPasswordPrompt
+        visible={portalAuto.passwordPrompt !== null}
+        title="New school password"
+        message={portalAuto.passwordPrompt?.message ?? ''}
+        submitLabel="Try again"
+        onSubmit={portalAuto.resolvePasswordPrompt}
+        onCancel={portalAuto.cancelPasswordPrompt}
+      />
+      <PortalPasswordPrompt
+        visible={portalAuto.portalNewPasswordPrompt !== null}
+        title="Update saved password"
+        message={portalAuto.portalNewPasswordPrompt?.message ?? ''}
+        onSubmit={portalAuto.resolvePortalNewPasswordPrompt}
+        onCancel={portalAuto.cancelPortalNewPasswordPrompt}
+      />
       {/* Sign-in bar (login phase only). Kept before the WebView, which must
           stay mounted at the same position so the portal session survives. */}
       {syncState === 'login' && (
@@ -365,7 +417,7 @@ export function SyncScreen({
             <>
               <Text style={styles.successIcon}>✓</Text>
               <Text style={styles.statusText} testID="text-sync-complete">
-                Sync complete!
+                {signInOnly ? 'Sign-in check passed' : 'Sync complete!'}
               </Text>
               {progress?.opCount !== undefined && (
                 <Text style={styles.subText}>{progress.opCount} records updated</Text>

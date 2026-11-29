@@ -94,6 +94,8 @@ interface INavState {
   readonly syncSource?: IConnectedSource;
   readonly syncAllSources?: readonly IConnectedSource[];
   readonly syncAllReturn?: 'settings' | 'dashboard';
+  readonly syncReturn?: 'settings' | 'dashboard';
+  readonly signInOnly?: boolean;
   readonly course?: ICourseGrade;
   readonly assignment?: ICourseGradeAssignment;
   readonly sourceInvite?: ISourceInvitePayload;
@@ -558,9 +560,17 @@ function AppContent(): React.ReactElement {
   }
 
   if (nav.view === 'sync' && nav.student && nav.syncSource) {
+    const syncReturn = nav.syncReturn ?? 'dashboard';
+    const finishSync = (): void =>
+      setNav(
+        syncReturn === 'settings'
+          ? { view: 'settings' }
+          : { view: 'dashboard', student: nav.student }
+      );
     return (
       <SyncScreen
         credentialKey={nav.syncSource.credentialKey}
+        signInOnly={nav.signInOnly}
         connectedSource={{
           ...nav.syncSource,
           studentId: nav.syncSource.studentId ?? nav.student.id,
@@ -574,8 +584,8 @@ function AppContent(): React.ReactElement {
           sourceId: nav.syncSource.sourceId,
           studentNameHint: nav.student.name,
         }}
-        onDone={() => setNav({ view: 'dashboard', student: nav.student })}
-        onCancel={() => setNav({ view: 'dashboard', student: nav.student })}
+        onDone={finishSync}
+        onCancel={finishSync}
       />
     );
   }
@@ -640,6 +650,17 @@ function AppContent(): React.ReactElement {
         onSyncAll={(grouped) => {
           if (grouped.length === 0) return;
           setNav({ view: 'sync-all', syncAllSources: grouped, syncAllReturn: 'settings' });
+        }}
+        onCheckSignIn={(source) => {
+          const student = home.students.find((s) => s.id === source.studentId);
+          if (!student) return;
+          setNav({
+            view: 'sync',
+            student,
+            syncSource: source,
+            signInOnly: true,
+            syncReturn: 'settings',
+          });
         }}
       />
     );

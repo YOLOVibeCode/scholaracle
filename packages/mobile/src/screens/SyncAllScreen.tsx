@@ -16,6 +16,8 @@ import { ensureBindingAfterSync } from '../sources/ensureBindingAfterSync';
 import { runLedger } from '../ledger/RunLedger';
 import type { ISyncOrchestratorConfig } from '../scraper/SyncOrchestrator';
 import { useSyncKeepAwake } from '../sync/useSyncKeepAwake';
+import { usePortalLoginAutomation } from '../sync/usePortalLoginAutomation';
+import { GoogleSignInPanel, PortalPasswordPrompt } from '../sync/PortalSignInOverlays';
 
 interface ISyncAllItem {
   readonly config: ISyncOrchestratorConfig;
@@ -47,6 +49,8 @@ export function SyncAllScreen({
   const [showWebView, setShowWebView] = useState(false);
   const isRunning = useRef(false);
   const keepWebViewMounted = useRef(true);
+  const cancelledRef = useRef(false);
+  const isCheckingLoginRef = useRef(false);
 
   const activeItem = items[queueIndex];
   const credentialKey = activeItem?.connectedSource.credentialKey ?? '';
@@ -152,12 +156,63 @@ export function SyncAllScreen({
     [items]
   );
 
+  const portalAuto = usePortalLoginAutomation({
+    driver: driverRef.current,
+    credential,
+    credentialKey,
+    onSignedIn: (): void => void runActiveSync(queueIndex),
+    onManual: (): void => setShowWebView(true),
+    isActive: syncState === 'login',
+    cancelledRef,
+  });
+
+  const { tryAutoSignIn } = portalAuto;
+
+  useEffect(() => {
+    if (syncState === 'login' && credential) {
+      void tryAutoSignIn();
+    }
+  }, [syncState, credential, tryAutoSignIn]);
+
+  const handleLoginCandidate = useCallback(
+    async (_url: string): Promise<void> => {
+      if (isRunning.current || isCheckingLoginRef.current) return;
+      isCheckingLoginRef.current = true;
+      try {
+        await tryAutoSignIn();
+      } finally {
+        isCheckingLoginRef.current = false;
+      }
+    },
+    [tryAutoSignIn]
+  );
+
   const handleContinue = useCallback((): void => {
     void runActiveSync(queueIndex);
   }, [queueIndex, runActiveSync]);
 
   return (
     <View style={styles.container} testID="sync-all-screen">
+      <GoogleSignInPanel
+        guidance={portalAuto.googleGuidance}
+        onDismiss={portalAuto.dismissGooglePanel}
+        onOpenPortal={portalAuto.openGooglePortalUrl}
+      />
+      <PortalPasswordPrompt
+        visible={portalAuto.passwordPrompt !== null}
+        title="New school password"
+        message={portalAuto.passwordPrompt?.message ?? ''}
+        submitLabel="Try again"
+        onSubmit={portalAuto.resolvePasswordPrompt}
+        onCancel={portalAuto.cancelPasswordPrompt}
+      />
+      <PortalPasswordPrompt
+        visible={portalAuto.portalNewPasswordPrompt !== null}
+        title="Update saved password"
+        message={portalAuto.portalNewPasswordPrompt?.message ?? ''}
+        onSubmit={portalAuto.resolvePortalNewPasswordPrompt}
+        onCancel={portalAuto.cancelPortalNewPasswordPrompt}
+      />
       {credential && keepWebViewMounted.current ? (
         <SyncWebView
           key={credentialKey}
@@ -165,6 +220,7 @@ export function SyncAllScreen({
           driver={driverRef.current}
           visible={showWebView && syncState === 'login'}
           initialUrl={credential.baseUrl}
+          onLoginCandidate={(url): void => void handleLoginCandidate(url)}
         />
       ) : null}
 
