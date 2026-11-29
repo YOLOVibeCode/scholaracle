@@ -18,6 +18,7 @@ import { connectedSourceStore } from '../sources/ConnectedSourceStore';
 import { runLedger } from '../ledger/RunLedger';
 import { apiClient } from '../api/client';
 import { clearSavedLogin } from '../credentials/savedLoginStore';
+import { portalLoginStore } from '../credentials/portalLoginStore';
 
 const CONNECTED_SOURCES_KEY = 'slc_connected_sources';
 const PUSH_TOKEN_KEY = 'slc_push_token';
@@ -30,8 +31,9 @@ export async function fullSignOut(): Promise<void> {
   // 1. Portal credentials — enumerate BEFORE clearing the source registry.
   const sources = await connectedSourceStore.list().catch(() => []);
   for (const source of sources) {
-    await SecureStore.deleteItemAsync(source.credentialKey).catch(() => undefined);
+    await portalLoginStore.remove(source.credentialKey).catch(() => undefined);
   }
+  await portalLoginStore.removeAll().catch(() => undefined);
 
   // 2. Connected-source registry.
   await AsyncStorage.removeItem(CONNECTED_SOURCES_KEY).catch(() => undefined);

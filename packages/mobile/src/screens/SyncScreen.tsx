@@ -25,7 +25,7 @@ import {
   Alert,
   BackHandler,
 } from 'react-native';
-import * as SecureStore from 'expo-secure-store';
+import { portalLoginStore, type IPortalLogin } from '../credentials/portalLoginStore';
 import { isLoginFormShowing } from '@scholaracle/scraper-core';
 import { SyncWebView, type ISyncWebViewRef } from '../scraper/SyncWebView';
 import { describeSyncFailure, type ISyncFailureView } from '../scraper/loginDetect';
@@ -42,14 +42,6 @@ import {
   pickSelectorPatchForSync,
 } from '../sync/servedSelectorPatchesSession';
 import { useSyncKeepAwake } from '../sync/useSyncKeepAwake';
-
-interface ISavedCredential {
-  readonly username: string;
-  readonly password: string;
-  readonly baseUrl: string;
-  readonly provider: 'canvas' | 'skyward' | 'aeries' | 'parent-square';
-  readonly loginMethod: string;
-}
 
 interface ISyncConfig {
   readonly provider: 'canvas' | 'skyward' | 'aeries' | 'parent-square';
@@ -97,7 +89,7 @@ export function SyncScreen({
   useSyncKeepAwake();
   const driverRef = useRef(new WebViewPageDriver());
   const [syncState, setSyncState] = useState<SyncState>('loading-creds');
-  const [credential, setCredential] = useState<ISavedCredential | null>(null);
+  const [credential, setCredential] = useState<IPortalLogin | null>(null);
   const [progress, setProgress] = useState<ISyncProgress | null>(null);
   const [failure, setFailure] = useState<ISyncFailureView | null>(null);
   const [showWebView, setShowWebView] = useState(false);
@@ -112,14 +104,14 @@ export function SyncScreen({
 
   // Load credentials from Keychain on mount
   useEffect(() => {
-    SecureStore.getItemAsync(credentialKey)
-      .then((raw) => {
-        if (!raw) {
+    portalLoginStore
+      .read(credentialKey)
+      .then((cred) => {
+        if (!cred) {
           setFailure(localFailure('No saved sign-in for this portal. Please reconnect it.'));
           setSyncState('error');
           return;
         }
-        const cred = JSON.parse(raw) as ISavedCredential;
         setCredential(cred);
         setSyncState('login');
         setShowWebView(true);

@@ -3,11 +3,10 @@
  * Keychain accessibility so older installs inherit backup exclusions.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import * as SecureStore from 'expo-secure-store';
 import { connectedSourceStore } from '../sources/ConnectedSourceStore';
-import { saveCredential } from './saveCredential';
+import { portalLoginStore } from './portalLoginStore';
 
-const MIGRATION_FLAG_KEY = 'slc_portal_cred_this_device_only_v1';
+const MIGRATION_FLAG_KEY = 'slc_portal_logins_listed_v1';
 
 export async function resavePortalCredentialsThisDeviceOnlyOnce(): Promise<void> {
   const done = await AsyncStorage.getItem(MIGRATION_FLAG_KEY);
@@ -15,8 +14,8 @@ export async function resavePortalCredentialsThisDeviceOnlyOnce(): Promise<void>
 
   const sources = await connectedSourceStore.list();
   for (const source of sources) {
-    const raw = await SecureStore.getItemAsync(source.credentialKey);
-    if (raw != null) await saveCredential(source.credentialKey, raw);
+    const login = await portalLoginStore.read(source.credentialKey);
+    if (login != null) await portalLoginStore.save(source.credentialKey, login);
   }
 
   await AsyncStorage.setItem(MIGRATION_FLAG_KEY, '1');

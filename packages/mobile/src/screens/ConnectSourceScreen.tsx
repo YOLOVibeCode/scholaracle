@@ -26,7 +26,7 @@ import {
   connectedSourceStore,
   sourceIdForStudent,
 } from '../sources/ConnectedSourceStore';
-import { saveCredential } from '../credentials/saveCredential';
+import { portalLoginStore, type IPortalLogin } from '../credentials/portalLoginStore';
 import { apiClient, type IStudentListItem } from '../api/client';
 import { registerHouseholdBinding } from '../sources/registerHouseholdBinding';
 import { extractHostname } from '../utils/urlNormalize';
@@ -68,14 +68,6 @@ const PROVIDERS: IProviderInfo[] = [
     loginMethod: 'direct',
   },
 ];
-
-interface ISavedCredential {
-  readonly username: string;
-  readonly password: string;
-  readonly baseUrl: string;
-  readonly provider: Provider;
-  readonly loginMethod: string;
-}
 
 interface IConnectSourceScreenProps {
   readonly studentExternalId?: string;
@@ -175,7 +167,7 @@ export function ConnectSourceScreen({
 
     setIsSaving(true);
     try {
-      const credential: ISavedCredential = {
+      const credential: IPortalLogin = {
         username: username.trim(),
         password,
         baseUrl: portalUrl,
@@ -185,7 +177,7 @@ export function ConnectSourceScreen({
 
       // Store credentials in Keychain — never sent to server
       const key = buildCredentialKey(selectedProvider.id, portalUrl);
-      await saveCredential(key, JSON.stringify(credential));
+      await portalLoginStore.save(key, credential);
 
       const sourceId = mongoId
         ? sourceIdForStudent(selectedProvider.id, institutionExternalId, mongoId)
