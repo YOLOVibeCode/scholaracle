@@ -3,6 +3,7 @@
  */
 import { readdirSync, readFileSync, statSync } from 'fs';
 import { join } from 'path';
+import { hiddenInputNonemptyViolations, loginFixtureViolations } from './loginFixtureViolations';
 
 const FORBIDDEN_SUBSTRINGS: readonly string[] = [
   'LAKE DALLAS',
@@ -21,6 +22,19 @@ function walk(dir: string, acc: string[]): void {
   }
 }
 
+describe('hidden input value check', () => {
+  it('flags non-empty hidden values regardless of attribute order', () => {
+    expect(hiddenInputNonemptyViolations('<input type="hidden" value="x">')).toEqual([
+      'hidden input with non-empty value',
+    ]);
+    expect(hiddenInputNonemptyViolations('<input value="y" type="hidden">')).toEqual([
+      'hidden input with non-empty value',
+    ]);
+    expect(hiddenInputNonemptyViolations('<input type="hidden" value="">')).toEqual([]);
+    expect(hiddenInputNonemptyViolations('<input value="" type="hidden">')).toEqual([]);
+  });
+});
+
 describe('fixture replay sanitization', () => {
   it('fixtures under __fixtures__ contain no forbidden district markers', () => {
     const root = join(__dirname);
@@ -35,6 +49,20 @@ describe('fixture replay sanitization', () => {
       for (const bad of FORBIDDEN_SUBSTRINGS) {
         if (text.includes(bad)) violations.push(`${file}: contains "${bad}"`);
       }
+    }
+    expect(violations).toEqual([]);
+  });
+
+  it('login fixtures are trimmed and anonymized', () => {
+    const loginDir = join(__dirname, 'login');
+    const files: string[] = [];
+    walk(loginDir, files);
+    expect(files.length).toBeGreaterThan(0);
+    const violations: string[] = [];
+    for (const file of files) {
+      if (!file.endsWith('.html')) continue;
+      const text = readFileSync(file, 'utf8');
+      violations.push(...loginFixtureViolations(text, file));
     }
     expect(violations).toEqual([]);
   });

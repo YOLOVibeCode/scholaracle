@@ -1,5 +1,6 @@
 import { AERIES_SELECTORS_V1 } from '../selectors/aeriesV1';
 import { SKYWARD_SELECTORS_V1 } from '../selectors/skywardV1';
+import { SIGN_IN_TABLES } from '../login/signInTables';
 
 /** Minimal arguments for Hermes VM smoke runs (empty portal page; no network). */
 export function smokeArgsForPageFn(id: string): unknown {
@@ -8,6 +9,18 @@ export function smokeArgsForPageFn(id: string): unknown {
   }
   if (id.startsWith('common.')) {
     return [];
+  }
+  if (id === 'login.describeSignInPage') {
+    return SIGN_IN_TABLES.aeries;
+  }
+  if (id === 'login.fillSignInPage') {
+    return {
+      table: SIGN_IN_TABLES.aeries,
+      username: 'user@example.invalid',
+      password: 'pw',
+      expectedOrigin: 'https://demo.aeries.example',
+      allowInsecure: true,
+    };
   }
   if (id === 'canvas.extractCanvasUser') {
     return ['#meta'];
