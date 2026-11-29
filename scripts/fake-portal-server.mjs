@@ -24,13 +24,26 @@ const {
   buildM402SkywardGradebookBody,
   buildM402SkywardScheduleBody,
 } = require(join(root, 'packages/scraper-core/dist/index.js'));
+const {
+  FAKE_SIGN_IN_ADMIN_PATH,
+  FAKE_SIGN_IN_ADMIN_RESET_PATH,
+  FAKE_SIGN_IN_JS,
+  applyFakeSignInAdmin,
+  buildFakeCodePage,
+  buildFakeNewPasswordPage,
+  buildFakeSignInPage,
+  createFakeSignInState,
+  decideFakeSignIn,
+  resetFakeSignInState,
+  toFakeSignInPublicState,
+} = require(join(root, 'packages/scraper-core/dist/fixtures/fakePortalSignIn.js'));
 
 const logger = createLogger('fake-portal');
-const DEMO_USER = 'demo';
-const DEMO_PASS = 'demo';
 const COOKIE_AUTH = 'slc_fp_auth';
 const COOKIE_AERIES_STU = 'slc_fp_aeries_stu';
 const COOKIE_STRICT = 'slc_fp_strict';
+const COOKIE_SIGNIN_STAGE = 'slc_fp_signin_stage';
+const signInState = createFakeSignInState();
 const DEFAULT_PORT = 2855;
 
 const aeriesRoot = '/fake-aeries/student/';
@@ -95,14 +108,101 @@ function htmlPage(body) {
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"/><title>Fake portal</title></head><body>${body}</body></html>`;
 }
 
-function loginForm(opts) {
-  return htmlPage(
-    `<h1>${opts.title}</h1><form method="post" action="${opts.action}" data-testid="form-fake-login">` +
-      `<input type="hidden" name="next" value="${opts.nextUrl}"/>` +
-      `<label>Username <input name="username" type="text" data-testid="input-username"/></label><br/>` +
-      `<label>Password <input name="password" type="password" data-testid="input-password"/></label><br/>` +
-      `<button type="submit" data-testid="btn-submit">Sign in</button></form>`
-  );
+function parseSignInStep(form) {
+  const s = form.step;
+  if (s === 'code') return 'code';
+  if (s === 'new-password') return 'new-password';
+  return 'password';
+}
+
+function signInStageCookie(set) {
+  const val = set ? '1' : '0';
+  return `${COOKIE_SIGNIN_STAGE}=${val}; Path=/; HttpOnly; SameSite=Lax`;
+}
+
+/**
+ * @param {{ portal: 'aeries' | 'skyward'; action: string; nextUrl: string; authCookies: string[] }} portal
+ */
+async function handleFakeSignInPost(req, res, cspState, jar, portal) {
+  const body = await readBody(req);
+  const form = parseForm(body);
+  const step = parseSignInStep(form);
+  const nextUrl = form.next ?? portal.nextUrl;
+
+  if ((step === 'code' || step === 'new-password') && jar[COOKIE_SIGNIN_STAGE] !== '1') {
+    const page = buildFakeSignInPage({
+      portal: portal.portal,
+      action: portal.action,
+      nextUrl,
+      twoStep: portal.portal === 'aeries' && signInState.twoStep,
+      error: 'Invalid username or password.',
+    });
+    sendResponse(res, 401, page, 'text/html; charset=utf-8', cspState, [signInStageCookie(false)]);
+    return;
+  }
+
+  const decision = decideFakeSignIn(signInState, step, form);
+
+  if (decision.kind === 'refused') {
+    if (decision.show === 'password') {
+      const page = buildFakeSignInPage({
+        portal: portal.portal,
+        action: portal.action,
+        nextUrl,
+        twoStep: portal.portal === 'aeries' && signInState.twoStep,
+        error: decision.error,
+      });
+      sendResponse(res, 401, page, 'text/html; charset=utf-8', cspState, [signInStageCookie(false)]);
+      return;
+    }
+    if (decision.show === 'code') {
+      sendResponse(
+        res,
+        401,
+        buildFakeCodePage({ action: portal.action, nextUrl, error: decision.error }),
+        'text/html; charset=utf-8',
+        cspState
+      );
+      return;
+    }
+    sendResponse(
+      res,
+      401,
+      buildFakeNewPasswordPage({ action: portal.action, nextUrl, error: decision.error }),
+      'text/html; charset=utf-8',
+      cspState
+    );
+    return;
+  }
+
+  if (decision.kind === 'ask-code') {
+    sendResponse(
+      res,
+      200,
+      buildFakeCodePage({ action: portal.action, nextUrl }),
+      'text/html; charset=utf-8',
+      cspState,
+      [signInStageCookie(true)]
+    );
+    return;
+  }
+
+  if (decision.kind === 'ask-new-password') {
+    sendResponse(
+      res,
+      200,
+      buildFakeNewPasswordPage({ action: portal.action, nextUrl }),
+      'text/html; charset=utf-8',
+      cspState,
+      [signInStageCookie(true)]
+    );
+    return;
+  }
+
+  redirect302(res, nextUrl, cspState, [
+    signInStageCookie(false),
+    ...portal.authCookies,
+  ]);
 }
 
 function readBody(req) {
@@ -199,6 +299,37 @@ async function handleRequest(req, res) {
       sendResponse(res, 200, SKYWARD_GRADEBOOK_JS, 'application/javascript; charset=utf-8', cspState);
       return;
     }
+    if (pathname === '/static/fake-sign-in.js' && req.method === 'GET') {
+      sendResponse(res, 200, FAKE_SIGN_IN_JS, 'application/javascript; charset=utf-8', cspState);
+      return;
+    }
+
+    if (pathname === FAKE_SIGN_IN_ADMIN_PATH && (req.method === 'GET' || req.method === 'POST')) {
+      if (req.method === 'POST') {
+        const body = await readBody(req);
+        applyFakeSignInAdmin(signInState, parseForm(body));
+      }
+      sendResponse(
+        res,
+        200,
+        JSON.stringify(toFakeSignInPublicState(signInState)),
+        'application/json; charset=utf-8',
+        cspState
+      );
+      return;
+    }
+
+    if (pathname === FAKE_SIGN_IN_ADMIN_RESET_PATH && req.method === 'POST') {
+      resetFakeSignInState(signInState);
+      sendResponse(
+        res,
+        200,
+        JSON.stringify(toFakeSignInPublicState(signInState)),
+        'application/json; charset=utf-8',
+        cspState
+      );
+      return;
+    }
 
     if (pathname === '/' && req.method === 'GET') {
       const skyNext = FAKE_PORTAL_SKYWARD_GRADEBOOK_PATH;
@@ -220,10 +351,11 @@ async function handleRequest(req, res) {
       sendResponse(
         res,
         200,
-        loginForm({
-          title: 'Fake Aeries',
+        buildFakeSignInPage({
+          portal: 'aeries',
           action: `${aeriesRoot}LoginParent.aspx`,
           nextUrl: `${aeriesRoot}Dashboard.aspx`,
+          twoStep: signInState.twoStep,
         }),
         'text/html; charset=utf-8',
         cspState
@@ -232,17 +364,15 @@ async function handleRequest(req, res) {
     }
 
     if (pathname === `${aeriesRoot}LoginParent.aspx` && req.method === 'POST') {
-      const body = await readBody(req);
-      const form = parseForm(body);
-      if (form.username !== DEMO_USER || form.password !== DEMO_PASS) {
-        sendResponse(res, 401, htmlPage('<p>Invalid credentials</p>'), 'text/html; charset=utf-8', cspState);
-        return;
-      }
-      const nextUrl = form.next ?? `${aeriesRoot}Dashboard.aspx`;
-      redirect302(res, nextUrl, cspState, [
-        `${COOKIE_AUTH}=1; Path=/; HttpOnly; SameSite=Lax`,
-        `${COOKIE_AERIES_STU}=A; Path=/; HttpOnly; SameSite=Lax`,
-      ]);
+      await handleFakeSignInPost(req, res, cspState, jar, {
+        portal: 'aeries',
+        action: `${aeriesRoot}LoginParent.aspx`,
+        nextUrl: `${aeriesRoot}Dashboard.aspx`,
+        authCookies: [
+          `${COOKIE_AUTH}=1; Path=/; HttpOnly; SameSite=Lax`,
+          `${COOKIE_AERIES_STU}=A; Path=/; HttpOnly; SameSite=Lax`,
+        ],
+      });
       return;
     }
 
@@ -257,10 +387,11 @@ async function handleRequest(req, res) {
       sendResponse(
         res,
         200,
-        loginForm({
-          title: 'Fake Skyward',
+        buildFakeSignInPage({
+          portal: 'skyward',
           action: '/skyward/login',
           nextUrl,
+          twoStep: false,
         }),
         'text/html; charset=utf-8',
         cspState
@@ -269,14 +400,12 @@ async function handleRequest(req, res) {
     }
 
     if (pathname === '/skyward/login' && req.method === 'POST') {
-      const body = await readBody(req);
-      const form = parseForm(body);
-      if (form.username !== DEMO_USER || form.password !== DEMO_PASS) {
-        sendResponse(res, 401, htmlPage('<p>Invalid credentials</p>'), 'text/html; charset=utf-8', cspState);
-        return;
-      }
-      const nextUrl = form.next ?? FAKE_PORTAL_SKYWARD_GRADEBOOK_PATH;
-      redirect302(res, nextUrl, cspState, [`${COOKIE_AUTH}=1; Path=/; HttpOnly; SameSite=Lax`]);
+      await handleFakeSignInPost(req, res, cspState, jar, {
+        portal: 'skyward',
+        action: '/skyward/login',
+        nextUrl: FAKE_PORTAL_SKYWARD_GRADEBOOK_PATH,
+        authCookies: [`${COOKIE_AUTH}=1; Path=/; HttpOnly; SameSite=Lax`],
+      });
       return;
     }
 

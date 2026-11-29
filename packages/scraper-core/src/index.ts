@@ -40,6 +40,21 @@ export { buildAdapterVersion } from './types';
 export { PAGE_FNS } from './page-fns/registry';
 export { resolvePageFn, PageFnUnregisteredError, PAGE_FN_UNREGISTERED } from './page-fns/resolve';
 export { getDocumentOuterHtml, isLoginFormShowing } from './page-fns/common-fns';
+export {
+  SIGN_IN_TABLES,
+  signInTableFor,
+  type SignInProvider,
+  type ISignInTable,
+} from './login/signInTables';
+export {
+  describeSignInPage,
+  fillSignInPage,
+  type SignInPageKind,
+  type ISignInPageState,
+  type IFillSignInInput,
+  type IFillSignInResult,
+  type FillSignInRefusal,
+} from './login/signInPageFns';
 export { captureSkeleton, type ICaptureSkeletonResult } from './page-fns/captureSkeleton';
 export { runPortalStep } from './pipeline/runPortalStep';
 export { fetchAssetInWebView, fetchPageInWebView } from './page-fns/asset-fns';
