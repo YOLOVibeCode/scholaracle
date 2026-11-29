@@ -73,7 +73,8 @@ export async function seedSecureStoreFromDevEnv(): Promise<boolean> {
     password: seed.password,
     baseUrl: seed.baseUrl,
     provider: seed.provider,
-    loginMethod: 'direct',
+    loginMethod: 'password',
+    fillEnabled: false,
   });
   await SecureStore.setItemAsync(DEV_SEED_FLAG, '1');
   return true;

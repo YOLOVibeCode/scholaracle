@@ -78,7 +78,8 @@ export async function applyOnboarding(
     password: state.portalPassword,
     baseUrl: portalUrl,
     provider,
-    loginMethod: 'direct',
+    loginMethod: 'password',
+    fillEnabled: false,
   });
 
   const adapterId = ADAPTER_IDS[provider] ?? `com.${provider}`;

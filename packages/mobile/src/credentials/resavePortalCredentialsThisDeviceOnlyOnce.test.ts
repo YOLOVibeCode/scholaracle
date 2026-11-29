@@ -41,7 +41,8 @@ describe('resavePortalCredentialsThisDeviceOnlyOnce', () => {
       password: 'p',
       baseUrl: 'https://school.example.com',
       provider: 'canvas',
-      loginMethod: 'direct',
+      loginMethod: 'password',
+      fillEnabled: false,
     });
     jest.spyOn(connectedSourceStore, 'list').mockResolvedValue([makeSource({})]);
     (SecureStore.getItemAsync as jest.Mock).mockImplementation(async (key: string) =>
