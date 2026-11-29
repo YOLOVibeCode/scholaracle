@@ -7,7 +7,7 @@ import path from 'path';
 
 const INSECURE_ACCESS_PATTERN = /SecureStore\.WHEN_UNLOCKED(?!_THIS_DEVICE_ONLY)/;
 
-const HELPERS_RELATIVE = path.join('credentials', 'saveCredential.ts');
+const HELPERS_RELATIVE = path.join('credentials', 'portalLoginStore.ts');
 
 function listSourceFiles(dir: string): string[] {
   const out: string[] = [];
@@ -24,7 +24,7 @@ function listSourceFiles(dir: string): string[] {
 }
 
 describe('portal credential Keychain policy', () => {
-  it('does not use WHEN_UNLOCKED outside saveCredential helper', () => {
+  it('does not use WHEN_UNLOCKED outside portalLoginStore helper', () => {
     const srcRoot = path.join(__dirname, '..');
     const files = listSourceFiles(srcRoot).filter((f) => {
       const base = path.basename(f);

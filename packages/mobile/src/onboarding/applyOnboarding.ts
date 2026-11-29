@@ -20,7 +20,7 @@ import {
   registerHouseholdBinding,
   type IHouseholdBindingRegistrar,
 } from '../sources/registerHouseholdBinding';
-import { saveCredential } from '../credentials/saveCredential';
+import { portalLoginStore } from '../credentials/portalLoginStore';
 import { extractHostname } from '../utils/urlNormalize';
 import {
   namedChildDrafts,
@@ -73,16 +73,13 @@ export async function applyOnboarding(
   }
 
   const credentialKey = buildCredentialKey(provider, portalUrl);
-  await saveCredential(
-    credentialKey,
-    JSON.stringify({
-      username: state.username.trim(),
-      password: state.portalPassword,
-      baseUrl: portalUrl,
-      provider,
-      loginMethod: 'direct',
-    })
-  );
+  await portalLoginStore.save(credentialKey, {
+    username: state.username.trim(),
+    password: state.portalPassword,
+    baseUrl: portalUrl,
+    provider,
+    loginMethod: 'direct',
+  });
 
   const adapterId = ADAPTER_IDS[provider] ?? `com.${provider}`;
   const students: IStudentListItem[] = [];

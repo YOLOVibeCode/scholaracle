@@ -4,7 +4,7 @@ import { connectedSourceStore } from '../sources/ConnectedSourceStore';
 import type { IConnectedSource } from '../sources/ConnectedSourceStore';
 import { resavePortalCredentialsThisDeviceOnlyOnce } from './resavePortalCredentialsThisDeviceOnlyOnce';
 
-const FLAG_KEY = 'slc_portal_cred_this_device_only_v1';
+const FLAG_KEY = 'slc_portal_logins_listed_v1';
 
 function makeSource(overrides: Partial<IConnectedSource>): IConnectedSource {
   return {
@@ -36,7 +36,13 @@ describe('resavePortalCredentialsThisDeviceOnlyOnce', () => {
   });
 
   it('rewrites each stored credential once and sets the migration flag', async () => {
-    const payload = JSON.stringify({ username: 'u', password: 'p' });
+    const payload = JSON.stringify({
+      username: 'u',
+      password: 'p',
+      baseUrl: 'https://school.example.com',
+      provider: 'canvas',
+      loginMethod: 'direct',
+    });
     jest.spyOn(connectedSourceStore, 'list').mockResolvedValue([makeSource({})]);
     (SecureStore.getItemAsync as jest.Mock).mockImplementation(async (key: string) =>
       key === 'slc_creds_canvas_school.example.com' ? payload : null

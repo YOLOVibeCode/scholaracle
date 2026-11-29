@@ -11,13 +11,13 @@
  *    rows are removed (the registry is the only index of those keys).
  */
 
-import * as SecureStore from 'expo-secure-store';
 import {
   connectedSourceStore,
   sourceBelongsToStudent,
   type IConnectedSource,
 } from '../sources/ConnectedSourceStore';
 import { runLedger } from '../ledger/RunLedger';
+import { portalLoginStore } from '../credentials/portalLoginStore';
 
 export interface IStudentIdentity {
   /** Mongo id from GET /api/students. */
@@ -36,7 +36,7 @@ export interface IStudentLocalDataDeps {
 export const defaultStudentLocalDataDeps: IStudentLocalDataDeps = {
   listSources: () => connectedSourceStore.list(),
   removeSource: (sourceId) => connectedSourceStore.remove(sourceId),
-  deleteCredential: (key) => SecureStore.deleteItemAsync(key),
+  deleteCredential: (key) => portalLoginStore.remove(key),
   removeLedgerEntries: (ids) => runLedger.removeByStudentExternalIds(ids),
 };
 

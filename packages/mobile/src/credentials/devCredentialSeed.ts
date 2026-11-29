@@ -13,6 +13,7 @@
 import * as SecureStore from 'expo-secure-store';
 import { COMPANION_DEV_SEED } from './companionDevSeed.generated';
 import { buildCredentialKey } from '../sources/ConnectedSourceStore';
+import { portalLoginStore } from './portalLoginStore';
 
 const DEV_SEED_FLAG = 'slc_dev_creds_seeded_v1';
 
@@ -67,16 +68,13 @@ export async function seedSecureStoreFromDevEnv(): Promise<boolean> {
   if (!seed) return false;
 
   const key = credentialKey(seed.provider, seed.baseUrl);
-  await SecureStore.setItemAsync(
-    key,
-    JSON.stringify({
-      username: seed.username,
-      password: seed.password,
-      baseUrl: seed.baseUrl,
-      provider: seed.provider,
-      loginMethod: 'direct',
-    })
-  );
+  await portalLoginStore.save(key, {
+    username: seed.username,
+    password: seed.password,
+    baseUrl: seed.baseUrl,
+    provider: seed.provider,
+    loginMethod: 'direct',
+  });
   await SecureStore.setItemAsync(DEV_SEED_FLAG, '1');
   return true;
 }
