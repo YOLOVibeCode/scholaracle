@@ -4,6 +4,7 @@
  */
 import { SIGN_IN_TABLES, type ISignInTable } from './signInTables';
 import { fillSignInPage } from './signInPageFns';
+import { PAGE_FN_SOURCES } from '../page-fns/pageFns.generated';
 import { installLoginTestLayout, restoreLoginTestLayout } from './loginTestLayout';
 import { loadLoginFixture } from './loadLoginFixture';
 
@@ -60,16 +61,18 @@ describe('fillSignInPage refusals', () => {
   });
 
   it('inside a frame', () => {
+    // Use PAGE_FN_SOURCES (clean source), not fillSignInPage.toString().
+    // Under coverage, toString() embeds cov_* counters that do not exist in the iframe realm.
     const iframe = document.createElement('iframe');
     document.body.appendChild(iframe);
     const doc = iframe.contentDocument!;
     doc.documentElement.innerHTML = loadLoginFixture('canvas.html');
     const win = iframe.contentWindow!;
     const frameFunction = (win as unknown as { Function: typeof Function }).Function;
-    const runFill = frameFunction(
-      'input',
-      `${fillSignInPage.toString()}; return fillSignInPage(input);`
-    ) as (input: Parameters<typeof fillSignInPage>[0]) => ReturnType<typeof fillSignInPage>;
+    const source = PAGE_FN_SOURCES['login.fillSignInPage'];
+    const runFill = frameFunction('input', `${source}; return fillSignInPage(input);`) as (
+      input: Parameters<typeof fillSignInPage>[0]
+    ) => ReturnType<typeof fillSignInPage>;
     const before = Array.from(doc.querySelectorAll('input')).map((el) => el.value);
     const result = runFill({
       table: SIGN_IN_TABLES.canvas,
