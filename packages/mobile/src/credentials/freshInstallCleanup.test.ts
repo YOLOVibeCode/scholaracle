@@ -8,6 +8,8 @@ import {
   type FreshInstallOutcome,
 } from './freshInstallCleanup';
 import { createPortalLoginStore, type IPortalLogin } from './portalLoginStore';
+import { resavePortalCredentialsThisDeviceOnlyOnce } from './resavePortalCredentialsThisDeviceOnlyOnce';
+import { connectedSourceStore, type IConnectedSource } from '../sources/ConnectedSourceStore';
 import { clearSavedLogin, saveLogin } from './savedLoginStore';
 import * as SecureStore from 'expo-secure-store';
 
@@ -134,6 +136,17 @@ describe('clearLeftoverLoginsOnFreshInstall', () => {
     await expect(clearLeftoverLoginsOnFreshInstall(deps)).resolves.toBe('skipped');
     expect(calls).toEqual([]);
   });
+
+  it('skips when reading the Keychain install id fails', async () => {
+    const { deps, calls } = makeDeps({
+      getAppInstallId: async () => null,
+      getKeychainInstallId: async () => {
+        throw new Error('keychain locked');
+      },
+    });
+    await expect(clearLeftoverLoginsOnFreshInstall(deps)).resolves.toBe('skipped');
+    expect(calls).toEqual([]);
+  });
 });
 
 describe('fresh install whole life', () => {
@@ -181,16 +194,85 @@ describe('fresh install whole life', () => {
 
     expect(await runCheck(keychain)).toBe('existing-install');
 
+    const deleteSpy = jest.spyOn(SecureStore, 'deleteItemAsync');
+    deleteSpy.mockClear();
     await AsyncStorage.clear();
     expect(await runCheck(keychain)).toBe('cleared-leftovers');
     expect(await portalStore.read(CRED_KEY)).toBeNull();
-    expect(await SecureStore.getItemAsync('slc_saved_login')).toBeNull();
+    expect(deleteSpy).toHaveBeenCalledWith('slc_saved_login');
     expect(await keychain.get('slc_dev_creds_seeded_v1')).toBeNull();
+    deleteSpy.mockRestore();
 
     expect(await runCheck(keychain)).toBe('existing-install');
     await portalStore.save(CRED_KEY, login);
     expect(await runCheck(keychain)).toBe('existing-install');
     expect(await portalStore.read(CRED_KEY)).toEqual(login);
+  });
+});
+
+describe('upgrade from build without portal login store', () => {
+  const CRED_KEY = 'slc_creds_canvas_school.example.com';
+  const login: IPortalLogin = {
+    username: 'parent',
+    password: 'mock-password-1',
+    baseUrl: 'https://school.example.com',
+    provider: 'canvas',
+    loginMethod: 'direct',
+  };
+
+  function makeSource(): IConnectedSource {
+    return {
+      provider: 'canvas',
+      adapterId: 'com.instructure.canvas',
+      baseUrl: 'https://school.example.com',
+      sourceId: 'local-canvas-school',
+      credentialKey: CRED_KEY,
+      studentExternalId: 'stu-1',
+      institutionExternalId: 'school.example.com',
+      adapterVersion: '0.1.0',
+    };
+  }
+
+  async function runCheck(
+    keychain: ReturnType<typeof createInMemoryKeychain>,
+    portalStore: ReturnType<typeof createPortalLoginStore>
+  ): Promise<FreshInstallOutcome> {
+    return clearLeftoverLoginsOnFreshInstall({
+      getAppInstallId: () => AsyncStorage.getItem('slc_install_id'),
+      setAppInstallId: (id) => AsyncStorage.setItem('slc_install_id', id),
+      getKeychainInstallId: () => keychain.get('slc_install_id'),
+      setKeychainInstallId: (id) => keychain.set('slc_install_id', id),
+      removeAllPortalLogins: () => portalStore.removeAll(),
+      clearSavedLogin: () => clearSavedLogin(),
+      clearDevSeedFlag: () => keychain.remove('slc_dev_creds_seeded_v1'),
+      newInstallId: () => NEW_ID,
+    });
+  }
+
+  beforeEach(async () => {
+    await AsyncStorage.clear();
+    resetEnsureFreshInstallMemoForTests();
+  });
+
+  it('first-run keeps a legacy sign-in, migration lists it, reinstall clears it', async () => {
+    const keychain = createInMemoryKeychain();
+    const portalStore = createPortalLoginStore(keychain);
+    await keychain.set(CRED_KEY, JSON.stringify(login));
+    expect(await keychain.get('slc_portal_login_index')).toBeNull();
+    await connectedSourceStore.upsert(makeSource());
+
+    expect(await runCheck(keychain, portalStore)).toBe('first-run');
+    expect(await portalStore.read(CRED_KEY)).toEqual(login);
+
+    await resavePortalCredentialsThisDeviceOnlyOnce(portalStore);
+    expect(JSON.parse((await keychain.get('slc_portal_login_index')) ?? '[]')).toEqual([CRED_KEY]);
+    expect(await portalStore.read(CRED_KEY)).toEqual(login);
+
+    expect(await runCheck(keychain, portalStore)).toBe('existing-install');
+
+    await AsyncStorage.clear();
+    expect(await runCheck(keychain, portalStore)).toBe('cleared-leftovers');
+    expect(await portalStore.read(CRED_KEY)).toBeNull();
   });
 });
 

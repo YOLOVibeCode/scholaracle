@@ -1,3 +1,15 @@
+/**
+ * portalLoginStore — the one place the app reads and writes saved school
+ * sign-ins in the device Keychain. Each login is JSON (username, password,
+ * baseUrl, provider, loginMethod); every write uses THIS_DEVICE_ONLY so
+ * entries stay off iCloud Keychain backups.
+ *
+ * The store also keeps slc_portal_login_index in the Keychain: a JSON list of
+ * credential keys it has written. That list is how a fresh install can find
+ * sign-ins the previous install left behind. The connected-source registry
+ * lives in AsyncStorage (slc_connected_sources), which is deleted with the
+ * app; Keychain entries on iPhone are not.
+ */
 import * as SecureStore from 'expo-secure-store';
 
 export type PortalProvider = 'canvas' | 'skyward' | 'aeries' | 'parent-square';
@@ -87,7 +99,7 @@ async function writeIndexKeys(keychain: IKeychain, keys: string[]): Promise<void
 export function createPortalLoginStore(keychain: IKeychain = deviceKeychain): IPortalLoginStore {
   let listChain: Promise<unknown> = Promise.resolve();
 
-  function enqueueListUpdate(task: () => Promise<void>): Promise<void> {
+  function enqueueListUpdate<T>(task: () => Promise<T>): Promise<T> {
     const run = listChain.then(task);
     listChain = run.catch(() => undefined);
     return run;
@@ -152,22 +164,37 @@ export function createPortalLoginStore(keychain: IKeychain = deviceKeychain): IP
     },
 
     async removeAll(): Promise<number> {
-      const keys = await readIndexKeys(keychain);
-      let removed = 0;
-      for (const key of keys) {
-        try {
-          await keychain.remove(key);
-          removed += 1;
-        } catch {
-          // best effort
+      return enqueueListUpdate(async () => {
+        const keys = await readIndexKeys(keychain);
+        if (keys.length === 0) {
+          try {
+            await keychain.remove(PORTAL_LOGIN_INDEX_KEY);
+          } catch {
+            // best effort
+          }
+          return 0;
         }
-      }
-      try {
-        await keychain.remove(PORTAL_LOGIN_INDEX_KEY);
-      } catch {
-        // best effort
-      }
-      return removed;
+        const failed: string[] = [];
+        let removed = 0;
+        for (const key of keys) {
+          try {
+            await keychain.remove(key);
+            removed += 1;
+          } catch {
+            failed.push(key);
+          }
+        }
+        if (failed.length === 0) {
+          try {
+            await keychain.remove(PORTAL_LOGIN_INDEX_KEY);
+          } catch {
+            // best effort
+          }
+        } else {
+          await writeIndexKeys(keychain, failed);
+        }
+        return removed;
+      });
     },
   };
 }

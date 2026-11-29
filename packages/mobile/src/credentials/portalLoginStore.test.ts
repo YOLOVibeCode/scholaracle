@@ -178,7 +178,7 @@ describe('portalLoginStore', () => {
       expect(keychain.keys()).toEqual([]);
     });
 
-    it('carries on past one failing delete', async () => {
+    it('keeps a failed delete on the list and clears it on a later removeAll', async () => {
       const other = 'slc_creds_aeries_a';
       const innerMap = new Map<string, string>(
         Object.entries({
@@ -187,21 +187,26 @@ describe('portalLoginStore', () => {
           [other]: JSON.stringify(sampleLogin({ provider: 'aeries' })),
         })
       );
+      let credRemovable = false;
       const keychain = {
         get: async (k: string) => innerMap.get(k) ?? null,
         set: async (k: string, v: string) => {
           innerMap.set(k, v);
         },
         remove: async (k: string) => {
-          if (k === CRED_KEY) throw new Error('nope');
+          if (k === CRED_KEY && !credRemovable) throw new Error('nope');
           innerMap.delete(k);
         },
         keys: () => [...innerMap.keys()],
       };
       const store = createPortalLoginStore(keychain);
-      const removed = await store.removeAll();
-      expect(removed).toBe(1);
-      expect(innerMap.has(other)).toBe(false);
+      expect(await store.removeAll()).toBe(1);
+      expect(JSON.parse(innerMap.get('slc_portal_login_index') ?? '[]')).toEqual([CRED_KEY]);
+      expect(innerMap.has(CRED_KEY)).toBe(true);
+
+      credRemovable = true;
+      expect(await store.removeAll()).toBe(1);
+      expect(innerMap.has(CRED_KEY)).toBe(false);
       expect(innerMap.has('slc_portal_login_index')).toBe(false);
     });
   });

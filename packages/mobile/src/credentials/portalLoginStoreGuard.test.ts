@@ -20,6 +20,8 @@ const CREDENTIAL_KEYCHAIN_PATTERN = /SecureStore\.\w+\([^)]*[cC]redentialKey/;
 const PORTAL_INDEX_PATTERN = /slc_portal_login_index/;
 const SAVE_CREDENTIAL_IMPORT =
   /(?:from\s+['"]\.\.?\/[^'"]*saveCredential['"]|import\s+['"]\.\.?\/[^'"]*saveCredential['"])/;
+// Emptying AsyncStorage makes the next launch look like a fresh install and deletes saved sign-ins.
+const ASYNC_STORAGE_CLEAR_PATTERN = /AsyncStorage\.clear\s*\(/;
 
 function listSourceFiles(dir: string): string[] {
   const out: string[] = [];
@@ -74,6 +76,16 @@ describe('portalLoginStore guard', () => {
       if (rel === path.join('credentials', 'portalLoginStore.ts')) continue;
       const src = fs.readFileSync(file, 'utf8');
       if (PORTAL_INDEX_PATTERN.test(src)) offenders.push(rel);
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it('does not call AsyncStorage.clear in production code', () => {
+    const offenders: string[] = [];
+    for (const file of files) {
+      const rel = file.startsWith(srcRoot) ? path.relative(srcRoot, file) : path.basename(file);
+      const src = fs.readFileSync(file, 'utf8');
+      if (ASYNC_STORAGE_CLEAR_PATTERN.test(src)) offenders.push(rel);
     }
     expect(offenders).toEqual([]);
   });

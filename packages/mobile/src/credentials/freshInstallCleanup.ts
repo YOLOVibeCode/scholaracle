@@ -1,3 +1,19 @@
+/**
+ * freshInstallCleanup — detects a fresh install (app deleted and installed again)
+ * by comparing two copies of the same random install id: one in AsyncStorage
+ * (slc_install_id), which is removed with the app, and one in the Keychain with
+ * the same key, which survives on iPhone.
+ *
+ * When AsyncStorage has no id but the Keychain still does, leftover Keychain data
+ * from the previous install is cleared (portal sign-ins, the saved Scholarmancy
+ * login, and the dev-seed flag) only after a new AsyncStorage id is written
+ * successfully — so a failed write never triggers a second cleanup that would
+ * delete sign-ins saved since.
+ *
+ * When neither store has an id (first launch after an update from a build without
+ * this code), the outcome is first-run and nothing is deleted — an update never
+ * removes a saved sign-in.
+ */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Crypto from 'expo-crypto';
 import { clearSavedLogin } from './savedLoginStore';
