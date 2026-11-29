@@ -164,6 +164,14 @@ export function SyncAllScreen({
     onManual: (): void => setShowWebView(true),
     isActive: syncState === 'login',
     cancelledRef,
+    signInReportContext: activeItem
+      ? {
+          sourceId: activeItem.config.sourceId,
+          provider: activeItem.config.provider,
+          studentExternalId: activeItem.config.studentExternalId,
+          adapterVersion: activeItem.config.adapterVersion,
+        }
+      : undefined,
   });
 
   const { tryAutoSignIn } = portalAuto;

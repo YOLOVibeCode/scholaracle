@@ -4,6 +4,7 @@ import { appDeviceUnlock } from '../credentials/appDeviceUnlock';
 import type { WebViewPageDriver } from '../scraper/WebViewPageDriver';
 import type { IGoogleSignInGuidance } from './googleSignInGuidance';
 import { runPortalLoginPhase } from './portalLoginPhaseRunner';
+import { newSignInRunId, reportPortalSignInFailure } from './reportPortalSignInFailure';
 
 interface IPasswordPromptState {
   readonly message: string;
@@ -23,6 +24,13 @@ export interface IUsePortalLoginAutomationResult {
   readonly tryAutoSignIn: () => Promise<void>;
 }
 
+export interface IPortalSignInReportContext {
+  readonly sourceId: string;
+  readonly provider: string;
+  readonly studentExternalId: string;
+  readonly adapterVersion: string;
+}
+
 export function usePortalLoginAutomation(params: {
   readonly driver: WebViewPageDriver;
   readonly credential: IPortalLogin | null;
@@ -31,6 +39,7 @@ export function usePortalLoginAutomation(params: {
   readonly onManual: () => void;
   readonly isActive: boolean;
   readonly cancelledRef: MutableRefObject<boolean>;
+  readonly signInReportContext?: IPortalSignInReportContext;
 }): IUsePortalLoginAutomationResult {
   const [googleGuidance, setGoogleGuidance] = useState<IGoogleSignInGuidance | null>(null);
   const [passwordPrompt, setPasswordPrompt] = useState<IPasswordPromptState | null>(null);
@@ -78,8 +87,22 @@ export function usePortalLoginAutomation(params: {
         isAborted: () => params.cancelledRef.current,
       });
       if (params.cancelledRef.current) return;
-      if (outcome === 'signed-in') params.onSignedIn();
-      else if (outcome === 'manual') params.onManual();
+      if (outcome.status === 'signed-in') params.onSignedIn();
+      else if (outcome.status === 'manual') {
+        if (outcome.failure && params.signInReportContext) {
+          const ctx = params.signInReportContext;
+          void reportPortalSignInFailure({
+            runId: newSignInRunId(),
+            sourceId: ctx.sourceId,
+            provider: ctx.provider,
+            studentExternalId: ctx.studentExternalId,
+            adapterVersion: ctx.adapterVersion,
+            code: outcome.failure.code,
+            detail: outcome.failure.detail,
+          });
+        }
+        params.onManual();
+      }
     } finally {
       isRunningAuto.current = false;
     }

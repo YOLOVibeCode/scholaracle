@@ -255,6 +255,12 @@ export function SyncScreen({
     onManual: (): void => setShowWebView(true),
     isActive: syncState === 'login',
     cancelledRef,
+    signInReportContext: {
+      sourceId: config.sourceId,
+      provider: config.provider,
+      studentExternalId: config.studentExternalId,
+      adapterVersion: ADAPTER_VERSION,
+    },
   });
 
   const { tryAutoSignIn } = portalAuto;

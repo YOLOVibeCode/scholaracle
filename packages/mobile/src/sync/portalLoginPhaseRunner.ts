@@ -17,11 +17,32 @@ import {
 } from './portalSignInStep';
 import type { IGoogleSignInGuidance } from './googleSignInGuidance';
 import { googleSignInGuidance } from './googleSignInGuidance';
+import { signInFailureCodeForPage, type SignInFailureCode } from './signInFailureCodes';
 
 const UNLOCK_REASON = 'Unlock your saved school sign-in…';
 const NAV_WAIT_MS = 4000;
 
-export type PortalLoginPhaseOutcome = 'signed-in' | 'manual' | 'aborted';
+export interface IPortalLoginPhaseFailure {
+  readonly code: SignInFailureCode;
+  readonly detail: string;
+}
+
+export type PortalLoginPhaseOutcome =
+  | { readonly status: 'signed-in' }
+  | { readonly status: 'aborted' }
+  | { readonly status: 'manual'; readonly failure?: IPortalLoginPhaseFailure };
+
+function signedIn(): PortalLoginPhaseOutcome {
+  return { status: 'signed-in' };
+}
+
+function aborted(): PortalLoginPhaseOutcome {
+  return { status: 'aborted' };
+}
+
+function manual(failure?: IPortalLoginPhaseFailure): PortalLoginPhaseOutcome {
+  return failure ? { status: 'manual', failure } : { status: 'manual' };
+}
 
 export interface IPortalLoginPhaseRunner {
   readonly driver: WebViewPageDriver;
@@ -63,12 +84,12 @@ export async function runPortalLoginPhase(
   let unlockedThisRun = false;
 
   for (let iteration = 0; iteration < 12; iteration++) {
-    if (runner.isAborted()) return 'aborted';
+    if (runner.isAborted()) return aborted();
 
     const page = await describePage(driver, login.provider);
     if (!page) {
       runner.onShowWebView();
-      return 'manual';
+      return manual();
     }
 
     const probeAction = decideAfterProbe({
@@ -78,11 +99,15 @@ export async function runPortalLoginPhase(
       page,
     });
 
-    if (probeAction === 'readPortal') return 'signed-in';
+    if (probeAction === 'readPortal') return signedIn();
     if (probeAction === 'googleStop') {
-      runner.onGoogleStop(googleSignInGuidance(login.provider, login.baseUrl, page));
+      const guidance = googleSignInGuidance(login.provider, login.baseUrl, page);
+      runner.onGoogleStop(guidance);
       runner.onShowWebView();
-      return 'manual';
+      return manual({
+        code: signInFailureCodeForPage(page.kind),
+        detail: guidance.title,
+      });
     }
     if (probeAction === 'codeStepShow' || probeAction === 'newPasswordPageShow') {
       runner.onShowWebView();
@@ -91,12 +116,16 @@ export async function runPortalLoginPhase(
         if (saved && saved.length > 0) {
           await runner.store.replacePassword(runner.credentialKey, saved);
         }
+        return manual();
       }
-      return 'manual';
+      return manual({
+        code: signInFailureCodeForPage(page.kind),
+        detail: 'The portal is asking for a verification code. Sign in manually to continue.',
+      });
     }
     if (probeAction === 'showPage') {
       runner.onShowWebView();
-      return 'manual';
+      return manual();
     }
 
     if (probeAction === 'askUnlock') {
@@ -105,7 +134,7 @@ export async function runPortalLoginPhase(
         const afterUnlock = decideAfterUnlock(unlockResult);
         if (afterUnlock === 'showPage') {
           runner.onShowWebView();
-          return 'manual';
+          return manual();
         }
         unlockedThisRun = true;
       }
@@ -113,7 +142,7 @@ export async function runPortalLoginPhase(
       const table = signInTableFor(login.provider);
       if (!table) {
         runner.onShowWebView();
-        return 'manual';
+        return manual();
       }
 
       const fill = await driver.evaluate(fillSignInPage, {
@@ -127,17 +156,23 @@ export async function runPortalLoginPhase(
       const afterFill = decideAfterFill({ fill });
       if (afterFill === 'showPage') {
         runner.onShowWebView();
-        return 'manual';
+        return manual({
+          code: 'LOGIN_FAILED',
+          detail:
+            fill.done === 'refused'
+              ? (fill.refusal ?? 'Could not fill the sign-in form on this page.')
+              : 'Could not fill the sign-in form on this page.',
+        });
       }
 
       await driver.sleep(NAV_WAIT_MS);
       const pageAfter = await describePage(driver, login.provider);
       if (!pageAfter) {
         runner.onShowWebView();
-        return 'manual';
+        return manual();
       }
 
-      if (pageAfter.kind === 'not-sign-in') return 'signed-in';
+      if (pageAfter.kind === 'not-sign-in') return signedIn();
 
       if (isWrongPasswordStillShowing(pageAfter)) {
         wrongPasswordCount += 1;
@@ -149,11 +184,30 @@ export async function runPortalLoginPhase(
         triedReplacementPassword,
       });
 
-      if (reprobeAction === 'readPortal') return 'signed-in';
+      if (reprobeAction === 'readPortal') return signedIn();
+      if (reprobeAction === 'googleStop') {
+        const guidance = googleSignInGuidance(login.provider, login.baseUrl, pageAfter);
+        runner.onGoogleStop(guidance);
+        runner.onShowWebView();
+        return manual({
+          code: signInFailureCodeForPage(pageAfter.kind),
+          detail: guidance.title,
+        });
+      }
+      if (reprobeAction === 'codeStepShow') {
+        runner.onShowWebView();
+        return manual({
+          code: signInFailureCodeForPage(pageAfter.kind),
+          detail: 'The portal is asking for a verification code. Sign in manually to continue.',
+        });
+      }
       if (reprobeAction === 'forgetAndShow') {
         await runner.store.forgetPassword(runner.credentialKey);
         runner.onShowWebView();
-        return 'manual';
+        return manual({
+          code: 'LOGIN_FAILED',
+          detail: 'The saved password was rejected. Sign in manually and save a new password.',
+        });
       }
       if (reprobeAction === 'askNewPassword') {
         const next = await runner.promptNewPassword(
@@ -161,7 +215,7 @@ export async function runPortalLoginPhase(
         );
         if (!next || next.length === 0) {
           runner.onShowWebView();
-          return 'manual';
+          return manual();
         }
         await runner.store.replacePassword(runner.credentialKey, next);
         triedReplacementPassword = true;
@@ -171,13 +225,23 @@ export async function runPortalLoginPhase(
       }
 
       runner.onShowWebView();
-      return 'manual';
+      return manual(
+        wrongPasswordCount > 0
+          ? {
+              code: 'LOGIN_FAILED',
+              detail: 'The sign-in form is still showing after auto sign-in.',
+            }
+          : undefined
+      );
     }
 
     runner.onShowWebView();
-    return 'manual';
+    return manual();
   }
 
   runner.onShowWebView();
-  return 'manual';
+  return manual({
+    code: 'LOGIN_FAILED',
+    detail: 'Auto sign-in did not complete after several attempts.',
+  });
 }
