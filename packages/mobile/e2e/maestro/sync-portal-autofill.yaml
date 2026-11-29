@@ -1,0 +1,35 @@
+# Connect fake portal with fill on, sync once (auto sign-in), sync again reuses session.
+appId: com.scholarmancy.app
+name: Sync portal autofill
+tags: [sync]
+---
+- runFlow: subflows/login.yaml
+- tapOn:
+    id: text-student-name
+    text: ${MAESTRO_STUDENT_NAME}
+- extendedWaitUntil:
+    visible:
+      id: button-sync
+    timeout: 30000
+- tapOn:
+    id: button-sync
+- extendedWaitUntil:
+    visible: "No portal connected"
+    timeout: 15000
+    optional: true
+- runFlow:
+    when:
+      visible: "No portal connected"
+    file: subflows/connect-portal-fill.yaml
+- extendedWaitUntil:
+    visible:
+      id: text-sync-complete
+    timeout: 300000
+- tapOn:
+    id: button-sync-done
+- tapOn:
+    id: button-sync
+- extendedWaitUntil:
+    visible:
+      id: text-sync-complete
+    timeout: 300000

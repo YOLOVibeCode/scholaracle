@@ -73,6 +73,8 @@ start_device() {
 build_app() {
   cd "$here"
   export EXPO_PUBLIC_API_URL="$api_url"
+  export EXPO_PUBLIC_E2E_AUTO_UNLOCK="${EXPO_PUBLIC_E2E_AUTO_UNLOCK:-1}"
+  export EXPO_PUBLIC_E2E_ALLOW_INSECURE_PORTAL="${EXPO_PUBLIC_E2E_ALLOW_INSECURE_PORTAL:-1}"
   if [[ "$platform" == ios ]]; then
     # Build for the simulator with xcodebuild, ad-hoc signed ("Sign to Run Locally", no
     # certificate): `expo run:ios` demands a certificate on CI, and an unsigned build loses
@@ -104,7 +106,7 @@ case "$suite" in
   launch) flows=(e2e/maestro/launch.yaml) ;;
   smoke) flows=(e2e/maestro/launch.yaml e2e/maestro/smoke.yaml) ;;
   tour) flows=(e2e/maestro/login-screen.yaml e2e/maestro/tour.yaml e2e/maestro/student-edit.yaml) ;;
-  sync) flows=(e2e/maestro/sync-portal.yaml) ;;
+  sync) flows=(e2e/maestro/sync-portal.yaml e2e/maestro/sync-portal-autofill.yaml) ;;
   share) flows=(e2e/maestro/share.yaml e2e/maestro/accept.yaml) ;;
   all) flows=(e2e/maestro/launch.yaml e2e/maestro/login-screen.yaml e2e/maestro/smoke.yaml e2e/maestro/tour.yaml e2e/maestro/student-edit.yaml e2e/maestro/sync-portal.yaml) ;;
   *) echo "unknown suite: $suite" >&2; exit 2 ;;
