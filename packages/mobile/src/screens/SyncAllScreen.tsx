@@ -4,7 +4,7 @@
 
 import React, { useRef, useState, useCallback, useEffect } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator } from 'react-native';
-import * as SecureStore from 'expo-secure-store';
+import { portalLoginStore, type IPortalLogin } from '../credentials/portalLoginStore';
 import { runSyncPipeline, SyncError, type ISyncProgress } from '../scraper/SyncOrchestrator';
 import { SyncWebView, type ISyncWebViewRef } from '../scraper/SyncWebView';
 import { describeSyncFailure, type ISyncFailureView } from '../scraper/loginDetect';
@@ -29,14 +29,6 @@ interface ISyncAllScreenProps {
   onCancel?(): void;
 }
 
-interface ISavedCredential {
-  readonly username: string;
-  readonly password: string;
-  readonly baseUrl: string;
-  readonly provider: 'canvas' | 'skyward' | 'aeries' | 'parent-square';
-  readonly loginMethod: string;
-}
-
 type SyncState = 'loading-creds' | 'login' | 'syncing' | 'done' | 'error';
 
 export function SyncAllScreen({
@@ -48,7 +40,7 @@ export function SyncAllScreen({
   const driverRef = useRef(new WebViewPageDriver());
   const webViewRef = useRef<ISyncWebViewRef>(null);
   const [syncState, setSyncState] = useState<SyncState>('loading-creds');
-  const [credential, setCredential] = useState<ISavedCredential | null>(null);
+  const [credential, setCredential] = useState<IPortalLogin | null>(null);
   const [queueIndex, setQueueIndex] = useState(0);
   const [progress, setProgress] = useState<ISyncProgress | null>(null);
   const [failure, setFailure] = useState<ISyncFailureView | null>(null);
@@ -63,10 +55,11 @@ export function SyncAllScreen({
     if (!credentialKey) return;
     let cancelled = false;
     setSyncState('loading-creds');
-    SecureStore.getItemAsync(credentialKey)
-      .then((raw) => {
+    portalLoginStore
+      .read(credentialKey)
+      .then((cred) => {
         if (cancelled) return;
-        if (!raw) {
+        if (!cred) {
           setFailure(
             describeSyncFailure({
               phase: 'local',
@@ -78,7 +71,7 @@ export function SyncAllScreen({
           setSyncState('error');
           return;
         }
-        setCredential(JSON.parse(raw) as ISavedCredential);
+        setCredential(cred);
         setSyncState('login');
         setShowWebView(true);
       })

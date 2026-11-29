@@ -50,6 +50,7 @@ import {
 import { registerForPushNotifications } from './src/notifications/pushSetup';
 import { usePushTapNavigation } from './src/notifications/usePushTapNavigation';
 import { seedSecureStoreFromDevEnv } from './src/credentials/devCredentialSeed';
+import { ensureFreshInstallChecked } from './src/credentials/freshInstallCleanup';
 import { resavePortalCredentialsThisDeviceOnlyOnce } from './src/credentials/resavePortalCredentialsThisDeviceOnlyOnce';
 import { connectedSourceStore, type IConnectedSource } from './src/sources/ConnectedSourceStore';
 import { displayNameForSource } from './src/sync/syncAllByPortalAccount';
@@ -123,6 +124,10 @@ function AppContent(): React.ReactElement {
   const handledDiagUrl = useRef<string | null>(null);
   const handledInstallUrl = useRef<string | null>(null);
   const handledMagicUrl = useRef<string | null>(null);
+
+  useEffect(() => {
+    void ensureFreshInstallChecked();
+  }, []);
 
   // Trace navigation changes into the diag ring buffer.
   useEffect(() => {
@@ -273,6 +278,7 @@ function AppContent(): React.ReactElement {
     }
     if (mayStorePortalCredentials(role) && studentCount != null && studentCount > 0) {
       void (async (): Promise<void> => {
+        await ensureFreshInstallChecked();
         await resavePortalCredentialsThisDeviceOnlyOnce();
         await seedSecureStoreFromDevEnv();
       })();
