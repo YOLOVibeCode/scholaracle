@@ -21,6 +21,7 @@ import * as parentsquare from '../extractors/parent-square/parent-square-extract
 import { fetchAssetInWebView, fetchPageInWebView } from './asset-fns';
 import { getDocumentOuterHtml, isLoginFormShowing } from './common-fns';
 import { captureSkeleton } from './captureSkeleton';
+import { describeSignInPage, fillSignInPage } from '../login/signInPageFns';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyPageFn = (...args: any[]) => unknown;
@@ -81,4 +82,6 @@ export const PAGE_FNS: Readonly<Record<string, AnyPageFn>> = Object.freeze({
   'common.getDocumentOuterHtml': getDocumentOuterHtml,
   'common.isLoginFormShowing': isLoginFormShowing,
   'common.captureSkeleton': captureSkeleton,
+  'login.describeSignInPage': describeSignInPage,
+  'login.fillSignInPage': fillSignInPage,
 });
