@@ -35,6 +35,7 @@ export type FillSignInRefusal =
   | 'several-password-boxes'
   | 'not-one-match'
   | 'not-a-password-box'
+  | 'not-a-username-box'
   | 'not-visible'
   | 'not-a-sign-in-page';
 
@@ -64,6 +65,14 @@ export function describeSignInPage(table: ISignInTable): ISignInPageState {
     return n;
   }
 
+  function anyVisible(selector: string): boolean {
+    const list = document.querySelectorAll(selector);
+    for (let i = 0; i < list.length; i++) {
+      if (isVisible(list[i] as Element)) return true;
+    }
+    return false;
+  }
+
   function identityFromHost(host: string): 'google' | 'microsoft' | 'clever' | 'classlink' | null {
     const h = host.toLowerCase();
     if (h === 'accounts.google.com') return 'google';
@@ -76,17 +85,12 @@ export function describeSignInPage(table: ISignInTable): ISignInPageState {
   const loc = window.location;
   const host = loc && loc.host ? loc.host : '';
   const https = loc ? loc.protocol === 'https:' : false;
-  const inFrame =
-    typeof window.self !== 'undefined' &&
-    typeof window.top !== 'undefined' &&
-    window.self !== window.top;
+  const inFrame = window.self !== window.top;
   const identity = identityFromHost(host);
   const visiblePasswordBoxes = countVisiblePasswords();
 
-  const usernameEl = document.querySelector(table.username);
-  const usernameVisible = usernameEl !== null && isVisible(usernameEl);
-  const nextEl = table.next ? document.querySelector(table.next) : null;
-  const nextVisible = nextEl !== null && isVisible(nextEl);
+  const usernameVisible = anyVisible(table.username);
+  const nextVisible = table.next ? anyVisible(table.next) : false;
 
   let kind: SignInPageKind = 'not-sign-in';
   let identityProvider: 'google' | 'microsoft' | 'clever' | 'classlink' | undefined;
@@ -105,8 +109,8 @@ export function describeSignInPage(table: ISignInTable): ISignInPageState {
     if (visiblePasswordBoxes >= 2) {
       kind = 'new-password';
     } else if (visiblePasswordBoxes === 1) {
-      const passEl = document.querySelector(table.password);
-      if (passEl !== null && isVisible(passEl)) {
+      const passAll = document.querySelectorAll(table.password);
+      if (passAll.length === 1 && isVisible(passAll[0] as Element)) {
         kind = 'password-form';
       } else {
         kind = 'unknown-form';
@@ -144,15 +148,23 @@ export function fillSignInPage(input: IFillSignInInput): IFillSignInResult {
     );
   }
 
-  function matchOne(selector: string): Element | null {
+  function anyVisible(selector: string): boolean {
     const list = document.querySelectorAll(selector);
-    if (list.length !== 1) return null;
-    return list[0] ?? null;
+    for (let i = 0; i < list.length; i++) {
+      if (isVisible(list[i] as Element)) return true;
+    }
+    return false;
   }
 
   function pageOrigin(): string {
     if (!window.location) return '';
     return `${window.location.protocol}//${window.location.host}`;
+  }
+
+  function isUsernameInput(el: Element): el is HTMLInputElement {
+    if (el.tagName !== 'INPUT') return false;
+    const type = (el as HTMLInputElement).type.toLowerCase();
+    return type !== 'password' && type !== 'hidden';
   }
 
   function setInputValue(el: HTMLInputElement, value: string): void {
@@ -165,6 +177,11 @@ export function fillSignInPage(input: IFillSignInInput): IFillSignInResult {
     }
     el.dispatchEvent(new Event('input', { bubbles: true }));
     el.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  function setInputValueIfChanged(el: HTMLInputElement, value: string): void {
+    if (el.value === value) return;
+    setInputValue(el, value);
   }
 
   function clickOnce(el: Element): void {
@@ -186,15 +203,11 @@ export function fillSignInPage(input: IFillSignInInput): IFillSignInResult {
 
   const table = input.table;
 
-  const loc = window.location;
-  if (
-    typeof window.self !== 'undefined' &&
-    typeof window.top !== 'undefined' &&
-    window.self !== window.top
-  ) {
+  if (window.self !== window.top) {
     return refuse('in-frame');
   }
 
+  const loc = window.location;
   if (!loc) {
     return refuse('wrong-address');
   }
@@ -220,42 +233,52 @@ export function fillSignInPage(input: IFillSignInInput): IFillSignInResult {
     return refuse('several-password-boxes');
   }
 
-  const passEl = matchOne(table.password);
-  if (passEl !== null && isVisible(passEl)) {
-    const submitEl = matchOne(table.submit);
-    if (submitEl === null) return refuse('not-one-match');
-
-    const passInput = passEl as HTMLInputElement;
-    if (passInput.tagName !== 'INPUT' || passInput.type !== 'password') {
+  if (anyVisible(table.password)) {
+    const passAll = document.querySelectorAll(table.password);
+    if (passAll.length !== 1) return refuse('not-one-match');
+    const passEl = passAll[0] as HTMLInputElement;
+    if (passEl.tagName !== 'INPUT' || passEl.type !== 'password') {
       return refuse('not-a-password-box');
     }
+
+    const submitAll = document.querySelectorAll(table.submit);
+    if (submitAll.length !== 1) return refuse('not-one-match');
+    const submitEl = submitAll[0] as Element;
     if (!isVisible(submitEl)) return refuse('not-visible');
 
-    const usernameMatch = matchOne(table.username);
-    const usernameEl =
-      usernameMatch !== null && isVisible(usernameMatch)
-        ? (usernameMatch as HTMLInputElement)
-        : null;
-
-    if (usernameEl !== null && !usernameEl.disabled && !usernameEl.readOnly) {
-      setInputValue(usernameEl, input.username);
+    if (anyVisible(table.username)) {
+      const userAll = document.querySelectorAll(table.username);
+      if (userAll.length !== 1) return refuse('not-one-match');
+      const usernameEl = userAll[0] as Element;
+      if (!isUsernameInput(usernameEl)) return refuse('not-a-username-box');
+      if (!usernameEl.disabled && !usernameEl.readOnly) {
+        setInputValueIfChanged(usernameEl, input.username);
+      }
     }
-    setInputValue(passInput, input.password);
+
+    setInputValue(passEl, input.password);
     clickOnce(submitEl);
     return { done: 'pressed-submit' };
   }
 
   if (table.next) {
-    const usernameMatch = matchOne(table.username);
-    const nextMatch = matchOne(table.next);
-    if (usernameMatch === null || nextMatch === null) return refuse('not-one-match');
-    if (!isVisible(usernameMatch) || !isVisible(nextMatch)) return refuse('not-visible');
+    if (!anyVisible(table.username)) return refuse('not-a-sign-in-page');
 
-    const usernameEl = usernameMatch as HTMLInputElement;
+    const userAll = document.querySelectorAll(table.username);
+    if (userAll.length !== 1) return refuse('not-one-match');
+    const usernameEl = userAll[0] as Element;
+    if (!isUsernameInput(usernameEl)) return refuse('not-a-username-box');
+    if (!isVisible(usernameEl)) return refuse('not-visible');
+
+    const nextAll = document.querySelectorAll(table.next);
+    if (nextAll.length !== 1) return refuse('not-one-match');
+    const nextEl = nextAll[0] as Element;
+    if (!isVisible(nextEl)) return refuse('not-visible');
+
     if (!usernameEl.disabled && !usernameEl.readOnly) {
-      setInputValue(usernameEl, input.username);
+      setInputValueIfChanged(usernameEl, input.username);
     }
-    clickOnce(nextMatch);
+    clickOnce(nextEl);
     return { done: 'pressed-next' };
   }
 

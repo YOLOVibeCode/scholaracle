@@ -14,12 +14,9 @@ const PASS = 'secret-pass';
 function trackClicks(): Map<Element, number> {
   const counts = new Map<Element, number>();
   for (const el of document.querySelectorAll('button, a[role="button"], input[type="submit"]')) {
-    const node = el as HTMLElement;
-    const prior = node.onclick;
-    node.addEventListener('click', () => {
+    el.addEventListener('click', () => {
       counts.set(el, (counts.get(el) ?? 0) + 1);
     });
-    if (prior) void prior;
   }
   return counts;
 }

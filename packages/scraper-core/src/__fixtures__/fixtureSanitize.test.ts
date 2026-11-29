@@ -3,6 +3,7 @@
  */
 import { readdirSync, readFileSync, statSync } from 'fs';
 import { join } from 'path';
+import { hiddenInputNonemptyViolations, loginFixtureViolations } from './loginFixtureViolations';
 
 const FORBIDDEN_SUBSTRINGS: readonly string[] = [
   'LAKE DALLAS',
@@ -13,8 +14,6 @@ const FORBIDDEN_SUBSTRINGS: readonly string[] = [
   'PLANO ISD',
 ];
 
-const LOGIN_FORBIDDEN = ['keller', 'lake dallas', 'lakedallas', 'ldisd', 'kellerisd'] as const;
-
 function walk(dir: string, acc: string[]): void {
   for (const name of readdirSync(dir)) {
     const p = join(dir, name);
@@ -23,24 +22,18 @@ function walk(dir: string, acc: string[]): void {
   }
 }
 
-function loginViolations(text: string, file: string): string[] {
-  const lower = text.toLowerCase();
-  const violations: string[] = [];
-  for (const bad of LOGIN_FORBIDDEN) {
-    if (lower.includes(bad)) violations.push(`${file}: contains "${bad}"`);
-  }
-  if (lower.includes('data-captured-hidden')) {
-    violations.push(`${file}: contains data-captured-hidden`);
-  }
-  if (/<script/i.test(text)) {
-    violations.push(`${file}: contains <script`);
-  }
-  const hiddenValue = /<input[^>]*type\s*=\s*["']?hidden["']?[^>]*value\s*=\s*["'][^"']+["']/i;
-  if (hiddenValue.test(text)) {
-    violations.push(`${file}: hidden input with non-empty value`);
-  }
-  return violations;
-}
+describe('hidden input value check', () => {
+  it('flags non-empty hidden values regardless of attribute order', () => {
+    expect(hiddenInputNonemptyViolations('<input type="hidden" value="x">')).toEqual([
+      'hidden input with non-empty value',
+    ]);
+    expect(hiddenInputNonemptyViolations('<input value="y" type="hidden">')).toEqual([
+      'hidden input with non-empty value',
+    ]);
+    expect(hiddenInputNonemptyViolations('<input type="hidden" value="">')).toEqual([]);
+    expect(hiddenInputNonemptyViolations('<input value="" type="hidden">')).toEqual([]);
+  });
+});
 
 describe('fixture replay sanitization', () => {
   it('fixtures under __fixtures__ contain no forbidden district markers', () => {
@@ -69,7 +62,7 @@ describe('fixture replay sanitization', () => {
     for (const file of files) {
       if (!file.endsWith('.html')) continue;
       const text = readFileSync(file, 'utf8');
-      violations.push(...loginViolations(text, file));
+      violations.push(...loginFixtureViolations(text, file));
     }
     expect(violations).toEqual([]);
   });

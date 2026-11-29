@@ -25,6 +25,12 @@ describe('describeSignInPage other states', () => {
     expect(describeSignInPage(SIGN_IN_TABLES.canvas).kind).toBe('unknown-form');
   });
 
+  it('password selector matches two nodes with one visible is unknown-form', () => {
+    document.body.innerHTML =
+      '<input type="password" id="pseudonym_session_password"><input type="password" id="pseudonym_session_password" style="display:none">';
+    expect(describeSignInPage(SIGN_IN_TABLES.canvas).kind).toBe('unknown-form');
+  });
+
   it('no sign-in controls is not-sign-in', () => {
     document.body.innerHTML = '<nav>Gradebook</nav>';
     expect(describeSignInPage(SIGN_IN_TABLES.canvas).kind).toBe('not-sign-in');
