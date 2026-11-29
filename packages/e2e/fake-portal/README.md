@@ -28,7 +28,7 @@ While the server runs, `POST /__admin/sign-in` accepts form fields (default cred
 | Field | Values | Effect |
 | --- | --- | --- |
 | `password` | any non-empty string | Portal accepts this password instead of `demo` |
-| `twoStep` | `on` / `off` | Aeries login only: username + **Next** before password |
+| `twoStep` | `on` / `off` | Aeries login only: username + **Next** before password (password section uses the `hidden` attribute, not inline styles, so strict CSP still hides it until Next) |
 | `askCode` | `on` / `off` | After a good password, show one-time code step |
 | `demandNewPassword` | `on` / `off` | After password (and code if enabled), force a new password once |
 

@@ -39,8 +39,6 @@ const {
 } = require(join(root, 'packages/scraper-core/dist/fixtures/fakePortalSignIn.js'));
 
 const logger = createLogger('fake-portal');
-const DEMO_USER = 'demo';
-const DEMO_PASS = 'demo';
 const COOKIE_AUTH = 'slc_fp_auth';
 const COOKIE_AERIES_STU = 'slc_fp_aeries_stu';
 const COOKIE_STRICT = 'slc_fp_strict';

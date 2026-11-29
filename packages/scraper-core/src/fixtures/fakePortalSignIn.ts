@@ -167,7 +167,7 @@ export function buildFakeSignInPage(opts: {
     ? `<p role="alert" data-testid="signin-error">${escapeHtml(opts.error)}</p>`
     : '';
   const nextBtn = useTwoStep ? '<button id="next" type="button">Next</button><br/>' : '';
-  const passwordHidden = useTwoStep ? ' style="display:none"' : '';
+  const passwordHidden = useTwoStep ? ' hidden' : '';
   const script = useTwoStep ? '<script src="/static/fake-sign-in.js" defer></script>' : '';
   const body =
     `<h1>${title}</h1>${err}` +
@@ -221,4 +221,4 @@ export function buildFakeNewPasswordPage(opts: {
 
 /** Served at /static/fake-sign-in.js: on a two-step page, Next reveals the password part. */
 export const FAKE_SIGN_IN_JS =
-  '(function(){var btn=document.getElementById("next");var section=document.getElementById("slc-fp-password-section");if(!btn||!section)return;btn.addEventListener("click",function(){section.style.display="";});})();';
+  '(function(){var btn=document.getElementById("next");var section=document.getElementById("slc-fp-password-section");if(!btn||!section)return;btn.addEventListener("click",function(){section.removeAttribute("hidden");});})();';

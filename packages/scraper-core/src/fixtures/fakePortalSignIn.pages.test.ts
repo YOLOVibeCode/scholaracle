@@ -80,7 +80,7 @@ describe('buildFakeSignInPage defaults', () => {
     expect(html).toContain('id="next"');
     expect(html).toContain('type="button"');
     expect(html).toContain('/static/fake-sign-in.js');
-    expect(html).toContain('id="slc-fp-password-section" style="display:none"');
+    expect(html).toContain('id="slc-fp-password-section" hidden');
   });
 
   it('two-step is ignored for skyward', () => {
@@ -108,12 +108,12 @@ describe('FAKE_SIGN_IN_JS two-step reveal', () => {
     });
     const section = document.getElementById('slc-fp-password-section');
     expect(section).not.toBeNull();
-    expect(section?.style.display).toBe('none');
+    expect(section?.hasAttribute('hidden')).toBe(true);
     const script = document.createElement('script');
     script.textContent = FAKE_SIGN_IN_JS;
     document.body.appendChild(script);
     document.getElementById('next')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    expect(section?.style.display).not.toBe('none');
+    expect(section?.hasAttribute('hidden')).toBe(false);
   });
 });
 
