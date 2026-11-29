@@ -64,6 +64,12 @@ jest.mock('expo-linking', () => ({
   openURL: jest.fn(async () => true),
 }));
 
+jest.mock('expo-local-authentication', () => ({
+  SecurityLevel: { NONE: 0, SECRET: 1, BIOMETRIC_WEAK: 2, BIOMETRIC_STRONG: 3 },
+  getEnrolledLevelAsync: jest.fn().mockResolvedValue(0),
+  authenticateAsync: jest.fn().mockResolvedValue({ success: false, error: 'not_available' }),
+}));
+
 jest.mock('expo-keep-awake', () => ({
   activateKeepAwakeAsync: jest.fn(async () => undefined),
   deactivateKeepAwake: jest.fn(),

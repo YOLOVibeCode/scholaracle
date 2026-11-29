@@ -15,7 +15,8 @@
       "supportsTablet": false,
       "usesAppleSignIn": true,
       "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSFaceIDUsageDescription": "Unlock your saved school sign-in so Scholarmancy can sign in for you."
       },
       "privacyManifests": {
         "NSPrivacyTracking": false,
