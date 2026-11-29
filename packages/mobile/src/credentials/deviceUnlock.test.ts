@@ -3,9 +3,10 @@ import {
   type ILocalAuthenticationDeps,
   type DeviceUnlockResult,
 } from './deviceUnlock';
-import type {
-  LocalAuthenticationOptions,
-  LocalAuthenticationResult,
+import {
+  SecurityLevel,
+  type LocalAuthenticationOptions,
+  type LocalAuthenticationResult,
 } from 'expo-local-authentication';
 
 function makeDeps(overrides: Partial<ILocalAuthenticationDeps> = {}): ILocalAuthenticationDeps & {
@@ -13,8 +14,7 @@ function makeDeps(overrides: Partial<ILocalAuthenticationDeps> = {}): ILocalAuth
 } {
   const calls = { authenticate: [] as LocalAuthenticationOptions[] };
   return {
-    hasHardwareAsync: jest.fn(async () => true),
-    isEnrolledAsync: jest.fn(async () => true),
+    getEnrolledLevelAsync: jest.fn(async () => SecurityLevel.BIOMETRIC_STRONG),
     authenticateAsync: jest.fn(async (options: LocalAuthenticationOptions) => {
       calls.authenticate.push(options);
       return { success: true as const };
@@ -26,33 +26,32 @@ function makeDeps(overrides: Partial<ILocalAuthenticationDeps> = {}): ILocalAuth
 
 describe('deviceUnlock', () => {
   describe('canUnlock', () => {
-    it('returns true when hardware is present and biometrics are enrolled', async () => {
-      const deps = makeDeps();
+    it('returns false when no lock is enrolled (SecurityLevel.NONE)', async () => {
+      const deps = makeDeps({
+        getEnrolledLevelAsync: jest.fn(async () => SecurityLevel.NONE),
+      });
+      const unlock = createDeviceUnlock(deps);
+
+      await expect(unlock.canUnlock()).resolves.toBe(false);
+      expect(deps.getEnrolledLevelAsync).toHaveBeenCalled();
+    });
+
+    it('returns true for passcode-only devices (SecurityLevel.SECRET)', async () => {
+      const deps = makeDeps({
+        getEnrolledLevelAsync: jest.fn(async () => SecurityLevel.SECRET),
+      });
       const unlock = createDeviceUnlock(deps);
 
       await expect(unlock.canUnlock()).resolves.toBe(true);
-      expect(deps.hasHardwareAsync).toHaveBeenCalled();
-      expect(deps.isEnrolledAsync).toHaveBeenCalled();
     });
 
-    it('returns false when the device has no biometric hardware', async () => {
+    it('returns true when biometrics are enrolled', async () => {
       const deps = makeDeps({
-        hasHardwareAsync: jest.fn(async () => false),
-        isEnrolledAsync: jest.fn(async () => true),
+        getEnrolledLevelAsync: jest.fn(async () => SecurityLevel.BIOMETRIC_STRONG),
       });
       const unlock = createDeviceUnlock(deps);
 
-      await expect(unlock.canUnlock()).resolves.toBe(false);
-    });
-
-    it('returns false when nothing is enrolled (no device lock)', async () => {
-      const deps = makeDeps({
-        hasHardwareAsync: jest.fn(async () => true),
-        isEnrolledAsync: jest.fn(async () => false),
-      });
-      const unlock = createDeviceUnlock(deps);
-
-      await expect(unlock.canUnlock()).resolves.toBe(false);
+      await expect(unlock.canUnlock()).resolves.toBe(true);
     });
   });
 
@@ -67,11 +66,32 @@ describe('deviceUnlock', () => {
       ]);
     });
 
+    it('does not disable device fallback (passcode remains available)', async () => {
+      const deps = makeDeps();
+      const unlock = createDeviceUnlock(deps);
+
+      await unlock.unlock('Reason');
+
+      expect(deps.calls.authenticate[0]).not.toHaveProperty('disableDeviceFallback', true);
+    });
+
     it('returns declined when the user cancels', async () => {
       const deps = makeDeps({
         authenticateAsync: jest.fn(async () => ({
           success: false,
           error: 'user_cancel' as const,
+        })),
+      });
+      const unlock = createDeviceUnlock(deps);
+
+      await expect(unlock.unlock('Reason')).resolves.toBe('declined');
+    });
+
+    it('returns declined when the user chooses passcode fallback', async () => {
+      const deps = makeDeps({
+        authenticateAsync: jest.fn(async () => ({
+          success: false,
+          error: 'user_fallback' as const,
         })),
       });
       const unlock = createDeviceUnlock(deps);

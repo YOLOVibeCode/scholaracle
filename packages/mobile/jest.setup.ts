@@ -65,8 +65,8 @@ jest.mock('expo-linking', () => ({
 }));
 
 jest.mock('expo-local-authentication', () => ({
-  hasHardwareAsync: jest.fn().mockResolvedValue(false),
-  isEnrolledAsync: jest.fn().mockResolvedValue(false),
+  SecurityLevel: { NONE: 0, SECRET: 1, BIOMETRIC_WEAK: 2, BIOMETRIC_STRONG: 3 },
+  getEnrolledLevelAsync: jest.fn().mockResolvedValue(0),
   authenticateAsync: jest.fn().mockResolvedValue({ success: false, error: 'not_available' }),
 }));
 

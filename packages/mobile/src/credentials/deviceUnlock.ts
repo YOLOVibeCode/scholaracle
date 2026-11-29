@@ -4,9 +4,10 @@
  */
 
 import * as LocalAuthentication from 'expo-local-authentication';
-import type {
-  LocalAuthenticationOptions,
-  LocalAuthenticationResult,
+import {
+  SecurityLevel,
+  type LocalAuthenticationOptions,
+  type LocalAuthenticationResult,
 } from 'expo-local-authentication';
 
 export type DeviceUnlockResult = 'ok' | 'declined' | 'unavailable';
@@ -19,13 +20,13 @@ export interface IDeviceUnlock {
 }
 
 export interface ILocalAuthenticationDeps {
-  hasHardwareAsync(): Promise<boolean>;
-  isEnrolledAsync(): Promise<boolean>;
+  getEnrolledLevelAsync(): Promise<SecurityLevel>;
   authenticateAsync(options: LocalAuthenticationOptions): Promise<LocalAuthenticationResult>;
 }
 
 const USER_DECLINED_ERRORS: ReadonlySet<LocalAuthentication.LocalAuthenticationError> = new Set([
   'user_cancel',
+  'user_fallback',
 ]);
 
 function mapAuthResult(result: LocalAuthenticationResult): DeviceUnlockResult {
@@ -41,11 +42,8 @@ function mapAuthResult(result: LocalAuthenticationResult): DeviceUnlockResult {
 export function createDeviceUnlock(deps: ILocalAuthenticationDeps): IDeviceUnlock {
   return {
     async canUnlock(): Promise<boolean> {
-      const [hasHardware, isEnrolled] = await Promise.all([
-        deps.hasHardwareAsync(),
-        deps.isEnrolledAsync(),
-      ]);
-      return hasHardware && isEnrolled;
+      const level = await deps.getEnrolledLevelAsync();
+      return level !== SecurityLevel.NONE;
     },
     async unlock(reason: string): Promise<DeviceUnlockResult> {
       const result = await deps.authenticateAsync({
@@ -58,8 +56,7 @@ export function createDeviceUnlock(deps: ILocalAuthenticationDeps): IDeviceUnloc
 }
 
 const defaultLocalAuthenticationDeps: ILocalAuthenticationDeps = {
-  hasHardwareAsync: () => LocalAuthentication.hasHardwareAsync(),
-  isEnrolledAsync: () => LocalAuthentication.isEnrolledAsync(),
+  getEnrolledLevelAsync: () => LocalAuthentication.getEnrolledLevelAsync(),
   authenticateAsync: (options) => LocalAuthentication.authenticateAsync(options),
 };
 
