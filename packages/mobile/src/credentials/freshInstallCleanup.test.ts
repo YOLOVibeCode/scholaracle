@@ -156,7 +156,8 @@ describe('fresh install whole life', () => {
     password: 'mock-password-1',
     baseUrl: 'https://school.example.com',
     provider: 'canvas',
-    loginMethod: 'direct',
+    loginMethod: 'password',
+    fillEnabled: false,
   };
 
   beforeEach(async () => {
@@ -217,7 +218,8 @@ describe('upgrade from build without portal login store', () => {
     password: 'mock-password-1',
     baseUrl: 'https://school.example.com',
     provider: 'canvas',
-    loginMethod: 'direct',
+    loginMethod: 'password',
+    fillEnabled: false,
   };
 
   function makeSource(): IConnectedSource {

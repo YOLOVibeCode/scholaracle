@@ -38,6 +38,9 @@ import {
 import { SERVER_AI_CONSENT_LABEL } from '@scholaracle/contracts';
 import { fetchServerAiConsent, updateServerAiConsent } from '../api/serverAiConsent';
 import { DeleteAccountSheet } from './DeleteAccountSheet';
+import { portalLoginStore, type IPortalLogin } from '../credentials/portalLoginStore';
+import { appDeviceUnlock } from '../credentials/appDeviceUnlock';
+import { PortalPasswordPrompt } from '../sync/PortalSignInOverlays';
 import { canDisconnectOnServerAs } from '../sharing/accessMatrix';
 import type { StudentAccess } from '@scholaracle/contracts';
 
@@ -51,6 +54,7 @@ interface ISettingsScreenProps {
    */
   readonly accessById?: ReadonlyMap<string, StudentAccess>;
   onSyncAll?(sources: readonly IConnectedSource[]): void;
+  onCheckSignIn?(source: IConnectedSource): void;
   /** Used to label portal rows with the child's name instead of a portal id. */
   readonly students?: readonly INamedStudent[];
   /** Opens the read-only Plan & usage screen (parent sessions only). */
@@ -64,6 +68,7 @@ export function SettingsScreen({
   hideHousehold = false,
   accessById,
   onSyncAll,
+  onCheckSignIn,
   students = [],
   onOpenPlan,
   onOpenNotificationSettings,
@@ -76,13 +81,24 @@ export function SettingsScreen({
   const [serverAiEnabled, setServerAiEnabled] = useState(false);
   const [isServerAiLoading, setIsServerAiLoading] = useState(true);
   const [isServerAiSaving, setIsServerAiSaving] = useState(false);
+  const [portalLogins, setPortalLogins] = useState<ReadonlyMap<string, IPortalLogin>>(new Map());
+  const [deviceCanUnlock, setDeviceCanUnlock] = useState(false);
+  const [updatePromptKey, setUpdatePromptKey] = useState<string | null>(null);
+  const [updateUsername, setUpdateUsername] = useState('');
 
   const loadSources = useCallback(async () => {
     if (hideHousehold) {
       setSources([]);
+      setPortalLogins(new Map());
       return;
     }
-    setSources(await connectedSourceStore.list());
+    const listed = await connectedSourceStore.list();
+    setSources(listed);
+    const keys = [...new Set(listed.map((s) => s.credentialKey))];
+    const entries = await Promise.all(
+      keys.map(async (key) => [key, await portalLoginStore.read(key)] as const)
+    );
+    setPortalLogins(new Map(entries.filter((e): e is [string, IPortalLogin] => e[1] !== null)));
   }, [hideHousehold]);
 
   const serverDisconnectAllowed = (source: IConnectedSource): boolean =>
@@ -94,6 +110,10 @@ export function SettingsScreen({
     Notifications.getPermissionsAsync()
       .then(({ status }) => setPushStatus(status))
       .catch(() => setPushStatus('unknown'));
+    void appDeviceUnlock()
+      .canUnlock()
+      .then(setDeviceCanUnlock)
+      .catch(() => setDeviceCanUnlock(false));
     if (!hideHousehold) {
       void fetchServerAiConsent()
         .then(setServerAiEnabled)
@@ -209,39 +229,89 @@ export function SettingsScreen({
                     <Text style={styles.syncAllText}>Sync everyone</Text>
                   </TouchableOpacity>
                 ) : null}
-                {[...groupSourcesByPortalAccount(sources).entries()].map(([groupKey, grouped]) => (
-                  <View key={groupKey} style={styles.card}>
-                    <Text style={styles.sourceName}>
-                      {providerDisplayName(grouped[0]?.provider ?? 'Portal')}
-                    </Text>
-                    <Text style={styles.sourceSub}>{grouped[0]?.institutionExternalId}</Text>
-                    {grouped.map((source) => (
-                      <Text key={source.sourceId} style={styles.sourceSub}>
-                        {displayNameForSource(source, students)}
+                {[...groupSourcesByPortalAccount(sources).entries()].map(([groupKey, grouped]) => {
+                  const credKey = grouped[0]?.credentialKey ?? '';
+                  const savedLogin = portalLogins.get(credKey);
+                  const fillOn = savedLogin?.fillEnabled ?? false;
+                  return (
+                    <View key={groupKey} style={styles.card}>
+                      <Text style={styles.sourceName}>
+                        {providerDisplayName(grouped[0]?.provider ?? 'Portal')}
                       </Text>
-                    ))}
-                    {onSyncAll && grouped.length > 1 ? (
-                      <TouchableOpacity
-                        style={styles.syncAllBtn}
-                        onPress={() => onSyncAll(grouped)}
-                        testID={`button-sync-all-${portalAccountGroupKey(grouped[0]!)}`}
-                      >
-                        <Text style={styles.syncAllText}>Sync all ({grouped.length})</Text>
-                      </TouchableOpacity>
-                    ) : null}
-                    {grouped.map((source) => (
-                      <View key={source.sourceId} style={styles.sourceRow}>
+                      <Text style={styles.sourceSub}>{grouped[0]?.institutionExternalId}</Text>
+                      {savedLogin?.loginMethod === 'password' ? (
+                        <View style={styles.fillRow}>
+                          <Text style={styles.rowText}>Sign in for me after Face ID</Text>
+                          <Switch
+                            value={fillOn}
+                            disabled={!deviceCanUnlock}
+                            onValueChange={(next): void => {
+                              void portalLoginStore
+                                .setFillEnabled(credKey, next)
+                                .then(() => loadSources())
+                                .catch(() =>
+                                  Alert.alert(
+                                    'Could not save',
+                                    deviceCanUnlock ? 'Try again.' : 'Set a phone passcode first.'
+                                  )
+                                );
+                            }}
+                            testID={`switch-fill-${groupKey}`}
+                          />
+                        </View>
+                      ) : null}
+                      {!deviceCanUnlock ? (
+                        <Text style={styles.hintText}>
+                          Phone passcode required for automatic sign-in.
+                        </Text>
+                      ) : null}
+                      <View style={styles.portalActionRow}>
                         <TouchableOpacity
-                          style={styles.disconnectBtn}
-                          onPress={() => handleDisconnect(source)}
-                          testID={`button-disconnect-${source.sourceId}`}
+                          onPress={() => {
+                            setUpdateUsername(savedLogin?.username ?? '');
+                            setUpdatePromptKey(credKey);
+                          }}
+                          testID={`button-update-sign-in-${groupKey}`}
                         >
-                          <Text style={styles.disconnectText}>Disconnect</Text>
+                          <Text style={styles.linkAction}>Update sign-in</Text>
                         </TouchableOpacity>
+                        {onCheckSignIn && grouped[0] ? (
+                          <TouchableOpacity
+                            onPress={() => onCheckSignIn(grouped[0]!)}
+                            testID={`button-check-sign-in-${groupKey}`}
+                          >
+                            <Text style={styles.linkAction}>Check sign-in</Text>
+                          </TouchableOpacity>
+                        ) : null}
                       </View>
-                    ))}
-                  </View>
-                ))}
+                      {grouped.map((source) => (
+                        <Text key={source.sourceId} style={styles.sourceSub}>
+                          {displayNameForSource(source, students)}
+                        </Text>
+                      ))}
+                      {onSyncAll && grouped.length > 1 ? (
+                        <TouchableOpacity
+                          style={styles.syncAllBtn}
+                          onPress={() => onSyncAll(grouped)}
+                          testID={`button-sync-all-${portalAccountGroupKey(grouped[0]!)}`}
+                        >
+                          <Text style={styles.syncAllText}>Sync all ({grouped.length})</Text>
+                        </TouchableOpacity>
+                      ) : null}
+                      {grouped.map((source) => (
+                        <View key={source.sourceId} style={styles.sourceRow}>
+                          <TouchableOpacity
+                            style={styles.disconnectBtn}
+                            onPress={() => handleDisconnect(source)}
+                            testID={`button-disconnect-${source.sourceId}`}
+                          >
+                            <Text style={styles.disconnectText}>Disconnect</Text>
+                          </TouchableOpacity>
+                        </View>
+                      ))}
+                    </View>
+                  );
+                })}
               </>
             )}
           </>
@@ -342,6 +412,23 @@ export function SettingsScreen({
           <Text style={styles.signOutText}>{isSigningOut ? 'Signing out…' : 'Sign Out'}</Text>
         </TouchableOpacity>
       </ScrollView>
+      <PortalPasswordPrompt
+        visible={updatePromptKey !== null}
+        title="Update saved sign-in"
+        message={`Username: ${updateUsername || '(unchanged)'}. Enter a new password to save on this phone.`}
+        submitLabel="Save password"
+        onSubmit={(pw): void => {
+          if (!updatePromptKey) return;
+          void portalLoginStore
+            .replacePassword(updatePromptKey, pw)
+            .then(() => {
+              setUpdatePromptKey(null);
+              return loadSources();
+            })
+            .catch(() => Alert.alert('Could not save', 'Try again.'));
+        }}
+        onCancel={(): void => setUpdatePromptKey(null)}
+      />
       <DeleteAccountSheet
         visible={showDeleteSheet}
         onClose={() => setShowDeleteSheet(false)}
@@ -411,6 +498,14 @@ const styles = StyleSheet.create({
   rowValue: { fontWeight: '600', textTransform: 'capitalize' },
   hintText: { fontSize: 13, color: '#6c757d', marginTop: 6 },
   serverAiRow: { marginTop: 12, alignItems: 'flex-start' },
+  fillRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 8,
+  },
+  portalActionRow: { flexDirection: 'row', gap: 16, marginTop: 8, marginBottom: 4 },
+  linkAction: { color: '#4361ee', fontWeight: '600', fontSize: 14 },
   signOutBtn: {
     backgroundColor: '#fff',
     borderWidth: 1,

@@ -12,7 +12,8 @@ const sampleLogin = (overrides: Partial<IPortalLogin> = {}): IPortalLogin => ({
   password: 'mock-password-1',
   baseUrl: 'https://school.example.com',
   provider: 'canvas',
-  loginMethod: 'direct',
+  loginMethod: 'password',
+  fillEnabled: false,
   ...overrides,
 });
 
@@ -59,7 +60,7 @@ describe('portalLoginStore', () => {
       await expect(store.read(CRED_KEY)).resolves.toBeNull();
     });
 
-    it('defaults missing username, password and loginMethod', async () => {
+    it('defaults missing username, password, loginMethod and fillEnabled', async () => {
       const keychain = createInMemoryKeychain({
         [CRED_KEY]: JSON.stringify({
           baseUrl: 'https://school.example.com',
@@ -72,8 +73,22 @@ describe('portalLoginStore', () => {
         password: '',
         baseUrl: 'https://school.example.com',
         provider: 'canvas',
-        loginMethod: 'direct',
+        loginMethod: 'password',
+        fillEnabled: false,
       });
+    });
+
+    it('maps legacy google_sso loginMethod to other', async () => {
+      const keychain = createInMemoryKeychain({
+        [CRED_KEY]: JSON.stringify({
+          ...sampleLogin(),
+          loginMethod: 'google_sso',
+        }),
+      });
+      const store = createPortalLoginStore(keychain);
+      await expect(store.read(CRED_KEY)).resolves.toEqual(
+        sampleLogin({ loginMethod: 'other', password: 'mock-password-1' })
+      );
     });
 
     it('rejects when the Keychain read fails', async () => {
@@ -115,6 +130,15 @@ describe('portalLoginStore', () => {
       expect(SecureStore.setItemAsync).toHaveBeenCalledWith(CRED_KEY, expect.any(String), {
         keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
       });
+    });
+  });
+
+  describe('setFillEnabled', () => {
+    it('changes only fillEnabled', async () => {
+      const store = createPortalLoginStore(createInMemoryKeychain());
+      await store.save(CRED_KEY, sampleLogin({ fillEnabled: false }));
+      await store.setFillEnabled(CRED_KEY, true);
+      await expect(store.read(CRED_KEY)).resolves.toEqual(sampleLogin({ fillEnabled: true }));
     });
   });
 
