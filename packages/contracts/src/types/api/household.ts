@@ -69,12 +69,28 @@ export interface IHouseholdSourceViewer {
   readonly access: StudentAccess;
 }
 
+export type HouseholdChildSourceStatus = 'active' | 'error' | 'disabled' | 'never_synced';
+
+/** Prefix mobile sign-in failures use in data source lastError (see mobile signInFailureCodes). */
+const PORTAL_SIGN_IN_FAILURE_PREFIX = /^(LOGIN_FAILED|MFA_REQUIRED|SSO_UNSUPPORTED):/;
+
+export function householdSourceNeedsSignIn(params: {
+  readonly status: HouseholdChildSourceStatus;
+  readonly lastError?: string | null;
+}): boolean {
+  if (params.status === 'active') return false;
+  const err = params.lastError?.trim();
+  if (!err) return false;
+  return PORTAL_SIGN_IN_FAILURE_PREFIX.test(err);
+}
+
 export interface IHouseholdChildSource {
   readonly sourceId: string;
   readonly provider: string;
   readonly displayName: string;
   readonly kind: HouseholdSourceKind;
-  readonly status: 'active' | 'error' | 'disabled' | 'never_synced';
+  readonly status: HouseholdChildSourceStatus;
+  readonly needsSignIn: boolean;
   readonly lastSuccessAt?: string;
   readonly lastSyncedByUserId?: string;
   readonly lastSyncedByName?: string;

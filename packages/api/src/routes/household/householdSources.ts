@@ -3,6 +3,7 @@ import { ObjectId, type Db } from 'mongodb';
 import {
   AuthenticationError,
   householdSourceKind,
+  householdSourceNeedsSignIn,
   sourceDisplayName,
   type IHouseholdChildSource,
   type IHouseholdChildSources,
@@ -213,12 +214,14 @@ export async function buildHouseholdSources(
       const lastSyncedByUserId =
         ds?.lastSyncedByUserId ?? (ds?.lastRunId ? actorByRunId.get(ds.lastRunId) : undefined);
       const lastSuccessAt = toIso(ds?.lastSuccessAt) ?? toIso(ds?.lastSuccess);
+      const status = sourceStatus(ds);
       return {
         sourceId,
         provider,
         displayName: ingest?.displayName ?? sourceDisplayName(provider),
         kind: householdSourceKind(provider, dataTypes),
-        status: sourceStatus(ds),
+        status,
+        needsSignIn: householdSourceNeedsSignIn({ status, lastError: ds?.lastError }),
         ...(lastSuccessAt ? { lastSuccessAt } : {}),
         ...(lastSyncedByUserId ? { lastSyncedByUserId } : {}),
         ...(lastSyncedByUserId && nameById.get(lastSyncedByUserId)

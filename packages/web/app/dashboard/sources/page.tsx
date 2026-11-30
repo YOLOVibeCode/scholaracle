@@ -34,6 +34,11 @@ function SourceCell({ sources }: { sources: readonly IHouseholdChildSource[] }) 
             {formatDataAge(source.lastSuccessAt)}
             {source.lastSyncedByName ? ` · ${source.lastSyncedByName}` : ''}
           </div>
+          {source.needsSignIn ? (
+            <div className="text-xs font-medium text-amber-700 dark:text-amber-400">
+              Needs sign-in on a phone
+            </div>
+          ) : null}
         </li>
       ))}
     </ul>

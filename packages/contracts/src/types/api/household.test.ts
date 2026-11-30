@@ -1,6 +1,7 @@
 import {
   INGEST_MISSING_BINDING_CODE,
   householdSourceKind,
+  householdSourceNeedsSignIn,
   sourceDisplayName,
   uniqueSourceDisplayNames,
   type IHouseholdSourcesResponse,
@@ -42,6 +43,37 @@ describe('household wire types', () => {
     };
     const binding: ISlcBinding = { ...req, portalAccountId: account.portalAccountId };
     expect(binding.studentExternalId).toBe('stu-emma');
+  });
+
+  it('derives needsSignIn from mobile sign-in failure prefixes', () => {
+    expect(
+      householdSourceNeedsSignIn({
+        status: 'error',
+        lastError: 'LOGIN_FAILED: bad password',
+      })
+    ).toBe(true);
+    expect(
+      householdSourceNeedsSignIn({
+        status: 'error',
+        lastError: 'MFA_REQUIRED: enter code',
+      })
+    ).toBe(true);
+    expect(
+      householdSourceNeedsSignIn({
+        status: 'never_synced',
+        lastError: 'SSO_UNSUPPORTED: use district SSO',
+      })
+    ).toBe(true);
+    expect(householdSourceNeedsSignIn({ status: 'error', lastError: 'timeout after 30s' })).toBe(
+      false
+    );
+    expect(
+      householdSourceNeedsSignIn({
+        status: 'active',
+        lastError: 'LOGIN_FAILED: stale',
+      })
+    ).toBe(false);
+    expect(householdSourceNeedsSignIn({ status: 'never_synced', lastError: null })).toBe(false);
   });
 
   it('labels providers and kinds for the household sources page', () => {
