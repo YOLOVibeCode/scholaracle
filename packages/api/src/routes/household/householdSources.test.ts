@@ -205,6 +205,89 @@ describe('GET /api/household/sources', () => {
     expect(loginChildren.sort()).toEqual(['Kai', 'Noor']);
   });
 
+  it('sets needsSignIn when the last error is a mobile sign-in failure', async () => {
+    await database.collection('students').updateOne(
+      { _id: new ObjectId(noorId) },
+      {
+        $set: {
+          'dataSources.0.lastError': 'LOGIN_FAILED: invalid credentials',
+          'dataSources.0.status': 'error',
+          'dataSources.0.lastSuccessAt': null,
+          'dataSources.0.lastSuccess': null,
+        },
+      }
+    );
+
+    const res = await request(app)
+      .get('/api/household/sources')
+      .set('Authorization', `Bearer ${priyaToken}`)
+      .expect(200);
+
+    const noor = res.body.children.find((c: { name: string }) => c.name === 'Noor');
+    expect(noor.sources[0].needsSignIn).toBe(true);
+    expect(noor.sources[0].status).toBe('error');
+
+    await database.collection('students').updateOne(
+      { _id: new ObjectId(noorId) },
+      {
+        $set: {
+          'dataSources.0.lastError': null,
+          'dataSources.0.status': 'active',
+          'dataSources.0.lastSuccessAt': new Date('2026-11-29T12:00:00.000Z'),
+          'dataSources.0.lastSuccess': new Date('2026-11-29T12:00:00.000Z'),
+        },
+      }
+    );
+
+    const after = await request(app)
+      .get('/api/household/sources')
+      .set('Authorization', `Bearer ${priyaToken}`)
+      .expect(200);
+
+    const noorAfter = after.body.children.find((c: { name: string }) => c.name === 'Noor');
+    expect(noorAfter.sources[0].needsSignIn).toBe(false);
+    expect(noorAfter.sources[0].status).toBe('active');
+  });
+
+  it('leaves needsSignIn false for healthy sources and non-sign-in errors', async () => {
+    const res = await request(app)
+      .get('/api/household/sources')
+      .set('Authorization', `Bearer ${priyaToken}`)
+      .expect(200);
+
+    const kai = res.body.children.find((c: { name: string }) => c.name === 'Kai');
+    expect(kai.sources[0].needsSignIn).toBe(false);
+
+    await database.collection('students').updateOne(
+      { _id: new ObjectId(kaiId) },
+      {
+        $set: {
+          'dataSources.0.lastError': 'scrape timeout',
+          'dataSources.0.status': 'error',
+        },
+      }
+    );
+
+    const errored = await request(app)
+      .get('/api/household/sources')
+      .set('Authorization', `Bearer ${priyaToken}`)
+      .expect(200);
+
+    const kaiErrored = errored.body.children.find((c: { name: string }) => c.name === 'Kai');
+    expect(kaiErrored.sources[0].needsSignIn).toBe(false);
+
+    await database.collection('students').updateOne(
+      { _id: new ObjectId(kaiId) },
+      {
+        $set: {
+          'dataSources.0.lastError': null,
+          'dataSources.0.status': 'active',
+          'dataSources.0.lastSuccessAt': new Date('2026-11-28T16:00:00.000Z'),
+        },
+      }
+    );
+  });
+
   it('hides the other child from an adult who is only on one of them', async () => {
     const res = await request(app)
       .get('/api/household/sources')
