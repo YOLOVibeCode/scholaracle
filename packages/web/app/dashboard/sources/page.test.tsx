@@ -40,6 +40,7 @@ const BODY: IHouseholdSourcesResponse = {
           displayName: 'Aeries (district)',
           kind: 'gradebook',
           status: 'active',
+          needsSignIn: false,
           lastSuccessAt: new Date(Date.now() - 2 * 60 * 60_000).toISOString(),
           lastSyncedByName: 'Priya',
           dataTypes: ['grades'],
@@ -57,7 +58,8 @@ const BODY: IHouseholdSourcesResponse = {
           provider: 'skyward',
           displayName: 'Skyward (district)',
           kind: 'gradebook',
-          status: 'active',
+          status: 'error',
+          needsSignIn: true,
           dataTypes: ['grades'],
         },
       ],
@@ -88,5 +90,16 @@ describe('Sources page', () => {
     expect(screen.queryByTestId('button-connect-noor-id')).not.toBeInTheDocument();
     expect(screen.getByTestId('login-pa-aeries')).toHaveTextContent('Kai');
     expect(screen.queryByText('Noor')).toBeInTheDocument();
+  });
+
+  it('shows needs sign-in on a phone when the API says so', async () => {
+    render(<SourcesPage />);
+    expect(await screen.findByTestId('sources-grid')).toBeInTheDocument();
+    expect(screen.getByTestId('source-cell-src-skyward')).toHaveTextContent(
+      'Needs sign-in on a phone'
+    );
+    expect(screen.getByTestId('source-cell-src-aeries')).not.toHaveTextContent(
+      'Needs sign-in on a phone'
+    );
   });
 });
