@@ -1,0 +1,26 @@
+# Connect flow with fill enabled (fake portal credentials).
+appId: com.scholarmancy.app
+---
+- tapOn:
+    text: Connect Portal
+    optional: true
+- tapOn:
+    id: button-provider-skyward
+    optional: true
+- inputText:
+    text: ${MAESTRO_PORTAL_URL}
+    label: Portal URL
+- tapOn:
+    id: button-connect-url-next
+- tapOn:
+    id: button-connect-password-login
+- inputText:
+    text: ${MAESTRO_PORTAL_USERNAME}
+    label: Username
+- inputText:
+    text: ${MAESTRO_PORTAL_PASSWORD}
+    label: Password
+- tapOn:
+    id: switch-connect-fill
+- tapOn:
+    id: button-connect-save

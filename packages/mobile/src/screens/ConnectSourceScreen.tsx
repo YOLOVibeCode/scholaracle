@@ -19,6 +19,7 @@ import {
   ScrollView,
   ActivityIndicator,
   Alert,
+  Switch,
 } from 'react-native';
 import {
   ADAPTER_IDS,
@@ -27,6 +28,7 @@ import {
   sourceIdForStudent,
 } from '../sources/ConnectedSourceStore';
 import { portalLoginStore, type IPortalLogin } from '../credentials/portalLoginStore';
+import { appDeviceUnlock } from '../credentials/appDeviceUnlock';
 import { apiClient, type IStudentListItem } from '../api/client';
 import { registerHouseholdBinding } from '../sources/registerHouseholdBinding';
 import { extractHostname } from '../utils/urlNormalize';
@@ -101,7 +103,18 @@ export function ConnectSourceScreen({
   const [urlError, setUrlError] = useState<string | null>(null);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [credentialMode, setCredentialMode] = useState<'choose' | 'password' | 'other'>('choose');
+  const [fillEnabled, setFillEnabled] = useState(false);
+  const [deviceCanUnlock, setDeviceCanUnlock] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+
+  useEffect(() => {
+    if (step !== 'credentials') return;
+    void appDeviceUnlock()
+      .canUnlock()
+      .then(setDeviceCanUnlock)
+      .catch(() => setDeviceCanUnlock(false));
+  }, [step]);
 
   const handleSelectProvider = (provider: IProviderInfo): void => {
     setSelectedProvider(provider);
@@ -149,7 +162,7 @@ export function ConnectSourceScreen({
 
   const handleSaveCredentials = async (): Promise<void> => {
     if (!selectedProvider) return;
-    if (!username.trim() || !password.trim()) {
+    if (credentialMode !== 'other' && (!username.trim() || !password.trim())) {
       Alert.alert('Missing fields', 'Please enter both username and password.');
       return;
     }
@@ -169,10 +182,11 @@ export function ConnectSourceScreen({
     try {
       const credential: IPortalLogin = {
         username: username.trim(),
-        password,
+        password: credentialMode === 'other' ? '' : password,
         baseUrl: portalUrl,
         provider: selectedProvider.id,
-        loginMethod: selectedProvider.loginMethod,
+        loginMethod: credentialMode === 'other' ? 'other' : 'password',
+        fillEnabled: credentialMode === 'password' && fillEnabled && deviceCanUnlock,
       };
 
       // Store credentials in Keychain — never sent to server
@@ -340,45 +354,97 @@ export function ConnectSourceScreen({
             </Text>
           </View>
 
-          <Text style={styles.label}>Username / Email</Text>
-          <TextInput
-            style={styles.input}
-            value={username}
-            onChangeText={setUsername}
-            autoCapitalize="none"
-            keyboardType="email-address"
-            returnKeyType="next"
-            placeholder="your.email@school.edu"
-            placeholderTextColor="#999"
-            testID="input-connect-username"
-          />
+          {credentialMode === 'choose' ? (
+            <>
+              <TouchableOpacity
+                style={styles.providerCard}
+                onPress={() => setCredentialMode('password')}
+                testID="button-connect-password-login"
+              >
+                <Text style={styles.providerName}>Email and password</Text>
+                <Text style={styles.chevron}>›</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.providerCard}
+                onPress={() => setCredentialMode('other')}
+                testID="button-connect-sso-login"
+              >
+                <Text style={styles.providerName}>
+                  I sign in another way (Google, Microsoft, Clever)
+                </Text>
+                <Text style={styles.chevron}>›</Text>
+              </TouchableOpacity>
+            </>
+          ) : (
+            <>
+              <Text style={styles.label}>Username / Email</Text>
+              <TextInput
+                style={styles.input}
+                value={username}
+                onChangeText={setUsername}
+                autoCapitalize="none"
+                keyboardType="email-address"
+                returnKeyType="next"
+                placeholder="your.email@school.edu"
+                placeholderTextColor="#999"
+                testID="input-connect-username"
+              />
 
-          <Text style={styles.label}>Password</Text>
-          <TextInput
-            style={styles.input}
-            value={password}
-            onChangeText={setPassword}
-            secureTextEntry
-            returnKeyType="done"
-            onSubmitEditing={handleSaveCredentials}
-            placeholder="••••••••"
-            placeholderTextColor="#999"
-            testID="input-connect-password"
-          />
+              {credentialMode === 'password' ? (
+                <>
+                  <Text style={styles.label}>Password</Text>
+                  <TextInput
+                    style={styles.input}
+                    value={password}
+                    onChangeText={setPassword}
+                    secureTextEntry
+                    returnKeyType="done"
+                    onSubmitEditing={handleSaveCredentials}
+                    placeholder="••••••••"
+                    placeholderTextColor="#999"
+                    testID="input-connect-password"
+                  />
+                  <View style={styles.fillRow}>
+                    <Text style={styles.fillLabel}>Sign in for me after Face ID</Text>
+                    <Switch
+                      value={fillEnabled}
+                      onValueChange={setFillEnabled}
+                      disabled={!deviceCanUnlock}
+                      testID="switch-connect-fill"
+                    />
+                  </View>
+                  {!deviceCanUnlock ? (
+                    <Text style={styles.stepHint}>
+                      Turn on a phone passcode to use automatic sign-in.
+                    </Text>
+                  ) : null}
+                </>
+              ) : (
+                <Text style={styles.stepHint}>
+                  You will sign in through your school&apos;s SSO inside the app. No password is
+                  saved.
+                </Text>
+              )}
 
-          <TouchableOpacity
-            style={[styles.button, isSaving && styles.buttonDisabled]}
-            onPress={handleSaveCredentials}
-            disabled={isSaving}
-            testID="button-connect-save"
-          >
-            {isSaving ? (
-              <ActivityIndicator color="#fff" />
-            ) : (
-              <Text style={styles.buttonText}>Save &amp; Connect</Text>
-            )}
-          </TouchableOpacity>
-          {initial.urlLocked ? null : (
+              <TouchableOpacity
+                style={[styles.button, isSaving && styles.buttonDisabled]}
+                onPress={handleSaveCredentials}
+                disabled={isSaving}
+                testID="button-connect-save"
+              >
+                {isSaving ? (
+                  <ActivityIndicator color="#fff" />
+                ) : (
+                  <Text style={styles.buttonText}>Save &amp; Connect</Text>
+                )}
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.back} onPress={() => setCredentialMode('choose')}>
+                <Text style={styles.backText}>← Back</Text>
+              </TouchableOpacity>
+            </>
+          )}
+
+          {initial.urlLocked || credentialMode !== 'choose' ? null : (
             <TouchableOpacity style={styles.back} onPress={() => setStep('url')}>
               <Text style={styles.backText}>← Back</Text>
             </TouchableOpacity>
@@ -449,4 +515,11 @@ const styles = StyleSheet.create({
   buttonText: { color: '#fff', fontSize: 17, fontWeight: '600' },
   back: { alignItems: 'center', paddingVertical: 8 },
   backText: { color: '#4361ee', fontSize: 15 },
+  fillRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+  fillLabel: { flex: 1, fontSize: 15, color: '#1a1a2e', marginRight: 12 },
 });

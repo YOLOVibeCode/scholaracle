@@ -14,12 +14,17 @@ import * as SecureStore from 'expo-secure-store';
 
 export type PortalProvider = 'canvas' | 'skyward' | 'aeries' | 'parent-square';
 
+/** How the parent signs in at this portal (stored for fill eligibility). */
+export type PortalLoginMethod = 'password' | 'other';
+
 export interface IPortalLogin {
   readonly username: string;
   readonly password: string;
   readonly baseUrl: string;
   readonly provider: PortalProvider;
-  readonly loginMethod: string;
+  readonly loginMethod: PortalLoginMethod;
+  /** When true, sync may auto-fill after device unlock. Default false for legacy entries. */
+  readonly fillEnabled: boolean;
 }
 
 /** The only seam to the device Keychain. Tests pass an in-memory one. */
@@ -33,6 +38,7 @@ export interface IPortalLoginStore {
   read(key: string): Promise<IPortalLogin | null>;
   save(key: string, login: IPortalLogin): Promise<void>;
   replacePassword(key: string, password: string): Promise<void>;
+  setFillEnabled(key: string, fillEnabled: boolean): Promise<void>;
   forgetPassword(key: string): Promise<void>;
   remove(key: string): Promise<void>;
   /** Removes every sign-in this store saved. Returns how many it removed. */
@@ -69,13 +75,17 @@ function parsePortalLogin(raw: string): IPortalLogin | null {
   }
   const username = typeof obj['username'] === 'string' ? obj['username'] : '';
   const password = typeof obj['password'] === 'string' ? obj['password'] : '';
-  const loginMethod = typeof obj['loginMethod'] === 'string' ? obj['loginMethod'] : 'direct';
+  const rawMethod = typeof obj['loginMethod'] === 'string' ? obj['loginMethod'] : 'direct';
+  const loginMethod: PortalLoginMethod =
+    rawMethod === 'other' || rawMethod === 'google_sso' ? 'other' : 'password';
+  const fillEnabled = typeof obj['fillEnabled'] === 'boolean' ? obj['fillEnabled'] : false;
   return {
     username,
     password,
     baseUrl,
     provider: provider as PortalProvider,
     loginMethod,
+    fillEnabled,
   };
 }
 
@@ -147,6 +157,19 @@ export function createPortalLoginStore(keychain: IKeychain = deviceKeychain): IP
       }
       await addKeyToIndex(key);
       await keychain.set(key, JSON.stringify({ ...login, password }));
+    },
+
+    async setFillEnabled(key: string, fillEnabled: boolean): Promise<void> {
+      const existing = await keychain.get(key);
+      if (!existing) {
+        throw new Error('No saved sign-in to update');
+      }
+      const login = parsePortalLogin(existing);
+      if (!login) {
+        throw new Error('No saved sign-in to update');
+      }
+      await addKeyToIndex(key);
+      await keychain.set(key, JSON.stringify({ ...login, fillEnabled }));
     },
 
     async forgetPassword(key: string): Promise<void> {
