@@ -107,7 +107,10 @@ export const canvasBuiltinModule: IScraperModule = {
       timestamp: new Date().toISOString(),
     });
     const extract = await runPortalStep(host, 'canvas.extract', async () =>
-      runCanvasRecipe(host.driver, host.config.baseUrl)
+      runCanvasRecipe(host.driver, host.config.baseUrl, {
+        observeeUserId: host.config.studentExternalId,
+        studentNameHint: host.config.studentNameHint,
+      })
     );
     return extract as unknown as Record<string, unknown>;
   },

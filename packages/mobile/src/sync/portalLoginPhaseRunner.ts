@@ -2,9 +2,10 @@ import {
   describeSignInPage,
   fillSignInPage,
   signInTableFor,
+  startCanvasSessionFromToken,
+  type IPageDriver,
   type ISignInPageState,
 } from '@scholaracle/scraper-core';
-import type { WebViewPageDriver } from '../scraper/WebViewPageDriver';
 import type { IDeviceUnlock } from '../credentials/deviceUnlock';
 import type { IPortalLogin, IPortalLoginStore } from '../credentials/portalLoginStore';
 import { isE2eAllowInsecurePortalEnabled } from './e2eTestSettings';
@@ -45,7 +46,7 @@ function manual(failure?: IPortalLoginPhaseFailure): PortalLoginPhaseOutcome {
 }
 
 export interface IPortalLoginPhaseRunner {
-  readonly driver: WebViewPageDriver;
+  readonly driver: IPageDriver;
   readonly credential: IPortalLogin;
   readonly credentialKey: string;
   readonly store: IPortalLoginStore;
@@ -58,7 +59,7 @@ export interface IPortalLoginPhaseRunner {
 }
 
 async function describePage(
-  driver: WebViewPageDriver,
+  driver: IPageDriver,
   provider: IPortalLogin['provider']
 ): Promise<ISignInPageState | null> {
   const table = signInTableFor(provider);
@@ -74,9 +75,55 @@ function expectedOrigin(baseUrl: string): string {
   return baseUrl.replace(/^(https?:\/\/[^/]+).*$/, '$1').replace(/\/$/, '');
 }
 
+async function runCanvasTokenPhase(
+  runner: IPortalLoginPhaseRunner
+): Promise<PortalLoginPhaseOutcome> {
+  if (runner.isAborted()) return aborted();
+  const unlocked = decideAfterUnlock(await runner.unlock.unlock(UNLOCK_REASON));
+  if (unlocked !== 'fill') {
+    runner.onShowWebView();
+    return manual();
+  }
+  try {
+    const origin = expectedOrigin(runner.credential.baseUrl);
+    const result = await runner.driver.evaluate(startCanvasSessionFromToken, {
+      token: runner.credential.password,
+      expectedOrigin: origin,
+    });
+    if (result.done !== 'ok' || !result.sessionUrl) {
+      runner.onShowWebView();
+      return manual({
+        code: 'LOGIN_FAILED',
+        detail:
+          result.refusal === 'rejected'
+            ? 'The Canvas access token was rejected. Create a new token and save it.'
+            : 'Could not start a Canvas session from the saved token.',
+      });
+    }
+    await runner.driver.goto(result.sessionUrl, { waitUntil: 'load' });
+    await runner.driver.sleep(NAV_WAIT_MS);
+  } catch {
+    runner.onShowWebView();
+    return manual({
+      code: 'LOGIN_FAILED',
+      detail: 'Could not start a Canvas session from the saved token.',
+    });
+  }
+  const page = await describePage(runner.driver, 'canvas');
+  if (page?.kind === 'not-sign-in') return signedIn();
+  runner.onShowWebView();
+  return manual({
+    code: 'LOGIN_FAILED',
+    detail: 'The Canvas token did not finish sign-in. Open the portal and continue.',
+  });
+}
+
 export async function runPortalLoginPhase(
   runner: IPortalLoginPhaseRunner
 ): Promise<PortalLoginPhaseOutcome> {
+  if (runner.credential.loginMethod === 'token') {
+    return runCanvasTokenPhase(runner);
+  }
   const { driver } = runner;
   let login = runner.credential;
   let wrongPasswordCount = 0;

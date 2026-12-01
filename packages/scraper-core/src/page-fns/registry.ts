@@ -22,6 +22,7 @@ import { fetchAssetInWebView, fetchPageInWebView } from './asset-fns';
 import { getDocumentOuterHtml, isLoginFormShowing } from './common-fns';
 import { captureSkeleton } from './captureSkeleton';
 import { describeSignInPage, fillSignInPage } from '../login/signInPageFns';
+import { startCanvasSessionFromToken } from '../login/canvasSessionToken';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyPageFn = (...args: any[]) => unknown;
@@ -33,6 +34,7 @@ export const PAGE_FNS: Readonly<Record<string, AnyPageFn>> = Object.freeze({
   'canvas.extractCanvasUpcomingEvents': canvas.extractCanvasUpcomingEvents,
   'canvas.fetchCanvasCourses': canvas.fetchCanvasCourses,
   'canvas.fetchCanvasObserveeUserIds': canvas.fetchCanvasObserveeUserIds,
+  'canvas.fetchCanvasObservees': canvas.fetchCanvasObservees,
   'canvas.fetchCanvasCoursesForUser': canvas.fetchCanvasCoursesForUser,
   'canvas.fetchCanvasPlannerItems': canvas.fetchCanvasPlannerItems,
   'canvas.fetchCanvasCourseAssignments': canvas.fetchCanvasCourseAssignments,
@@ -84,4 +86,5 @@ export const PAGE_FNS: Readonly<Record<string, AnyPageFn>> = Object.freeze({
   'common.captureSkeleton': captureSkeleton,
   'login.describeSignInPage': describeSignInPage,
   'login.fillSignInPage': fillSignInPage,
+  'login.startCanvasSessionFromToken': startCanvasSessionFromToken,
 });

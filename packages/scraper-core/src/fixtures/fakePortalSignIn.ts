@@ -222,3 +222,32 @@ export function buildFakeNewPasswordPage(opts: {
 /** Served at /static/fake-sign-in.js: on a two-step page, Next reveals the password part. */
 export const FAKE_SIGN_IN_JS =
   '(function(){var btn=document.getElementById("next");var section=document.getElementById("slc-fp-password-section");if(!btn||!section)return;btn.addEventListener("click",function(){section.removeAttribute("hidden");});})();';
+
+export const FAKE_CANVAS_LOGIN_PATH = '/login/canvas';
+
+/** Root and /login send the browser to Google; /login/canvas is the parent form. */
+export function fakeCanvasEntryKind(path: string): 'canvas-form' | 'google' {
+  const cleaned = path.replace(/\/$/, '') || '/';
+  if (cleaned.endsWith('/login/canvas')) return 'canvas-form';
+  return 'google';
+}
+
+export function buildFakeCanvasPasswordPage(): string {
+  return htmlShell(
+    '<a id="coenrollment_link" href="#">Parent of a Canvas User?</a>' +
+      '<form id="login_form" method="post" action="/login/canvas">' +
+      '<input id="pseudonym_session_unique_id" name="username"/>' +
+      '<input id="pseudonym_session_password" type="password" name="password"/>' +
+      '<input type="submit" value="Log In"/>' +
+      '</form>'
+  );
+}
+
+export function buildFakeGoogleSignInPage(): string {
+  return htmlShell(
+    '<form action="https://accounts.google.com/signin">' +
+      '<input type="email" name="identifier"/>' +
+      '<input id="p" type="password" name="password"/>' +
+      '</form>'
+  );
+}

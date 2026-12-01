@@ -21,6 +21,12 @@ export interface ConnectSourceWizardProps {
   onConnected?: () => void;
 }
 
+function portalOrigin(url: string): string {
+  const trimmed = url.trim();
+  const match = trimmed.match(/^(https?:\/\/[^/]+)/i);
+  return (match?.[1] ?? trimmed).replace(/\/$/, '');
+}
+
 const PROVIDERS = [
   { id: 'canvas', name: 'Canvas LMS', adapterId: 'canvas', available: true },
   { id: 'skyward', name: 'Skyward', adapterId: 'skyward', available: true },
@@ -212,6 +218,29 @@ export function ConnectSourceWizard({
 
           {step === 3 && provider && (
             <>
+                  {provider.id === 'canvas' && (
+                    <div
+                      className="rounded-lg border border-blue-200 bg-blue-50 dark:bg-blue-950 dark:border-blue-800 p-4 space-y-2"
+                      data-testid="canvas-pairing-hint"
+                    >
+                      <p className="text-sm font-semibold text-blue-800 dark:text-blue-200">
+                        Canvas pairing code
+                      </p>
+                      <p className="text-sm text-blue-700 dark:text-blue-300">
+                        Get the code in Safari: sign in as the student with Google, then Account →
+                        Settings → Pair with Observer. Create the parent account on Canvas&apos;s
+                        Parent of a Canvas User page. Save the parent email and password in the
+                        Scholarmancy app. This site never asks for the pairing code.
+                      </p>
+                      {portalBaseUrl.trim() ? (
+                        <p className="text-xs text-blue-600 dark:text-blue-400" data-testid="canvas-pairing-urls">
+                          Safari: {portalOrigin(portalBaseUrl)}/profile/settings
+                          {' · '}
+                          App: {portalOrigin(portalBaseUrl)}/login/canvas
+                        </p>
+                      ) : null}
+                    </div>
+                  )}
                   {/* Canvas API token (optional) */}
                   {provider.id === 'canvas' && (
                     <div className="space-y-3">
@@ -256,7 +285,8 @@ export function ConnectSourceWizard({
                   {/* Skyward / Aeries / ParentSquare: portal login is on-device only */}
                   {(provider.id === 'skyward' ||
                     provider.id === 'aeries' ||
-                    provider.id === 'parent-square') && (
+                    provider.id === 'parent-square' ||
+                    provider.id === 'canvas') && (
                     <div className="rounded-lg border border-blue-200 bg-blue-50 dark:bg-blue-950 dark:border-blue-800 p-4 space-y-2">
                       <p className="text-sm font-semibold text-blue-800 dark:text-blue-200">
                         Portal login happens in the Scholarmancy mobile app

@@ -241,6 +241,31 @@ export async function fetchCanvasObserveeUserIds(): Promise<string[]> {
   return out;
 }
 
+export type ICanvasObserveeRow = {
+  readonly id: string;
+  readonly name: string;
+};
+
+/** Parent/observer accounts: each linked child id and display name. */
+export async function fetchCanvasObservees(): Promise<ICanvasObserveeRow[]> {
+  const res = await fetch('/api/v1/users/self/observees?per_page=100');
+  if (!res.ok) return [];
+  const json: unknown = await res.json();
+  if (!Array.isArray(json)) return [];
+  const out: ICanvasObserveeRow[] = [];
+  for (const row of json) {
+    if (!row || typeof row !== 'object') continue;
+    const rec = row as { id?: unknown; name?: unknown; short_name?: unknown };
+    const id = rec.id;
+    if (typeof id !== 'number' && typeof id !== 'string') continue;
+    const fromName = typeof rec.name === 'string' ? rec.name : '';
+    const fromShort = typeof rec.short_name === 'string' ? rec.short_name : '';
+    const name = fromName || fromShort;
+    out.push({ id: String(id), name });
+  }
+  return out;
+}
+
 export async function fetchCanvasCoursesForUser(userId: string): Promise<ICanvasApiCourseRow[]> {
   const res = await fetch(
     `/api/v1/users/${encodeURIComponent(userId)}/courses?enrollment_state=active&per_page=100&include[]=teachers&include[]=total_scores&include[]=term`
@@ -265,8 +290,11 @@ export type ICanvasPlannerItemRow = {
 
 /**
  * Planner items for a rolling window (assignments, calendar events, etc.).
+ * Parent accounts pass observedUserId so the list is that child's, not mixed siblings.
  */
-export async function fetchCanvasPlannerItems(_baseUrl?: string): Promise<ICanvasPlannerItemRow[]> {
+export async function fetchCanvasPlannerItems(input?: {
+  readonly observedUserId?: string;
+}): Promise<ICanvasPlannerItemRow[]> {
   const now = new Date();
   const start = new Date(now);
   start.setUTCDate(start.getUTCDate() - 7);
@@ -274,8 +302,14 @@ export async function fetchCanvasPlannerItems(_baseUrl?: string): Promise<ICanva
   end.setUTCDate(end.getUTCDate() + 365);
   const startStr = start.toISOString().slice(0, 10);
   const endStr = end.toISOString().slice(0, 10);
+  const observed =
+    input && typeof input === 'object' && typeof input.observedUserId === 'string'
+      ? input.observedUserId
+      : '';
+  const observedQuery =
+    observed.length > 0 ? `&observed_user_id=${encodeURIComponent(observed)}` : '';
   const res = await fetch(
-    `/api/v1/planner/items?start_date=${startStr}&end_date=${endStr}&per_page=200`
+    `/api/v1/planner/items?start_date=${startStr}&end_date=${endStr}&per_page=200${observedQuery}`
   );
   if (!res.ok) return [];
   const json: unknown = await res.json();
@@ -456,22 +490,12 @@ export async function fetchCanvasCourseAssignments(courseId: string): Promise<
     name: string;
     due_at?: string;
     points_possible?: number;
-    submission?: {
-      missing?: boolean;
-      late?: boolean;
-      workflow_state?: string;
-      attachments?: Array<{
-        display_name?: string;
-        filename?: string;
-        url?: string;
-        'content-type'?: string;
-      }>;
-    };
+    submission?: unknown;
     description?: string;
   }>
 > {
   const res = await fetch(
-    `/api/v1/courses/${courseId}/assignments?include[]=submission&include[]=description&per_page=200&order_by=due_at`
+    `/api/v1/courses/${courseId}/assignments?include[]=submission&include[]=description&include[]=observed_users&per_page=200&order_by=due_at`
   );
   if (!res.ok) return [];
   const json = await res.json();

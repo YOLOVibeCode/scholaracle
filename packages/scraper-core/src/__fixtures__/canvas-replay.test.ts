@@ -170,6 +170,84 @@ describe('canvas fixture replay (observer parent)', () => {
   });
 });
 
+describe('canvas fixture replay (two children on one parent account)', () => {
+  let previousFetch: typeof fetch;
+  let plannerUrls: string[];
+
+  beforeEach(() => {
+    previousFetch = global.fetch;
+    plannerUrls = [];
+    global.fetch = (async (input: RequestInfo | URL) => {
+      const u = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const parsed = new URL(u, BASE);
+      const map: Record<string, unknown> = {
+        '/api/v1/courses': apiJson('courses-self-empty.json'),
+        '/api/v1/courses/10/assignments': apiJson('course-10-assignments-observed.json'),
+        '/api/v1/courses/10/users': apiJson('course-10-users.json'),
+        '/api/v1/courses/10/modules': apiJson('course-10-modules.json'),
+        '/api/v1/courses/10/files': apiJson('course-10-files.json'),
+        '/api/v1/courses/20/assignments': [],
+        '/api/v1/courses/20/users': [],
+        '/api/v1/courses/20/modules': [],
+        '/api/v1/courses/20/files': [],
+        '/api/v1/users/42/courses': apiJson('courses-observee-student.json'),
+        '/api/v1/users/99/courses': apiJson('courses-observee-ben.json'),
+      };
+      if (parsed.pathname === '/api/v1/planner/items') {
+        plannerUrls.push(parsed.search);
+        return jsonResponse(apiJson('planner-items.json'));
+      }
+      if (parsed.pathname === '/api/v1/users/self/observees') {
+        return jsonResponse(apiJson('observees-two.json'));
+      }
+      if (parsed.pathname === '/api/v1/announcements') {
+        return jsonResponse(apiJson('announcements.json'));
+      }
+      const body = map[parsed.pathname];
+      if (body === undefined) {
+        return {
+          ok: false,
+          async json(): Promise<unknown> {
+            return [];
+          },
+        };
+      }
+      return jsonResponse(body);
+    }) as typeof fetch;
+  });
+
+  afterEach(() => {
+    global.fetch = previousFetch;
+  });
+
+  it("scrapes only the named child and uses that child's assignment status", async () => {
+    const driver = new CanvasReplayDriver({
+      fixtures: {
+        [BASE]: loadFixture('canvas/dashboard.html'),
+        [COURSE_API]: '<html><body><main>course</main></body></html>',
+        [`${BASE}/courses/20`]: '<html><body><main>course</main></body></html>',
+      },
+      initialUrl: BASE,
+    });
+    const extract = await runCanvasRecipe(driver, BASE, { studentNameHint: 'Ann Example' });
+    expect(extract.courses.map((c) => c.id)).toEqual(['10']);
+    expect(extract.courses[0]?.assignments[0]?.status).toBe('Graded');
+    expect(plannerUrls.some((q) => q.includes('observed_user_id=42'))).toBe(true);
+  });
+
+  it("does not merge a sibling's courses into this child", async () => {
+    const driver = new CanvasReplayDriver({
+      fixtures: {
+        [BASE]: loadFixture('canvas/dashboard.html'),
+        [`${BASE}/courses/20`]: '<html><body><main>course</main></body></html>',
+      },
+      initialUrl: BASE,
+    });
+    const extract = await runCanvasRecipe(driver, BASE, { studentNameHint: 'Ben Example' });
+    expect(extract.courses.map((c) => c.id)).toEqual(['20']);
+  });
+});
+
 describe('canvas fixture replay (the status each assignment is recorded with)', () => {
   /** What Canvas's API sends for the student's own submission: one assignment for each state. */
   const ASSIGNMENTS = [

@@ -15,7 +15,8 @@ const EXTRACTORS = [
 ]
   .map((f) => join(__dirname, '..', 'extractors', f))
   .concat(join(__dirname, 'captureSkeleton.ts'))
-  .concat(join(__dirname, '..', 'login', 'signInPageFns.ts'));
+  .concat(join(__dirname, '..', 'login', 'signInPageFns.ts'))
+  .concat(join(__dirname, '..', 'login', 'canvasSessionToken.ts'));
 
 function moduleLevelNames(): Set<string> {
   const names = new Set<string>();

@@ -1,0 +1,4 @@
+[
+  { "id": 42, "name": "Ann Example", "created_at": "2026-01-01T00:00:00Z" },
+  { "id": 99, "name": "Ben Example", "created_at": "2026-01-01T00:00:00Z" }
+]

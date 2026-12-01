@@ -15,7 +15,7 @@ import * as SecureStore from 'expo-secure-store';
 export type PortalProvider = 'canvas' | 'skyward' | 'aeries' | 'parent-square';
 
 /** How the parent signs in at this portal (stored for fill eligibility). */
-export type PortalLoginMethod = 'password' | 'other';
+export type PortalLoginMethod = 'password' | 'other' | 'token';
 
 export interface IPortalLogin {
   readonly username: string;
@@ -77,7 +77,11 @@ function parsePortalLogin(raw: string): IPortalLogin | null {
   const password = typeof obj['password'] === 'string' ? obj['password'] : '';
   const rawMethod = typeof obj['loginMethod'] === 'string' ? obj['loginMethod'] : 'direct';
   const loginMethod: PortalLoginMethod =
-    rawMethod === 'other' || rawMethod === 'google_sso' ? 'other' : 'password';
+    rawMethod === 'other' || rawMethod === 'google_sso'
+      ? 'other'
+      : rawMethod === 'token'
+        ? 'token'
+        : 'password';
   const fillEnabled = typeof obj['fillEnabled'] === 'boolean' ? obj['fillEnabled'] : false;
   return {
     username,

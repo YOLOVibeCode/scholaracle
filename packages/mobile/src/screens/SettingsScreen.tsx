@@ -239,7 +239,8 @@ export function SettingsScreen({
                         {providerDisplayName(grouped[0]?.provider ?? 'Portal')}
                       </Text>
                       <Text style={styles.sourceSub}>{grouped[0]?.institutionExternalId}</Text>
-                      {savedLogin?.loginMethod === 'password' ? (
+                      {savedLogin?.loginMethod === 'password' ||
+                      savedLogin?.loginMethod === 'token' ? (
                         <View style={styles.fillRow}>
                           <Text style={styles.rowText}>Sign in for me after Face ID</Text>
                           <Switch

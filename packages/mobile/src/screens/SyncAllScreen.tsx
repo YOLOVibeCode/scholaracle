@@ -5,6 +5,7 @@
 import React, { useRef, useState, useCallback, useEffect } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator } from 'react-native';
 import { portalLoginStore, type IPortalLogin } from '../credentials/portalLoginStore';
+import { portalSignInStartUrl } from '@scholaracle/scraper-core';
 import { runSyncPipeline, SyncError, type ISyncProgress } from '../scraper/SyncOrchestrator';
 import { SyncWebView, type ISyncWebViewRef } from '../scraper/SyncWebView';
 import { describeSyncFailure, type ISyncFailureView } from '../scraper/loginDetect';
@@ -227,7 +228,11 @@ export function SyncAllScreen({
           ref={webViewRef}
           driver={driverRef.current}
           visible={showWebView && syncState === 'login'}
-          initialUrl={credential.baseUrl}
+          initialUrl={portalSignInStartUrl({
+            provider: credential.provider,
+            baseUrl: credential.baseUrl,
+            loginMethod: credential.loginMethod,
+          })}
           onLoginCandidate={(url): void => void handleLoginCandidate(url)}
         />
       ) : null}
