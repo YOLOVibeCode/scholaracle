@@ -117,8 +117,9 @@ export type GradeSource = 'sis' | 'lms' | 'computed' | 'none';
 export interface ICourseGrade {
   readonly courseExternalId: string;
   readonly courseName: string;
-  readonly grade: number;
-  readonly letterGrade: string;
+  /** Legacy alias; prefer officialGrade. Missing when the portal sent no percent. */
+  readonly grade?: number | null;
+  readonly letterGrade: string | null;
   readonly officialGrade?: number | null;
   readonly gradeSource?: GradeSource;
   readonly gradeBreakdown?: {
@@ -437,7 +438,15 @@ export const studentsApi = {
    * Get per-course grades and assignment breakdown for a student.
    */
   async getGrades(id: string): Promise<IStudentGradesResponse | null> {
-    return await apiClient.get<IStudentGradesResponse>(`/students/${id}/grades`);
+    const res = await apiClient.get<IStudentGradesResponse>(`/students/${id}/grades`);
+    if (!res) return null;
+    return {
+      ...res,
+      courseGrades: res.courseGrades.map((course) => ({
+        ...course,
+        grade: course.officialGrade ?? course.grade ?? null,
+      })),
+    };
   },
 
   async getSchoolMessages(id: string): Promise<IStudentSchoolMessagesResponse | null> {

@@ -3,6 +3,11 @@
 import Link from 'next/link';
 import type { ICourseGrade } from '@/lib/api/students';
 import { gradeColorClass } from '@/lib/grade-colors';
+import {
+  courseNumericGrade,
+  formatCourseGradePrimary,
+  formatCourseGradeSecondary,
+} from '@/lib/grade-display';
 
 export interface CourseGradeCardProps {
   studentId: string;
@@ -11,8 +16,11 @@ export interface CourseGradeCardProps {
 
 export function CourseGradeCard({ studentId, course }: CourseGradeCardProps) {
   const isAtRisk = ['medium', 'high', 'critical'].includes(course.riskLevel);
-  const colorClass = gradeColorClass(course.grade, course.riskLevel);
+  const numeric = courseNumericGrade(course);
+  const colorClass = gradeColorClass(numeric, course.riskLevel);
   const href = `/dashboard/students/${studentId}/grades?course=${encodeURIComponent(course.courseExternalId)}`;
+  const primary = formatCourseGradePrimary(course, 'letter');
+  const secondary = formatCourseGradeSecondary(course, 'letter');
 
   return (
     <Link
@@ -23,8 +31,10 @@ export function CourseGradeCard({ studentId, course }: CourseGradeCardProps) {
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
           <h3 className="truncate font-medium">{course.courseName}</h3>
-          <div className={`mt-1 text-2xl font-bold tabular-nums ${colorClass}`}>{course.grade}%</div>
-          <div className={`text-sm font-medium ${colorClass}`}>{course.letterGrade}</div>
+          <div className={`mt-1 text-2xl font-bold tabular-nums ${colorClass}`}>{primary}</div>
+          {secondary ? (
+            <div className={`text-sm font-medium ${colorClass}`}>{secondary}</div>
+          ) : null}
         </div>
         {isAtRisk && (
           <span className="shrink-0 rounded bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-900/50 dark:text-amber-200">

@@ -1156,6 +1156,59 @@ describe('Students API Routes', () => {
       expect(row.gradeSource).toBe('sis');
     });
 
+    it('returns a letter with a null percent when the snapshot has no numeric grade', async () => {
+      const createRes = await request(app)
+        .post('/api/students')
+        .set('Authorization', `Bearer ${testToken}`)
+        .send({ name: 'Letter Only Grades Student', grade: 10 });
+      const studentId = createRes.body.id as string;
+      const userId =
+        (
+          await database.collection('users').findOne({ email: 'students@example.com' })
+        )?._id?.toString() ?? '';
+
+      const courseExternalId = 'm0-08-letter-only-course';
+      const todayYMD = new Date().toISOString().slice(0, 10);
+
+      await database.collection('slc_courses').insertOne({
+        userId,
+        provider: 'test',
+        adapterId: 'com.test',
+        externalId: courseExternalId,
+        deletedAt: null,
+        record: { name: 'Choir', title: 'Choir' },
+      });
+
+      await database.collection('slc_grade_snapshots').insertOne({
+        userId,
+        studentId,
+        courseExternalId,
+        provider: 'skyward',
+        deletedAt: null,
+        record: {
+          courseExternalId,
+          letterGrade: 'P',
+          asOfDate: todayYMD,
+          sourceType: 'sis',
+        },
+      });
+
+      const res = await request(app)
+        .get(`/api/students/${studentId}/grades`)
+        .set('Authorization', `Bearer ${testToken}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.courseGrades).toHaveLength(1);
+      const row = res.body.courseGrades[0] as {
+        officialGrade: number | null;
+        letterGrade: string | null;
+        gradeSource: string;
+      };
+      expect(row.officialGrade).toBeNull();
+      expect(row.letterGrade).toBe('P');
+      expect(row.gradeSource).toBe('sis');
+    });
+
     it('prefers gradeSnapshot percentGrade over zeroed assignment computation', async () => {
       const createRes = await request(app)
         .post('/api/students')

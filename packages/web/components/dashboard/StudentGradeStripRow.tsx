@@ -6,6 +6,12 @@ import type { IStudent, IStudentGradesResponse, ICourseGrade } from '@/lib/api/s
 import type { GradeDisplayMode } from '@/components/dashboard/StudentGradePanel';
 import { SharedWithYouLine } from '@/components/dashboard/sharing/SharedWithYouLine';
 import { gradeBarColor, gradeTextColor } from '@/lib/grade-colors';
+import {
+  courseGradeBarWidth,
+  courseNumericGrade,
+  formatCourseGradeAria,
+  formatCourseGradePrimary,
+} from '@/lib/grade-display';
 
 /** Min height per row in rem (~6.25rem). Responsive. */
 const ROW_MIN_HEIGHT_REM = 6.25;
@@ -27,15 +33,17 @@ function CompactCourseGrade({
   studentId: string;
   displayMode: GradeDisplayMode;
 }) {
-  const pct = Math.min(100, Math.max(0, course.grade));
+  const numeric = courseNumericGrade(course);
+  const pct = courseGradeBarWidth(course);
   const gradesHref = `/dashboard/students/${studentId}/grades?course=${encodeURIComponent(course.courseExternalId)}`;
   const showLetter = displayMode === 'letter';
+  const label = formatCourseGradePrimary(course, displayMode);
 
   return (
     <Link
       href={gradesHref}
       className="flex shrink-0 flex-col gap-0.5 rounded border border-transparent bg-muted/40 px-2 py-1 transition-colors hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      title={`${course.courseName}: ${course.letterGrade} (${course.grade}%)`}
+      title={`${course.courseName}: ${formatCourseGradeAria(course)}`}
       data-testid={`strip-row-grade-${course.courseExternalId}`}
     >
       <span className="truncate text-xs font-medium" style={{ maxWidth: '8rem' }}>
@@ -45,14 +53,14 @@ function CompactCourseGrade({
         <span
           className={cn(
             'text-sm font-bold tabular-nums',
-            showLetter ? gradeTextColor(course.grade) : 'text-foreground'
+            showLetter ? gradeTextColor(numeric) : 'text-foreground'
           )}
         >
-          {showLetter ? course.letterGrade : `${course.grade}%`}
+          {label}
         </span>
         <div className="h-1.5 w-12 overflow-hidden rounded-full bg-muted">
           <div
-            className={cn('h-full rounded-full', gradeBarColor(course.grade))}
+            className={cn('h-full rounded-full', gradeBarColor(numeric))}
             style={{ width: `${pct}%` }}
           />
         </div>
