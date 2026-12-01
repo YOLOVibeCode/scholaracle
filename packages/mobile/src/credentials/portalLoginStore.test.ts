@@ -91,6 +91,16 @@ describe('portalLoginStore', () => {
       );
     });
 
+    it('keeps a Canvas access token loginMethod', async () => {
+      const keychain = createInMemoryKeychain({
+        [CRED_KEY]: JSON.stringify(sampleLogin({ loginMethod: 'token', password: 'mock-token-1' })),
+      });
+      const store = createPortalLoginStore(keychain);
+      await expect(store.read(CRED_KEY)).resolves.toEqual(
+        sampleLogin({ loginMethod: 'token', password: 'mock-token-1' })
+      );
+    });
+
     it('rejects when the Keychain read fails', async () => {
       const keychain = createInMemoryKeychain();
       jest.spyOn(keychain, 'get').mockRejectedValue(new Error('locked'));

@@ -34,6 +34,7 @@ import { registerHouseholdBinding } from '../sources/registerHouseholdBinding';
 import { extractHostname } from '../utils/urlNormalize';
 import type { ISourceInvitePayload } from '@scholaracle/contracts';
 import { connectSourceInitialState } from '../install/connectSourceInitialState';
+import { canvasParentAccountHint } from '@scholaracle/scraper-core';
 
 type Provider = 'canvas' | 'skyward' | 'aeries' | 'parent-square';
 
@@ -103,7 +104,9 @@ export function ConnectSourceScreen({
   const [urlError, setUrlError] = useState<string | null>(null);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [credentialMode, setCredentialMode] = useState<'choose' | 'password' | 'other'>('choose');
+  const [credentialMode, setCredentialMode] = useState<'choose' | 'password' | 'other' | 'token'>(
+    'choose'
+  );
   const [fillEnabled, setFillEnabled] = useState(false);
   const [deviceCanUnlock, setDeviceCanUnlock] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -162,7 +165,11 @@ export function ConnectSourceScreen({
 
   const handleSaveCredentials = async (): Promise<void> => {
     if (!selectedProvider) return;
-    if (credentialMode !== 'other' && (!username.trim() || !password.trim())) {
+    if (credentialMode === 'token' && !password.trim()) {
+      Alert.alert('Missing token', 'Paste the Canvas access token from Account → Settings.');
+      return;
+    }
+    if (credentialMode === 'password' && (!username.trim() || !password.trim())) {
       Alert.alert('Missing fields', 'Please enter both username and password.');
       return;
     }
@@ -180,13 +187,18 @@ export function ConnectSourceScreen({
 
     setIsSaving(true);
     try {
+      const loginMethod =
+        credentialMode === 'other' ? 'other' : credentialMode === 'token' ? 'token' : 'password';
       const credential: IPortalLogin = {
-        username: username.trim(),
+        username: credentialMode === 'token' ? 'token' : username.trim(),
         password: credentialMode === 'other' ? '' : password,
         baseUrl: portalUrl,
         provider: selectedProvider.id,
-        loginMethod: credentialMode === 'other' ? 'other' : 'password',
-        fillEnabled: credentialMode === 'password' && fillEnabled && deviceCanUnlock,
+        loginMethod,
+        fillEnabled:
+          (credentialMode === 'password' || credentialMode === 'token') &&
+          fillEnabled &&
+          deviceCanUnlock,
       };
 
       // Store credentials in Keychain — never sent to server
@@ -374,25 +386,47 @@ export function ConnectSourceScreen({
                 </Text>
                 <Text style={styles.chevron}>›</Text>
               </TouchableOpacity>
+              {selectedProvider.id === 'canvas' ? (
+                <TouchableOpacity
+                  style={styles.providerCard}
+                  onPress={() => setCredentialMode('token')}
+                  testID="button-connect-canvas-token"
+                >
+                  <Text style={styles.providerName}>I have a Canvas access token</Text>
+                  <Text style={styles.chevron}>›</Text>
+                </TouchableOpacity>
+              ) : null}
             </>
           ) : (
             <>
-              <Text style={styles.label}>Username / Email</Text>
-              <TextInput
-                style={styles.input}
-                value={username}
-                onChangeText={setUsername}
-                autoCapitalize="none"
-                keyboardType="email-address"
-                returnKeyType="next"
-                placeholder="your.email@school.edu"
-                placeholderTextColor="#999"
-                testID="input-connect-username"
-              />
-
-              {credentialMode === 'password' ? (
+              {credentialMode === 'token' ? null : (
                 <>
-                  <Text style={styles.label}>Password</Text>
+                  <Text style={styles.label}>Username / Email</Text>
+                  <TextInput
+                    style={styles.input}
+                    value={username}
+                    onChangeText={setUsername}
+                    autoCapitalize="none"
+                    keyboardType="email-address"
+                    returnKeyType="next"
+                    placeholder="your.email@school.edu"
+                    placeholderTextColor="#999"
+                    testID="input-connect-username"
+                  />
+                </>
+              )}
+
+              {credentialMode === 'password' || credentialMode === 'token' ? (
+                <>
+                  <Text style={styles.label}>
+                    {credentialMode === 'token' ? 'Canvas access token' : 'Password'}
+                  </Text>
+                  {credentialMode === 'token' ? (
+                    <Text style={styles.stepHint}>
+                      In Canvas, open Account → Settings → New Access Token. The token stays on this
+                      phone. A rejected token asks you to paste a new one.
+                    </Text>
+                  ) : null}
                   <TextInput
                     style={styles.input}
                     value={password}
@@ -421,8 +455,9 @@ export function ConnectSourceScreen({
                 </>
               ) : (
                 <Text style={styles.stepHint}>
-                  You will sign in through your school&apos;s SSO inside the app. No password is
-                  saved.
+                  {selectedProvider.id === 'canvas'
+                    ? canvasParentAccountHint(portalUrl)
+                    : "You will sign in through your school's SSO inside the app. No password is saved."}
                 </Text>
               )}
 

@@ -45,6 +45,19 @@ describe('portalSignInStep decision table', () => {
       ).toBe('googleStop');
     });
 
+    it('Microsoft, Clever and ClassLink pages → showPage (manual WebView sign-in)', () => {
+      for (const identityProvider of ['microsoft', 'clever', 'classlink'] as const) {
+        expect(
+          decideAfterProbe({
+            fillEnabled: true,
+            hasStoredPassword: true,
+            loginMethod: 'password',
+            page: page({ kind: 'other-sign-in', identityProvider }),
+          })
+        ).toBe('showPage');
+      }
+    });
+
     it('code step → codeStepShow', () => {
       expect(
         decideAfterProbe({

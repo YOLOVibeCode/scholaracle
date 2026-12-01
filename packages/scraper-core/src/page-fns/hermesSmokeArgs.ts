@@ -22,13 +22,19 @@ export function smokeArgsForPageFn(id: string): unknown {
       allowInsecure: true,
     };
   }
+  if (id === 'login.startCanvasSessionFromToken') {
+    return { token: 'tok', expectedOrigin: 'https://canvas.example.test' };
+  }
   if (id === 'canvas.extractCanvasUser') {
     return ['#meta'];
   }
-  if (id === 'canvas.fetchCanvasCourses' || id === 'canvas.fetchCanvasPlannerItems') {
+  if (id === 'canvas.fetchCanvasCourses') {
     return [''];
   }
-  if (id === 'canvas.fetchCanvasObserveeUserIds') {
+  if (id === 'canvas.fetchCanvasPlannerItems') {
+    return {};
+  }
+  if (id === 'canvas.fetchCanvasObserveeUserIds' || id === 'canvas.fetchCanvasObservees') {
     return [];
   }
   if (id === 'canvas.fetchCanvasCoursesForUser') {
