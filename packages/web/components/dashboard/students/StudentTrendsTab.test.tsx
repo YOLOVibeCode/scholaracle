@@ -108,7 +108,8 @@ describe('StudentTrendsTab', () => {
     });
     expect(screen.getByTestId('trends-risk-card-c1')).toBeTruthy();
     expect(screen.getByText('Algebra')).toBeTruthy();
-    expect(screen.getByText('72')).toBeTruthy();
+    expect(screen.getByText('C')).toBeTruthy();
+    expect(screen.queryByText('undefined')).toBeNull();
   });
 
   it('renders AllCoursesGradeTrend (empty or chart) after load', async () => {
@@ -139,7 +140,23 @@ describe('StudentTrendsTab', () => {
       studentId: 'stu-1',
       studentName: 'Test',
       overallGPA: 80,
-      courseGrades: [{ courseExternalId: 'c1', courseName: 'Math', grade: 85, letterGrade: 'B', totalAssignments: 5, gradedAssignments: 5, missingAssignments: 0, lateAssignments: 0, totalPointsPossible: 100, totalPointsEarned: 85, recentTrend: 'stable', riskLevel: 'none', assignments: [] }],
+      courseGrades: [
+        {
+          courseExternalId: 'c1',
+          courseName: 'Math',
+          grade: 85,
+          letterGrade: 'B',
+          totalAssignments: 5,
+          gradedAssignments: 5,
+          missingAssignments: 0,
+          lateAssignments: 0,
+          totalPointsPossible: 100,
+          totalPointsEarned: 85,
+          recentTrend: 'stable',
+          riskLevel: 'none',
+          assignments: [],
+        },
+      ],
       atRiskCourses: 0,
     });
     render(<StudentTrendsTab studentId="stu-1" />);
@@ -165,7 +182,23 @@ describe('StudentTrendsTab', () => {
       studentId: 'stu-1',
       studentName: 'Test',
       overallGPA: 80,
-      courseGrades: [{ courseExternalId: 'c1', courseName: 'Math', grade: 85, letterGrade: 'B', totalAssignments: 5, gradedAssignments: 5, missingAssignments: 0, lateAssignments: 0, totalPointsPossible: 100, totalPointsEarned: 85, recentTrend: 'stable', riskLevel: 'none', assignments: [] }],
+      courseGrades: [
+        {
+          courseExternalId: 'c1',
+          courseName: 'Math',
+          grade: 85,
+          letterGrade: 'B',
+          totalAssignments: 5,
+          gradedAssignments: 5,
+          missingAssignments: 0,
+          lateAssignments: 0,
+          totalPointsPossible: 100,
+          totalPointsEarned: 85,
+          recentTrend: 'stable',
+          riskLevel: 'none',
+          assignments: [],
+        },
+      ],
       atRiskCourses: 0,
     });
     mockArchiveGradeHistory.mockResolvedValue(undefined);
@@ -173,7 +206,9 @@ describe('StudentTrendsTab', () => {
     await waitFor(() => {
       expect(screen.getByTestId('trends-term-select')).toBeTruthy();
     });
-    fireEvent.change(screen.getByTestId('trends-term-select'), { target: { value: '2024-09-01_2025-06-15' } });
+    fireEvent.change(screen.getByTestId('trends-term-select'), {
+      target: { value: '2024-09-01_2025-06-15' },
+    });
     await waitFor(() => {
       expect(screen.getByTestId('trends-archive-button')).toBeTruthy();
     });
@@ -206,7 +241,9 @@ describe('StudentTrendsTab', () => {
       courseGrades: [],
       atRiskCourses: 0,
     });
-    mockGetGradeHistory.mockRejectedValueOnce(new Error('Fail')).mockResolvedValueOnce({ studentId: 'stu-1', courses: [] });
+    mockGetGradeHistory
+      .mockRejectedValueOnce(new Error('Fail'))
+      .mockResolvedValueOnce({ studentId: 'stu-1', courses: [] });
     render(<StudentTrendsTab studentId="stu-1" />);
     await waitFor(() => {
       expect(screen.getByTestId('button-error-retry')).toBeTruthy();

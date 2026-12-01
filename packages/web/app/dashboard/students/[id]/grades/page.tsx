@@ -5,7 +5,13 @@ import Link from 'next/link';
 import { useParams, useSearchParams, useRouter, usePathname } from 'next/navigation';
 import { ArrowLeft } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { studentsApi, type IStudentGradesResponse, type ICourseAssignment, type ICourseGrade } from '@/lib/api/students';
+import {
+  studentsApi,
+  type IStudentGradesResponse,
+  type ICourseAssignment,
+  type ICourseGrade,
+} from '@/lib/api/students';
+import { courseNumericGrade } from '@/lib/grade-display';
 import { GradeSidebar } from '@/components/dashboard/students/GradeSidebar';
 import { AssignmentTable } from '@/components/dashboard/students/AssignmentTable';
 import { CourseGradeSummaryCard } from '@/components/dashboard/students/CourseGradeSummaryCard';
@@ -65,8 +71,10 @@ export default function StudentGradesPage() {
   }, [data, assignmentParam, deepLinkHandled]);
 
   const courseGrades = data?.courseGrades ?? [];
-  const selectedId = courseParam ?? (courseGrades[0]?.courseExternalId ?? null);
-  const selectedCourse = selectedId ? courseGrades.find((c) => c.courseExternalId === selectedId) : null;
+  const selectedId = courseParam ?? courseGrades[0]?.courseExternalId ?? null;
+  const selectedCourse = selectedId
+    ? courseGrades.find((c) => c.courseExternalId === selectedId)
+    : null;
 
   const handleSelectCourse = useCallback(
     (courseExternalId: string) => {
@@ -135,7 +143,10 @@ export default function StudentGradesPage() {
         </div>
 
         {data.aiOverview && (
-          <div className="rounded-lg border bg-muted/30 p-4 text-sm" data-testid="grades-ai-overview">
+          <div
+            className="rounded-lg border bg-muted/30 p-4 text-sm"
+            data-testid="grades-ai-overview"
+          >
             {data.aiOverview}
           </div>
         )}
@@ -153,7 +164,9 @@ export default function StudentGradesPage() {
             />
             <CourseGradeSummaryCard course={selectedCourse} studentId={studentId} />
             <div>
-              <h2 className="mb-2 text-lg font-semibold">{selectedCourse.courseName} — Assignments</h2>
+              <h2 className="mb-2 text-lg font-semibold">
+                {selectedCourse.courseName} — Assignments
+              </h2>
               <AssignmentTable
                 assignments={selectedCourse.assignments}
                 courseName={selectedCourse.courseName}
@@ -175,8 +188,8 @@ export default function StudentGradesPage() {
                   ? {
                       externalId: drawerCourse.courseExternalId,
                       name: drawerCourse.courseName,
-                      currentGrade: drawerCourse.grade,
-                      letterGrade: drawerCourse.letterGrade,
+                      currentGrade: courseNumericGrade(drawerCourse) ?? undefined,
+                      letterGrade: drawerCourse.letterGrade ?? undefined,
                       riskLevel: drawerCourse.riskLevel,
                     }
                   : null

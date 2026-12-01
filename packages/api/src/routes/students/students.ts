@@ -1849,11 +1849,11 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
       // Build SIS grade snapshot lookup: prefer sourceType='sis' snapshots, pick latest asOfDate
       const sisGradeByCourse = new Map<
         string,
-        { percent: number; letter?: string; asOf: string }
+        { percent: number | null; letter?: string; asOf: string }
       >();
       const lmsGradeByCourse = new Map<
         string,
-        { percent: number; letter?: string; asOf: string }
+        { percent: number | null; letter?: string; asOf: string }
       >();
       for (const snap of gradeSnapshotDocs) {
         const rec = snap['record'] as Record<string, unknown> | undefined;
@@ -1864,15 +1864,17 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
         const courseExtId = extIdToMergedId.get(rawCourseId) ?? rawCourseId;
         const asOf = (rec['asOfDate'] as string) ?? '';
         const rawPct = rec['percentGrade'] ?? rec['grade'];
-        const percent = typeof rawPct === 'number' ? rawPct : NaN;
-        if (isNaN(percent)) continue;
-        const letter = rec['letterGrade'] as string | undefined;
+        const percent = typeof rawPct === 'number' && Number.isFinite(rawPct) ? rawPct : null;
+        const letterRaw = rec['letterGrade'];
+        const letter =
+          typeof letterRaw === 'string' && letterRaw.trim() !== '' ? letterRaw.trim() : undefined;
+        if (percent == null && letter == null) continue;
         const sourceType = (rec['sourceType'] as string) ?? (snap['provider'] as string) ?? '';
         const isSis = sourceType === 'sis' || ['skyward', 'aeries'].includes(sourceType);
         const target = isSis ? sisGradeByCourse : lmsGradeByCourse;
         const prev = target.get(courseExtId);
         if (!prev || asOf >= prev.asOf) {
-          target.set(courseExtId, { percent, letter: letter ?? undefined, asOf });
+          target.set(courseExtId, { percent, letter, asOf });
         }
       }
 
@@ -1901,15 +1903,21 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
         } else if (computedGrade != null) {
           officialGrade = computedGrade;
           gradeSource = 'computed';
+        } else if (sisSnap?.letter) {
+          officialGrade = null;
+          gradeSource = 'sis';
+        } else if (lmsSnap?.letter) {
+          officialGrade = null;
+          gradeSource = 'lms';
         } else {
           officialGrade = null;
           gradeSource = 'none';
         }
 
         const letterGrade =
-          officialGrade != null
-            ? (sisSnap?.letter ?? lmsSnap?.letter ?? percentToLetter(officialGrade))
-            : null;
+          sisSnap?.letter ??
+          lmsSnap?.letter ??
+          (officialGrade != null ? percentToLetter(officialGrade) : null);
 
         const gradeBreakdown = {
           ...(sisSnap?.percent != null && { sisGrade: sisSnap.percent }),

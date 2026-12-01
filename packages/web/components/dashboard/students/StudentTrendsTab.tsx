@@ -2,8 +2,14 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, Minus } from 'lucide-react';
-import { studentsApi, type ICourseGrade, type IGradeHistoryResponse, type RiskLevel } from '@/lib/api/students';
+import {
+  studentsApi,
+  type ICourseGrade,
+  type IGradeHistoryResponse,
+  type RiskLevel,
+} from '@/lib/api/students';
 import { gradeColorClass, riskBadgeClass } from '@/components/dashboard/students/GradeSidebar';
+import { courseNumericGrade, formatCourseGradePrimary } from '@/lib/grade-display';
 import { AllCoursesGradeTrend } from '@/components/dashboard/students/AllCoursesGradeTrend';
 import { ConfirmDialog } from '@/components/common';
 import { ErrorDisplay } from '@/components/common';
@@ -21,8 +27,10 @@ export interface StudentTrendsTabProps {
 }
 
 function TrendIcon({ trend }: { trend: 'improving' | 'stable' | 'declining' }) {
-  if (trend === 'improving') return <ArrowUp className="h-4 w-4 text-emerald-600 dark:text-emerald-400" aria-hidden />;
-  if (trend === 'declining') return <ArrowDown className="h-4 w-4 text-red-600 dark:text-red-400" aria-hidden />;
+  if (trend === 'improving')
+    return <ArrowUp className="h-4 w-4 text-emerald-600 dark:text-emerald-400" aria-hidden />;
+  if (trend === 'declining')
+    return <ArrowDown className="h-4 w-4 text-red-600 dark:text-red-400" aria-hidden />;
   return <Minus className="h-4 w-4 text-muted-foreground" aria-hidden />;
 }
 
@@ -83,7 +91,8 @@ export function StudentTrendsTab({ studentId }: StudentTrendsTabProps) {
   }, [history]);
 
   const fromTo = useMemo(() => {
-    if (termOption === 'all' || !termOption.includes('_')) return { from: undefined, to: undefined };
+    if (termOption === 'all' || !termOption.includes('_'))
+      return { from: undefined, to: undefined };
     const [from, to] = termOption.split('_');
     return { from, to };
   }, [termOption]);
@@ -119,7 +128,8 @@ export function StudentTrendsTab({ studentId }: StudentTrendsTabProps) {
     }
   }, [studentId, termOption, load]);
 
-  const archiveConfirmLabel = termOptions.find((o) => o.value === termOption)?.label ?? 'this period';
+  const archiveConfirmLabel =
+    termOptions.find((o) => o.value === termOption)?.label ?? 'this period';
 
   if (loading) {
     return (
@@ -186,7 +196,7 @@ export function StudentTrendsTab({ studentId }: StudentTrendsTabProps) {
         <div className="flex flex-wrap gap-2" data-testid="trends-risk-cards">
           {sortedByRisk.map((course) => {
             const isActive = activeCourseId === course.courseExternalId;
-            const colorClass = gradeColorClass(course.grade, course.riskLevel);
+            const colorClass = gradeColorClass(courseNumericGrade(course), course.riskLevel);
             const badgeClass = riskBadgeClass(course.riskLevel);
             const showBadge = ['critical', 'high', 'medium'].includes(course.riskLevel);
             return (
@@ -202,10 +212,14 @@ export function StudentTrendsTab({ studentId }: StudentTrendsTabProps) {
                 <span className="font-medium truncate max-w-[120px]" title={course.courseName}>
                   {course.courseName}
                 </span>
-                <span className={`tabular-nums font-semibold ${colorClass}`}>{course.grade}</span>
+                <span className={`tabular-nums font-semibold ${colorClass}`}>
+                  {formatCourseGradePrimary(course, 'letter')}
+                </span>
                 <TrendIcon trend={course.recentTrend} />
                 {showBadge && (
-                  <span className={`rounded px-1.5 py-0.5 text-[10px] font-medium uppercase ${badgeClass}`}>
+                  <span
+                    className={`rounded px-1.5 py-0.5 text-[10px] font-medium uppercase ${badgeClass}`}
+                  >
                     {course.riskLevel}
                   </span>
                 )}
