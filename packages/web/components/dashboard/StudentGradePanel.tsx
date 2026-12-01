@@ -4,6 +4,13 @@ import Link from 'next/link';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import type { IStudent, IStudentGradesResponse, ICourseGrade } from '@/lib/api/students';
 import { gradeBarColor, gradeTextColor } from '@/lib/grade-colors';
+import {
+  courseGradeBarWidth,
+  courseNumericGrade,
+  formatCourseGradeAria,
+  formatCourseGradePrimary,
+  formatCourseGradeSecondary,
+} from '@/lib/grade-display';
 
 /** Show letter grade prominently (default) or numeric score. Schools use different scales. */
 export type GradeDisplayMode = 'letter' | 'score';
@@ -23,46 +30,35 @@ export interface GradeBarProps {
 }
 
 function GradeBar({ course, studentId, displayMode = 'letter' }: GradeBarProps) {
-  const pct = Math.min(100, Math.max(0, course.grade));
+  const numeric = courseNumericGrade(course);
+  const pct = courseGradeBarWidth(course);
   const gradesHref = `/dashboard/students/${studentId}/grades?course=${encodeURIComponent(course.courseExternalId)}`;
-  const showLetterProminent = displayMode === 'letter';
+  const primary = formatCourseGradePrimary(course, displayMode);
+  const secondary = formatCourseGradeSecondary(course, displayMode);
 
   return (
     <Link
       href={gradesHref}
       className="block space-y-1 rounded-md p-2 -m-2 transition-colors hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:outline-none"
       data-testid={`grade-bar-${course.courseExternalId}`}
-      aria-label={`${course.courseName}: ${course.letterGrade} (${course.grade}%). View grade summary`}
+      aria-label={`${course.courseName}: ${formatCourseGradeAria(course)}. View grade summary`}
     >
       <div className="flex items-center justify-between gap-2">
         <span className="font-medium truncate text-sm" title={course.courseName}>
           {course.courseName}
         </span>
         <div className="flex shrink-0 items-baseline gap-2">
-          {showLetterProminent ? (
-            <>
-              <span className={`text-xl font-bold tabular-nums ${gradeTextColor(course.grade)}`}>
-                {course.letterGrade}
-              </span>
-              <span className="text-xs tabular-nums text-muted-foreground">
-                {course.grade}%
-              </span>
-            </>
-          ) : (
-            <>
-              <span className="text-xl font-bold tabular-nums text-foreground">
-                {course.grade}%
-              </span>
-              <span className="text-xs tabular-nums text-muted-foreground">
-                {course.letterGrade}
-              </span>
-            </>
-          )}
+          <span className={`text-xl font-bold tabular-nums ${gradeTextColor(numeric)}`}>
+            {primary}
+          </span>
+          {secondary ? (
+            <span className="text-xs tabular-nums text-muted-foreground">{secondary}</span>
+          ) : null}
         </div>
       </div>
       <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
         <div
-          className={`h-full rounded-full transition-[width] ${gradeBarColor(course.grade)}`}
+          className={`h-full rounded-full transition-[width] ${gradeBarColor(numeric)}`}
           style={{ width: `${pct}%` }}
           role="presentation"
           aria-hidden
@@ -90,7 +86,12 @@ function PanelSkeleton() {
   );
 }
 
-export function StudentGradePanel({ student, grades, loading, displayMode = 'letter' }: StudentGradePanelProps) {
+export function StudentGradePanel({
+  student,
+  grades,
+  loading,
+  displayMode = 'letter',
+}: StudentGradePanelProps) {
   if (loading) {
     return <PanelSkeleton />;
   }
@@ -129,7 +130,10 @@ export function StudentGradePanel({ student, grades, loading, displayMode = 'let
           ))
         ) : (
           <div className="rounded-lg border border-dashed bg-muted/30 p-4 text-center">
-            <p className="text-sm text-muted-foreground" data-testid={`student-grade-panel-empty-${student.id}`}>
+            <p
+              className="text-sm text-muted-foreground"
+              data-testid={`student-grade-panel-empty-${student.id}`}
+            >
               No grades yet
             </p>
             <Link

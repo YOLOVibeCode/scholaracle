@@ -15,7 +15,9 @@ function fakeResponse(body: unknown, status = 200): Response {
     statusText: isOk ? 'OK' : 'Error',
     type: 'basic' as ResponseType,
     url: '',
-    clone: function () { return this as Response; },
+    clone: function () {
+      return this as Response;
+    },
     body: null,
     bodyUsed: false,
     arrayBuffer: () => Promise.resolve(new ArrayBuffer(0)),
@@ -61,7 +63,7 @@ describe('studentsApi', () => {
 
       expect(fetchSpy).toHaveBeenCalledWith(
         `${BASE}/students`,
-        expect.objectContaining({ method: 'GET' }),
+        expect.objectContaining({ method: 'GET' })
       );
       expect(result).toEqual(students);
     });
@@ -69,7 +71,9 @@ describe('studentsApi', () => {
     it('rejects when the request fails', async () => {
       fetchSpy.mockRejectedValue(new Error('Network error'));
 
-      await expect(studentsApi.getAll()).rejects.toThrow('Unable to reach the server. Check your connection and try again.');
+      await expect(studentsApi.getAll()).rejects.toThrow(
+        'Unable to reach the server. Check your connection and try again.'
+      );
     });
   });
 
@@ -92,7 +96,7 @@ describe('studentsApi', () => {
 
       expect(fetchSpy).toHaveBeenCalledWith(
         `${BASE}/students/stu-42`,
-        expect.objectContaining({ method: 'GET' }),
+        expect.objectContaining({ method: 'GET' })
       );
       expect(result).toEqual(student);
     });
@@ -100,7 +104,9 @@ describe('studentsApi', () => {
     it('rejects when the request fails', async () => {
       fetchSpy.mockRejectedValue(new Error('Not found'));
 
-      await expect(studentsApi.getById('missing')).rejects.toThrow('Unable to reach the server. Check your connection and try again.');
+      await expect(studentsApi.getById('missing')).rejects.toThrow(
+        'Unable to reach the server. Check your connection and try again.'
+      );
     });
   });
 
@@ -121,7 +127,7 @@ describe('studentsApi', () => {
         expect.objectContaining({
           method: 'POST',
           body: JSON.stringify(newStudent),
-        }),
+        })
       );
       expect(result).toEqual(created);
     });
@@ -129,7 +135,9 @@ describe('studentsApi', () => {
     it('rejects when the request fails', async () => {
       fetchSpy.mockRejectedValue(new Error('Validation error'));
 
-      await expect(studentsApi.create({ name: 'Fail' })).rejects.toThrow('Unable to reach the server. Check your connection and try again.');
+      await expect(studentsApi.create({ name: 'Fail' })).rejects.toThrow(
+        'Unable to reach the server. Check your connection and try again.'
+      );
     });
   });
 
@@ -156,7 +164,7 @@ describe('studentsApi', () => {
         expect.objectContaining({
           method: 'PUT',
           body: JSON.stringify(updates),
-        }),
+        })
       );
       expect(result).toEqual(updated);
     });
@@ -164,7 +172,9 @@ describe('studentsApi', () => {
     it('rejects when the request fails', async () => {
       fetchSpy.mockRejectedValue(new Error('Update failed'));
 
-      await expect(studentsApi.update('stu-1', { name: 'Nope' })).rejects.toThrow('Unable to reach the server. Check your connection and try again.');
+      await expect(studentsApi.update('stu-1', { name: 'Nope' })).rejects.toThrow(
+        'Unable to reach the server. Check your connection and try again.'
+      );
     });
   });
 
@@ -180,7 +190,7 @@ describe('studentsApi', () => {
 
       expect(fetchSpy).toHaveBeenCalledWith(
         `${BASE}/students/stu-1`,
-        expect.objectContaining({ method: 'DELETE' }),
+        expect.objectContaining({ method: 'DELETE' })
       );
       expect(result).toBe(true);
     });
@@ -188,7 +198,9 @@ describe('studentsApi', () => {
     it('rejects when the request fails', async () => {
       fetchSpy.mockRejectedValue(new Error('Delete failed'));
 
-      await expect(studentsApi.delete('stu-1')).rejects.toThrow('Unable to reach the server. Check your connection and try again.');
+      await expect(studentsApi.delete('stu-1')).rejects.toThrow(
+        'Unable to reach the server. Check your connection and try again.'
+      );
     });
   });
 
@@ -214,7 +226,7 @@ describe('studentsApi', () => {
 
       expect(fetchSpy).toHaveBeenCalledWith(
         `${BASE}/students/stu-1/grade-history`,
-        expect.objectContaining({ method: 'GET' }),
+        expect.objectContaining({ method: 'GET' })
       );
       expect(result).toEqual(body);
     });
@@ -226,7 +238,7 @@ describe('studentsApi', () => {
 
       expect(fetchSpy).toHaveBeenCalledWith(
         `${BASE}/students/stu-1/grade-history?course=course-abc`,
-        expect.any(Object),
+        expect.any(Object)
       );
     });
 
@@ -251,7 +263,9 @@ describe('studentsApi', () => {
     it('rejects when the request fails', async () => {
       fetchSpy.mockRejectedValue(new Error('Network error'));
 
-      await expect(studentsApi.getGradeHistory('stu-1')).rejects.toThrow('Unable to reach the server. Check your connection and try again.');
+      await expect(studentsApi.getGradeHistory('stu-1')).rejects.toThrow(
+        'Unable to reach the server. Check your connection and try again.'
+      );
     });
   });
 
@@ -267,7 +281,7 @@ describe('studentsApi', () => {
 
       expect(fetchSpy).toHaveBeenCalledWith(
         `${BASE}/students/stu-1/grade-history?before=2025-07-01`,
-        expect.objectContaining({ method: 'DELETE' }),
+        expect.objectContaining({ method: 'DELETE' })
       );
     });
 
@@ -278,6 +292,39 @@ describe('studentsApi', () => {
 
       const url = (fetchSpy.mock.calls[0] as unknown[])[0] as string;
       expect(url).toContain('before=2024-12-31');
+    });
+  });
+
+  describe('getGrades', () => {
+    it('copies officialGrade onto grade so the dashboard has a finite percent', async () => {
+      fetchSpy.mockResolvedValue(
+        fakeResponse({
+          studentId: 'stu-1',
+          studentName: 'Amy',
+          overallGPA: 90,
+          atRiskCourses: 0,
+          courseGrades: [
+            {
+              courseExternalId: 'c1',
+              courseName: 'Biology',
+              officialGrade: 91.5,
+              letterGrade: 'A-',
+            },
+            {
+              courseExternalId: 'c2',
+              courseName: 'Choir',
+              officialGrade: null,
+              letterGrade: 'P',
+            },
+          ],
+        })
+      );
+
+      const result = await studentsApi.getGrades('stu-1');
+
+      expect(result?.courseGrades[0]?.grade).toBe(91.5);
+      expect(result?.courseGrades[1]?.grade).toBeNull();
+      expect(result?.courseGrades[1]?.letterGrade).toBe('P');
     });
   });
 });

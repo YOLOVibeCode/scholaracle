@@ -11,7 +11,7 @@ import { canManagePeople } from '@/lib/sharing/access';
 import { useAsyncData } from '@/lib/hooks';
 import { ErrorDisplay, LoadingSkeleton } from '@/components/common';
 import { StudentGradeStripRow } from '@/components/dashboard/StudentGradeStripRow';
-import { ActionBoard } from '@/components/dashboard/students/ActionBoard';
+import { HouseholdActionBoards } from '@/components/dashboard/HouseholdActionBoards';
 import { AddStudentWizard } from '@/components/dashboard/AddStudentWizard';
 import { SetPasswordBanner } from '@/components/dashboard/SetPasswordBanner';
 import { PendingInvitesBanner } from '@/components/dashboard/sharing/PendingInvitesBanner';
@@ -38,10 +38,12 @@ export default function DashboardPage() {
   };
 
   const fetchStats = useCallback(() => dashboardApi.getStats(), []);
-  const { data: stats, isLoading, error, retry } = useAsyncData<IDashboardStats>(
-    fetchStats,
-    { retryCount: 2, retryDelay: 1000 }
-  );
+  const {
+    data: stats,
+    isLoading,
+    error,
+    retry,
+  } = useAsyncData<IDashboardStats>(fetchStats, { retryCount: 2, retryDelay: 1000 });
 
   const fetchStudentsAndGrades = useCallback(async () => {
     const students = await studentsApi.getAll();
@@ -49,10 +51,12 @@ export default function DashboardPage() {
     return { students, grades };
   }, []);
 
-  const { data: studentsAndGrades, isLoading: studentsSectionLoading, error: studentsSectionError, retry: studentsSectionRetry } = useAsyncData(
-    fetchStudentsAndGrades,
-    { retryCount: 2, retryDelay: 1000 }
-  );
+  const {
+    data: studentsAndGrades,
+    isLoading: studentsSectionLoading,
+    error: studentsSectionError,
+    retry: studentsSectionRetry,
+  } = useAsyncData(fetchStudentsAndGrades, { retryCount: 2, retryDelay: 1000 });
 
   const showOnboardingBanner =
     !onboardingDismissed &&
@@ -66,7 +70,9 @@ export default function DashboardPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 data-testid="dashboard-header" className="text-3xl font-bold tracking-tight">Dashboard</h1>
+        <h1 data-testid="dashboard-header" className="text-3xl font-bold tracking-tight">
+          Dashboard
+        </h1>
         <p className="text-gray-600 dark:text-gray-400">Welcome to Scholarmancy</p>
       </div>
 
@@ -74,7 +80,10 @@ export default function DashboardPage() {
       <PendingInvitesBanner />
 
       {showOnboardingBanner && (
-        <Card data-testid="onboarding-banner" className="border-blue-200 bg-blue-50/50 dark:border-blue-800 dark:bg-blue-900/20">
+        <Card
+          data-testid="onboarding-banner"
+          className="border-blue-200 bg-blue-50/50 dark:border-blue-800 dark:bg-blue-900/20"
+        >
           <CardContent className="pt-6 pb-6">
             <div className="flex flex-col items-center text-center gap-4">
               <div className="rounded-full bg-blue-100 p-3 dark:bg-blue-900/40">
@@ -83,7 +92,8 @@ export default function DashboardPage() {
               <div>
                 <h3 className="text-lg font-semibold mb-1">Welcome to Scholarmancy!</h3>
                 <p className="text-sm text-gray-600 dark:text-gray-400 max-w-md">
-                  Add your first student and connect their grade portal so you can track courses, grades, and alerts — all in one place.
+                  Add your first student and connect their grade portal so you can track courses,
+                  grades, and alerts — all in one place.
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -112,7 +122,9 @@ export default function DashboardPage() {
       )}
 
       {isLoading && !error && <LoadingSkeleton variant="dashboard" />}
-      {error && !isLoading && <ErrorDisplay error={error} title="Failed to load dashboard" onRetry={retry} />}
+      {error && !isLoading && (
+        <ErrorDisplay error={error} title="Failed to load dashboard" onRetry={retry} />
+      )}
       {!isLoading && !error && (
         <>
           <div data-testid="dashboard-grade-summary">
@@ -136,7 +148,11 @@ export default function DashboardPage() {
                   onClick={handleGradeDisplayToggle}
                   data-testid="grade-display-toggle"
                   aria-pressed={gradeDisplayMode === 'score'}
-                  aria-label={gradeDisplayMode === 'letter' ? 'Show numeric score; currently showing letter grade' : 'Show letter grade; currently showing score'}
+                  aria-label={
+                    gradeDisplayMode === 'letter'
+                      ? 'Show numeric score; currently showing letter grade'
+                      : 'Show letter grade; currently showing score'
+                  }
                 >
                   {gradeDisplayMode === 'letter' ? 'Show score' : 'Show letter'}
                 </Button>
@@ -147,7 +163,14 @@ export default function DashboardPage() {
                 {[1, 2, 3].map((i) => (
                   <StudentGradeStripRow
                     key={i}
-                    student={{ id: '', userId: '', name: '…', grade: '', access: 'owner', peopleCount: 1 }}
+                    student={{
+                      id: '',
+                      userId: '',
+                      name: '…',
+                      grade: '',
+                      access: 'owner',
+                      peopleCount: 1,
+                    }}
                     grades={null}
                     loading
                     displayMode={gradeDisplayMode}
@@ -166,30 +189,42 @@ export default function DashboardPage() {
                 </CardContent>
               </Card>
             )}
-            {!studentsSectionLoading && !studentsSectionError && studentsAndGrades && studentsAndGrades.students.length > 0 && (
-              <div className="flex flex-col gap-2" data-testid="dashboard-grade-strip">
-                {studentsAndGrades.students.map((student, i) => (
-                  <StudentGradeStripRow
-                    key={student.id}
-                    student={student}
-                    grades={studentsAndGrades.grades[i] ?? null}
-                    displayMode={gradeDisplayMode}
-                  />
-                ))}
-              </div>
-            )}
-            {!studentsSectionLoading && !studentsSectionError && studentsAndGrades && studentsAndGrades.students.length === 0 && (
-              <Card>
-                <CardContent className="flex flex-col items-center py-8 text-center">
-                  <Plug className="h-8 w-8 text-muted-foreground mb-2" />
-                  <p className="text-sm text-muted-foreground mb-3">Add students to see their grades here.</p>
-                  <Button size="sm" onClick={() => setWizardOpen(true)} data-testid="grade-summary-add-student">
-                    <Plus className="mr-2 h-4 w-4" />
-                    Add student
-                  </Button>
-                </CardContent>
-              </Card>
-            )}
+            {!studentsSectionLoading &&
+              !studentsSectionError &&
+              studentsAndGrades &&
+              studentsAndGrades.students.length > 0 && (
+                <div className="flex flex-col gap-2" data-testid="dashboard-grade-strip">
+                  {studentsAndGrades.students.map((student, i) => (
+                    <StudentGradeStripRow
+                      key={student.id}
+                      student={student}
+                      grades={studentsAndGrades.grades[i] ?? null}
+                      displayMode={gradeDisplayMode}
+                    />
+                  ))}
+                </div>
+              )}
+            {!studentsSectionLoading &&
+              !studentsSectionError &&
+              studentsAndGrades &&
+              studentsAndGrades.students.length === 0 && (
+                <Card>
+                  <CardContent className="flex flex-col items-center py-8 text-center">
+                    <Plug className="h-8 w-8 text-muted-foreground mb-2" />
+                    <p className="text-sm text-muted-foreground mb-3">
+                      Add students to see their grades here.
+                    </p>
+                    <Button
+                      size="sm"
+                      onClick={() => setWizardOpen(true)}
+                      data-testid="grade-summary-add-student"
+                    >
+                      <Plus className="mr-2 h-4 w-4" />
+                      Add student
+                    </Button>
+                  </CardContent>
+                </Card>
+              )}
           </div>
 
           <div className="grid gap-4 md:grid-cols-2">
@@ -202,7 +237,11 @@ export default function DashboardPage() {
                 {stats?.recentAlerts && stats.recentAlerts.length > 0 ? (
                   <div className="space-y-2" data-testid="dashboard-alerts-list">
                     {stats.recentAlerts.map((alert) => (
-                      <div key={alert.id} className="text-sm" data-testid={`dashboard-alert-${alert.id}`}>
+                      <div
+                        key={alert.id}
+                        className="text-sm"
+                        data-testid={`dashboard-alert-${alert.id}`}
+                      >
                         <p className="font-medium">{alert.message}</p>
                         <p className="text-xs text-gray-600 dark:text-gray-400">
                           {new Date(alert.createdAt).toLocaleDateString()}
@@ -211,7 +250,12 @@ export default function DashboardPage() {
                     ))}
                   </div>
                 ) : (
-                  <p className="text-sm text-gray-600 dark:text-gray-400" data-testid="dashboard-alerts-empty">No alerts yet</p>
+                  <p
+                    className="text-sm text-gray-600 dark:text-gray-400"
+                    data-testid="dashboard-alerts-empty"
+                  >
+                    No alerts yet
+                  </p>
                 )}
               </CardContent>
             </Card>
@@ -226,13 +270,13 @@ export default function DashboardPage() {
                   <LoadingSkeleton variant="list" count={2} />
                 ) : studentsAndGrades.students.length > 0 ? (
                   <div data-testid="dashboard-deadlines-list">
-                    <ActionBoard
-                      studentId={studentsAndGrades.students[0].id}
-                      compact
-                    />
+                    <HouseholdActionBoards students={studentsAndGrades.students} compact />
                   </div>
                 ) : (
-                  <p className="text-sm text-gray-600 dark:text-gray-400" data-testid="dashboard-deadlines-empty">
+                  <p
+                    className="text-sm text-gray-600 dark:text-gray-400"
+                    data-testid="dashboard-deadlines-empty"
+                  >
                     Add a student to see their action board here.
                   </p>
                 )}

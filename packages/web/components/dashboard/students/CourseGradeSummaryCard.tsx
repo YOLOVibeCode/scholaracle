@@ -5,6 +5,11 @@ import type { ICourseGrade, ICourseAssignment } from '@/lib/api/students';
 import { GradeTrendChart } from './GradeTrendChart';
 import { gradeTextColor } from '@/lib/grade-colors';
 import { SourceTag } from '@/components/dashboard/SourceTag';
+import {
+  courseNumericGrade,
+  formatCourseGradePrimary,
+  formatCourseGradeSecondary,
+} from '@/lib/grade-display';
 
 export interface CourseGradeSummaryCardProps {
   course: ICourseGrade;
@@ -70,6 +75,9 @@ export function CourseGradeSummaryCard({ course, studentId }: CourseGradeSummary
         ? 'Declining'
         : 'Stable';
   const factors = sortByImpact(course.assignments);
+  const numeric = courseNumericGrade(course);
+  const primary = formatCourseGradePrimary(course, 'letter');
+  const secondary = formatCourseGradeSecondary(course, 'letter');
 
   return (
     <div className="space-y-4" data-testid="course-grade-summary-card">
@@ -80,13 +88,13 @@ export function CourseGradeSummaryCard({ course, studentId }: CourseGradeSummary
         </h2>
         <div className="flex flex-wrap items-baseline gap-4">
           <span
-            className={`text-3xl font-bold tabular-nums ${gradeTextColor(course.grade)}`}
+            className={`text-3xl font-bold tabular-nums ${gradeTextColor(numeric)}`}
             data-testid="course-letter-grade"
           >
-            {course.letterGrade}
+            {primary}
           </span>
           <span className="text-muted-foreground">
-            <span className="tabular-nums">{course.grade}%</span>
+            {secondary ? <span className="tabular-nums">{secondary}</span> : null}
             <span className="ml-2 text-sm">· {trendLabel}</span>
           </span>
           {course.riskLevel !== 'none' && (
@@ -125,8 +133,8 @@ export function CourseGradeSummaryCard({ course, studentId }: CourseGradeSummary
         {factors.length > 0 ? (
           <>
             <p className="mb-2 text-xs text-muted-foreground">
-              Factors affecting this grade (most impactful first). Data may be combined from multiple
-              sources (e.g. grade book and Google Classroom).
+              Factors affecting this grade (most impactful first). Data may be combined from
+              multiple sources (e.g. grade book and Google Classroom).
             </p>
             <ul className="space-y-2 text-sm">
               {factors.map((a) => (

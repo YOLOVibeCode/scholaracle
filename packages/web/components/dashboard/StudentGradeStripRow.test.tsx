@@ -4,8 +4,45 @@
 import '@testing-library/jest-dom';
 import { render, screen } from '@testing-library/react';
 import { StudentGradeStripRow } from './StudentGradeStripRow';
+import type { ICourseGrade, IStudent, IStudentGradesResponse } from '@/lib/api/students';
 
-const base = { id: 's-amy', userId: 'u-owner', name: 'Amy', grade: '10', peopleCount: 1 };
+const base: IStudent = {
+  id: 's-amy',
+  userId: 'u-owner',
+  name: 'Amy',
+  grade: '10',
+  peopleCount: 1,
+  access: 'owner',
+};
+
+function course(overrides: Partial<ICourseGrade>): ICourseGrade {
+  return {
+    courseExternalId: 'c-bio',
+    courseName: 'Biology',
+    officialGrade: null,
+    letterGrade: null,
+    totalAssignments: 0,
+    gradedAssignments: 0,
+    missingAssignments: 0,
+    lateAssignments: 0,
+    totalPointsPossible: 0,
+    totalPointsEarned: 0,
+    recentTrend: 'stable',
+    riskLevel: 'none',
+    assignments: [],
+    ...overrides,
+  };
+}
+
+function grades(courses: readonly ICourseGrade[]): IStudentGradesResponse {
+  return {
+    studentId: base.id,
+    studentName: base.name,
+    overallGPA: 0,
+    courseGrades: courses,
+    atRiskCourses: 0,
+  };
+}
 
 describe('StudentGradeStripRow sharing badge', () => {
   it('shows "Shared with you · by <inviter>" from the list item itself', () => {
@@ -34,5 +71,33 @@ describe('StudentGradeStripRow sharing badge', () => {
 
     rerender(<StudentGradeStripRow student={{ ...base, access: 'owner' }} grades={null} />);
     expect(screen.queryByTestId('shared-with-you')).not.toBeInTheDocument();
+  });
+});
+
+describe('StudentGradeStripRow missing percents', () => {
+  it('shows the letter and never prints undefined% when the portal sent no number', () => {
+    render(
+      <StudentGradeStripRow
+        student={base}
+        grades={grades([course({ letterGrade: 'A-', officialGrade: null })])}
+      />
+    );
+    const cell = screen.getByTestId('strip-row-grade-c-bio');
+    expect(cell).toHaveTextContent('A-');
+    expect(cell).not.toHaveTextContent('undefined');
+    expect(cell).not.toHaveTextContent('%');
+  });
+
+  it('shows an em dash when the course has neither a letter nor a percent', () => {
+    render(
+      <StudentGradeStripRow
+        student={base}
+        grades={grades([course({ letterGrade: null, officialGrade: null })])}
+      />
+    );
+    const cell = screen.getByTestId('strip-row-grade-c-bio');
+    expect(cell).toHaveTextContent('—');
+    expect(cell).not.toHaveTextContent('undefined');
+    expect(cell).not.toHaveTextContent('%');
   });
 });
