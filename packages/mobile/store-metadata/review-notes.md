@@ -20,9 +20,10 @@ WHAT TO TRY
 3. Open Settings for Notifications, Plan & usage, Privacy, Terms, Support, Delete account and Sign out.
 
 SCHOOL PORTAL SYNC
-A real parent connects their school's portal once (Connect Portal: choose Canvas, Skyward or Aeries, enter the school's portal address and their school sign-in). Sync then opens the school's own sign-in page inside the app and reads that student's grades and assignments on the phone.
+A real parent connects their school's portal once (Connect Portal: choose Canvas, Skyward, Aeries or ParentSquare, enter the school's portal address and their school sign-in). Sync then opens the school's own sign-in page inside the app and reads that student's grades and assignments on the phone.
+Google sign-in does not work inside the app's browser. For Canvas, the parent uses Canvas's own email-and-password parent account (a pairing code from the student, entered on Canvas's page) or a Canvas access token stored only on the device.
 A sync cannot be completed without a real school account, which is why the demo household comes with data already loaded.
-The school portal username and password are stored only on the device (iOS Keychain / Android Keystore). They are never sent to our servers.
+The school portal username, password and Canvas token are stored only on the device (iOS Keychain / Android Keystore). They are never sent to our servers.
 
 PAYMENTS
 The app has no in-app purchase and no purchase screen. It shows no prices, no plan picker and no checkout. It does not use StoreKit or Google Play Billing. The app is free and shows the plan the account already has (Settings > Plan & usage, read-only).

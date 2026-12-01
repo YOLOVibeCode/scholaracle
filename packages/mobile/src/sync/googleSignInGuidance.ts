@@ -1,5 +1,5 @@
 import type { PortalProvider } from '../credentials/portalLoginStore';
-import type { ISignInPageState } from '@scholaracle/scraper-core';
+import { canvasPasswordLoginUrl, type ISignInPageState } from '@scholaracle/scraper-core';
 
 export interface IGoogleSignInGuidance {
   readonly title: string;
@@ -25,7 +25,7 @@ export function googleSignInGuidance(
     return {
       title: `${providerName} sign-in not supported here`,
       body: 'Use your school’s own Canvas sign-in page with your parent email and password. Tap Open Canvas to continue there.',
-      openPortalUrl: portalBaseUrl,
+      openPortalUrl: canvasPasswordLoginUrl(portalBaseUrl),
     };
   }
 

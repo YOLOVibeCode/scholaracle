@@ -31,6 +31,8 @@ const {
   applyFakeSignInAdmin,
   buildFakeCodePage,
   buildFakeNewPasswordPage,
+  buildFakeCanvasPasswordPage,
+  buildFakeGoogleSignInPage,
   buildFakeSignInPage,
   createFakeSignInState,
   decideFakeSignIn,
@@ -337,6 +339,8 @@ async function handleRequest(req, res) {
         '<h1>Fake portals</h1><ul>' +
           '<li><a href="/fake-aeries/student/LoginParent.aspx">Aeries</a></li>' +
           `<li><a href="/skyward/login?next=${encodeURIComponent(skyNext)}">Skyward</a></li>` +
+          '<li><a href="/fake-canvas/login">Canvas (Google SSO)</a></li>' +
+          '<li><a href="/fake-canvas/login/canvas">Canvas parent password</a></li>' +
           '</ul>'
       );
       sendResponse(res, 200, page, 'text/html; charset=utf-8', cspState);
@@ -373,6 +377,21 @@ async function handleRequest(req, res) {
           `${COOKIE_AERIES_STU}=A; Path=/; HttpOnly; SameSite=Lax`,
         ],
       });
+      return;
+    }
+
+    if (
+      (pathname === '/fake-canvas' ||
+        pathname === '/fake-canvas/' ||
+        pathname === '/fake-canvas/login') &&
+      req.method === 'GET'
+    ) {
+      sendResponse(res, 200, buildFakeGoogleSignInPage(), 'text/html; charset=utf-8', cspState);
+      return;
+    }
+
+    if (pathname === '/fake-canvas/login/canvas' && req.method === 'GET') {
+      sendResponse(res, 200, buildFakeCanvasPasswordPage(), 'text/html; charset=utf-8', cspState);
       return;
     }
 

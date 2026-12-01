@@ -67,7 +67,26 @@ export type {
 
 // Canvas
 export * from './extractors/canvas/canvas-extractors';
-export { runCanvasRecipe } from './recipes/canvas-recipe';
+export { runCanvasRecipe, type IRunCanvasRecipeOptions } from './recipes/canvas-recipe';
+export {
+  canvasSubmissionFromAssignment,
+  pickCanvasObserveeId,
+  type ICanvasObservee,
+} from './recipes/canvasObservee';
+export {
+  portalSignInStartUrl,
+  canvasPasswordLoginUrl,
+  canvasParentAccountHint,
+  canvasObserverPairingSettingsUrl,
+  canvasPairingSafariHint,
+  canvasPairingHaveCodeHint,
+  portalOrigin,
+} from './login/portalSignInStartUrl';
+export {
+  startCanvasSessionFromToken,
+  type ICanvasSessionTokenInput,
+  type ICanvasSessionTokenResult,
+} from './login/canvasSessionToken';
 export {
   transformCanvasExtract,
   matchMaterialsToAssignments,

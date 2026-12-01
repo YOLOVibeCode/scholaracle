@@ -20,7 +20,10 @@ import {
   ActivityIndicator,
   Alert,
   Switch,
+  Linking,
+  Modal,
 } from 'react-native';
+import { WebView } from 'react-native-webview';
 import {
   ADAPTER_IDS,
   buildCredentialKey,
@@ -34,6 +37,13 @@ import { registerHouseholdBinding } from '../sources/registerHouseholdBinding';
 import { extractHostname } from '../utils/urlNormalize';
 import type { ISourceInvitePayload } from '@scholaracle/contracts';
 import { connectSourceInitialState } from '../install/connectSourceInitialState';
+import {
+  canvasObserverPairingSettingsUrl,
+  canvasPairingHaveCodeHint,
+  canvasPairingSafariHint,
+  canvasParentAccountHint,
+  canvasPasswordLoginUrl,
+} from '@scholaracle/scraper-core';
 
 type Provider = 'canvas' | 'skyward' | 'aeries' | 'parent-square';
 
@@ -103,7 +113,10 @@ export function ConnectSourceScreen({
   const [urlError, setUrlError] = useState<string | null>(null);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [credentialMode, setCredentialMode] = useState<'choose' | 'password' | 'other'>('choose');
+  const [credentialMode, setCredentialMode] = useState<
+    'choose' | 'password' | 'other' | 'token' | 'pairing'
+  >('choose');
+  const [showParentSignup, setShowParentSignup] = useState(false);
   const [fillEnabled, setFillEnabled] = useState(false);
   const [deviceCanUnlock, setDeviceCanUnlock] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -162,7 +175,11 @@ export function ConnectSourceScreen({
 
   const handleSaveCredentials = async (): Promise<void> => {
     if (!selectedProvider) return;
-    if (credentialMode !== 'other' && (!username.trim() || !password.trim())) {
+    if (credentialMode === 'token' && !password.trim()) {
+      Alert.alert('Missing token', 'Paste the Canvas access token from Account → Settings.');
+      return;
+    }
+    if (credentialMode === 'password' && (!username.trim() || !password.trim())) {
       Alert.alert('Missing fields', 'Please enter both username and password.');
       return;
     }
@@ -180,13 +197,18 @@ export function ConnectSourceScreen({
 
     setIsSaving(true);
     try {
+      const loginMethod =
+        credentialMode === 'other' ? 'other' : credentialMode === 'token' ? 'token' : 'password';
       const credential: IPortalLogin = {
-        username: username.trim(),
+        username: credentialMode === 'token' ? 'token' : username.trim(),
         password: credentialMode === 'other' ? '' : password,
         baseUrl: portalUrl,
         provider: selectedProvider.id,
-        loginMethod: credentialMode === 'other' ? 'other' : 'password',
-        fillEnabled: credentialMode === 'password' && fillEnabled && deviceCanUnlock,
+        loginMethod,
+        fillEnabled:
+          (credentialMode === 'password' || credentialMode === 'token') &&
+          fillEnabled &&
+          deviceCanUnlock,
       };
 
       // Store credentials in Keychain — never sent to server
@@ -239,219 +261,319 @@ export function ConnectSourceScreen({
     }
   };
 
+  const openPairingInSafari = (): void => {
+    const url = canvasObserverPairingSettingsUrl(portalUrl);
+    void Linking.openURL(url).catch(() => {
+      Alert.alert('Could not open Safari', 'Open Canvas in Safari, then Account → Settings.');
+    });
+  };
+
   return (
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={styles.content}
-      // Without this the first tap on Next/Save only dismisses the keyboard.
-      keyboardShouldPersistTaps="handled"
-    >
-      <View style={styles.header}>
-        <TouchableOpacity onPress={onCancel}>
-          <Text style={styles.cancelText}>Cancel</Text>
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>Connect Portal</Text>
-        <View style={{ width: 60 }} />
-      </View>
-
-      {step === 'provider' && (
-        <View>
-          <Text style={styles.stepTitle}>Select your school system</Text>
-          {PROVIDERS.map((p) => (
-            <TouchableOpacity
-              key={p.id}
-              style={styles.providerCard}
-              onPress={() => handleSelectProvider(p)}
-              testID={`button-provider-${p.id}`}
-            >
-              <Text style={styles.providerName}>{p.name}</Text>
-              <Text style={styles.chevron}>›</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-      )}
-
-      {step === 'url' && selectedProvider && (
-        <View>
-          <Text style={styles.stepTitle}>Enter your {selectedProvider.name} URL</Text>
-          <Text style={styles.stepHint}>This is the web address you use to log in at school.</Text>
-          <TextInput
-            style={styles.input}
-            value={portalUrl}
-            onChangeText={(text): void => {
-              setPortalUrl(text);
-              setUrlError(null);
-            }}
-            autoCapitalize="none"
-            autoCorrect={false}
-            keyboardType="url"
-            returnKeyType="next"
-            // The field starts as a template URL; select it so typing replaces it
-            // instead of leaving the template's tail after the cursor.
-            selectTextOnFocus
-            onSubmitEditing={handleUrlNext}
-            testID="input-connect-url"
-          />
-          {urlError && (
-            <Text style={styles.urlError} testID="url-error">
-              {urlError}
-            </Text>
-          )}
-          <TouchableOpacity
-            style={styles.button}
-            onPress={handleUrlNext}
-            testID="button-connect-url-next"
-          >
-            <Text style={styles.buttonText}>Next</Text>
+    <>
+      <ScrollView
+        style={styles.container}
+        contentContainerStyle={styles.content}
+        // Without this the first tap on Next/Save only dismisses the keyboard.
+        keyboardShouldPersistTaps="handled"
+      >
+        <View style={styles.header}>
+          <TouchableOpacity onPress={onCancel}>
+            <Text style={styles.cancelText}>Cancel</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={styles.back} onPress={() => setStep('provider')}>
-            <Text style={styles.backText}>← Back</Text>
-          </TouchableOpacity>
+          <Text style={styles.headerTitle}>Connect Portal</Text>
+          <View style={{ width: 60 }} />
         </View>
-      )}
 
-      {step === 'child' && (
-        <View>
-          <Text style={styles.stepTitle}>Which child?</Text>
-          <Text style={styles.stepHint}>
-            This portal login will sync data for the child you pick.
-          </Text>
-          {householdStudents.length === 0 ? (
-            <Text style={styles.stepHint}>
-              No students yet. Add a child from the student list first.
-            </Text>
-          ) : (
-            householdStudents.map((s) => (
+        {step === 'provider' && (
+          <View>
+            <Text style={styles.stepTitle}>Select your school system</Text>
+            {PROVIDERS.map((p) => (
               <TouchableOpacity
-                key={s.id}
+                key={p.id}
                 style={styles.providerCard}
-                onPress={() => handleSelectChild(s)}
-                testID={`connect-child-${s.id}`}
+                onPress={() => handleSelectProvider(p)}
+                testID={`button-provider-${p.id}`}
               >
-                <Text style={styles.providerName}>{s.name}</Text>
+                <Text style={styles.providerName}>{p.name}</Text>
                 <Text style={styles.chevron}>›</Text>
               </TouchableOpacity>
-            ))
-          )}
-          <TouchableOpacity style={styles.back} onPress={() => setStep('url')}>
-            <Text style={styles.backText}>← Back</Text>
-          </TouchableOpacity>
-        </View>
-      )}
-
-      {step === 'credentials' && selectedProvider && (
-        <View>
-          <Text style={styles.stepTitle}>Sign in to {selectedProvider.name}</Text>
-          {selectedStudent ? (
-            <Text style={styles.stepHint} testID="connect-selected-child">
-              Child: {selectedStudent.name}
-            </Text>
-          ) : null}
-          {initial.urlLocked ? <Text style={styles.stepHint}>{portalUrl}</Text> : null}
-          <View style={styles.securityBadge}>
-            <Text style={styles.securityText}>
-              🔒 Your credentials are stored only on this device — never sent to our servers.
-            </Text>
+            ))}
           </View>
+        )}
 
-          {credentialMode === 'choose' ? (
-            <>
-              <TouchableOpacity
-                style={styles.providerCard}
-                onPress={() => setCredentialMode('password')}
-                testID="button-connect-password-login"
-              >
-                <Text style={styles.providerName}>Email and password</Text>
-                <Text style={styles.chevron}>›</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.providerCard}
-                onPress={() => setCredentialMode('other')}
-                testID="button-connect-sso-login"
-              >
-                <Text style={styles.providerName}>
-                  I sign in another way (Google, Microsoft, Clever)
-                </Text>
-                <Text style={styles.chevron}>›</Text>
-              </TouchableOpacity>
-            </>
-          ) : (
-            <>
-              <Text style={styles.label}>Username / Email</Text>
-              <TextInput
-                style={styles.input}
-                value={username}
-                onChangeText={setUsername}
-                autoCapitalize="none"
-                keyboardType="email-address"
-                returnKeyType="next"
-                placeholder="your.email@school.edu"
-                placeholderTextColor="#999"
-                testID="input-connect-username"
-              />
+        {step === 'url' && selectedProvider && (
+          <View>
+            <Text style={styles.stepTitle}>Enter your {selectedProvider.name} URL</Text>
+            <Text style={styles.stepHint}>
+              This is the web address you use to log in at school.
+            </Text>
+            <TextInput
+              style={styles.input}
+              value={portalUrl}
+              onChangeText={(text): void => {
+                setPortalUrl(text);
+                setUrlError(null);
+              }}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="url"
+              returnKeyType="next"
+              // The field starts as a template URL; select it so typing replaces it
+              // instead of leaving the template's tail after the cursor.
+              selectTextOnFocus
+              onSubmitEditing={handleUrlNext}
+              testID="input-connect-url"
+            />
+            {urlError && (
+              <Text style={styles.urlError} testID="url-error">
+                {urlError}
+              </Text>
+            )}
+            <TouchableOpacity
+              style={styles.button}
+              onPress={handleUrlNext}
+              testID="button-connect-url-next"
+            >
+              <Text style={styles.buttonText}>Next</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.back} onPress={() => setStep('provider')}>
+              <Text style={styles.backText}>← Back</Text>
+            </TouchableOpacity>
+          </View>
+        )}
 
-              {credentialMode === 'password' ? (
-                <>
-                  <Text style={styles.label}>Password</Text>
-                  <TextInput
-                    style={styles.input}
-                    value={password}
-                    onChangeText={setPassword}
-                    secureTextEntry
-                    returnKeyType="done"
-                    onSubmitEditing={handleSaveCredentials}
-                    placeholder="••••••••"
-                    placeholderTextColor="#999"
-                    testID="input-connect-password"
-                  />
-                  <View style={styles.fillRow}>
-                    <Text style={styles.fillLabel}>Sign in for me after Face ID</Text>
-                    <Switch
-                      value={fillEnabled}
-                      onValueChange={setFillEnabled}
-                      disabled={!deviceCanUnlock}
-                      testID="switch-connect-fill"
-                    />
-                  </View>
-                  {!deviceCanUnlock ? (
-                    <Text style={styles.stepHint}>
-                      Turn on a phone passcode to use automatic sign-in.
-                    </Text>
-                  ) : null}
-                </>
-              ) : (
-                <Text style={styles.stepHint}>
-                  You will sign in through your school&apos;s SSO inside the app. No password is
-                  saved.
-                </Text>
-              )}
-
-              <TouchableOpacity
-                style={[styles.button, isSaving && styles.buttonDisabled]}
-                onPress={handleSaveCredentials}
-                disabled={isSaving}
-                testID="button-connect-save"
-              >
-                {isSaving ? (
-                  <ActivityIndicator color="#fff" />
-                ) : (
-                  <Text style={styles.buttonText}>Save &amp; Connect</Text>
-                )}
-              </TouchableOpacity>
-              <TouchableOpacity style={styles.back} onPress={() => setCredentialMode('choose')}>
-                <Text style={styles.backText}>← Back</Text>
-              </TouchableOpacity>
-            </>
-          )}
-
-          {initial.urlLocked || credentialMode !== 'choose' ? null : (
+        {step === 'child' && (
+          <View>
+            <Text style={styles.stepTitle}>Which child?</Text>
+            <Text style={styles.stepHint}>
+              This portal login will sync data for the child you pick.
+            </Text>
+            {householdStudents.length === 0 ? (
+              <Text style={styles.stepHint}>
+                No students yet. Add a child from the student list first.
+              </Text>
+            ) : (
+              householdStudents.map((s) => (
+                <TouchableOpacity
+                  key={s.id}
+                  style={styles.providerCard}
+                  onPress={() => handleSelectChild(s)}
+                  testID={`connect-child-${s.id}`}
+                >
+                  <Text style={styles.providerName}>{s.name}</Text>
+                  <Text style={styles.chevron}>›</Text>
+                </TouchableOpacity>
+              ))
+            )}
             <TouchableOpacity style={styles.back} onPress={() => setStep('url')}>
               <Text style={styles.backText}>← Back</Text>
             </TouchableOpacity>
-          )}
+          </View>
+        )}
+
+        {step === 'credentials' && selectedProvider && (
+          <View>
+            <Text style={styles.stepTitle}>Sign in to {selectedProvider.name}</Text>
+            {selectedStudent ? (
+              <Text style={styles.stepHint} testID="connect-selected-child">
+                Child: {selectedStudent.name}
+              </Text>
+            ) : null}
+            {initial.urlLocked ? <Text style={styles.stepHint}>{portalUrl}</Text> : null}
+            <View style={styles.securityBadge}>
+              <Text style={styles.securityText}>
+                🔒 Your credentials are stored only on this device — never sent to our servers.
+              </Text>
+            </View>
+
+            {credentialMode === 'choose' ? (
+              <>
+                <TouchableOpacity
+                  style={styles.providerCard}
+                  onPress={() => setCredentialMode('password')}
+                  testID="button-connect-password-login"
+                >
+                  <Text style={styles.providerName}>Email and password</Text>
+                  <Text style={styles.chevron}>›</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.providerCard}
+                  onPress={() => setCredentialMode('other')}
+                  testID="button-connect-sso-login"
+                >
+                  <Text style={styles.providerName}>
+                    I sign in another way (Google, Microsoft, Clever)
+                  </Text>
+                  <Text style={styles.chevron}>›</Text>
+                </TouchableOpacity>
+                {selectedProvider.id === 'canvas' ? (
+                  <>
+                    <TouchableOpacity
+                      style={styles.providerCard}
+                      onPress={() => setCredentialMode('pairing')}
+                      testID="button-connect-canvas-pairing"
+                    >
+                      <Text style={styles.providerName}>I need a Canvas pairing code</Text>
+                      <Text style={styles.chevron}>›</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.providerCard}
+                      onPress={() => setCredentialMode('token')}
+                      testID="button-connect-canvas-token"
+                    >
+                      <Text style={styles.providerName}>I have a Canvas access token</Text>
+                      <Text style={styles.chevron}>›</Text>
+                    </TouchableOpacity>
+                  </>
+                ) : null}
+              </>
+            ) : credentialMode === 'pairing' ? (
+              <>
+                <Text style={styles.stepHint}>{canvasPairingSafariHint()}</Text>
+                <TouchableOpacity
+                  style={styles.button}
+                  onPress={openPairingInSafari}
+                  testID="button-canvas-pairing-safari"
+                >
+                  <Text style={styles.buttonText}>Get the code in Safari</Text>
+                </TouchableOpacity>
+                <Text style={styles.stepHint}>{canvasPairingHaveCodeHint(portalUrl)}</Text>
+                <TouchableOpacity
+                  style={styles.button}
+                  onPress={() => setShowParentSignup(true)}
+                  testID="button-canvas-pairing-have-code"
+                >
+                  <Text style={styles.buttonText}>I have the code</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.button}
+                  onPress={() => setCredentialMode('password')}
+                  testID="button-canvas-pairing-save-parent"
+                >
+                  <Text style={styles.buttonText}>Save parent email and password</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.back} onPress={() => setCredentialMode('choose')}>
+                  <Text style={styles.backText}>← Back</Text>
+                </TouchableOpacity>
+              </>
+            ) : (
+              <>
+                {credentialMode === 'token' ? null : (
+                  <>
+                    <Text style={styles.label}>Username / Email</Text>
+                    <TextInput
+                      style={styles.input}
+                      value={username}
+                      onChangeText={setUsername}
+                      autoCapitalize="none"
+                      keyboardType="email-address"
+                      returnKeyType="next"
+                      placeholder="your.email@school.edu"
+                      placeholderTextColor="#999"
+                      testID="input-connect-username"
+                    />
+                  </>
+                )}
+
+                {credentialMode === 'password' || credentialMode === 'token' ? (
+                  <>
+                    <Text style={styles.label}>
+                      {credentialMode === 'token' ? 'Canvas access token' : 'Password'}
+                    </Text>
+                    {credentialMode === 'token' ? (
+                      <Text style={styles.stepHint}>
+                        In Canvas, open Account → Settings → New Access Token. The token stays on
+                        this phone. A rejected token asks you to paste a new one.
+                      </Text>
+                    ) : null}
+                    <TextInput
+                      style={styles.input}
+                      value={password}
+                      onChangeText={setPassword}
+                      secureTextEntry
+                      returnKeyType="done"
+                      onSubmitEditing={handleSaveCredentials}
+                      placeholder="••••••••"
+                      placeholderTextColor="#999"
+                      testID="input-connect-password"
+                    />
+                    <View style={styles.fillRow}>
+                      <Text style={styles.fillLabel}>Sign in for me after Face ID</Text>
+                      <Switch
+                        value={fillEnabled}
+                        onValueChange={setFillEnabled}
+                        disabled={!deviceCanUnlock}
+                        testID="switch-connect-fill"
+                      />
+                    </View>
+                    {!deviceCanUnlock ? (
+                      <Text style={styles.stepHint}>
+                        Turn on a phone passcode to use automatic sign-in.
+                      </Text>
+                    ) : null}
+                  </>
+                ) : (
+                  <Text style={styles.stepHint}>
+                    {selectedProvider.id === 'canvas'
+                      ? canvasParentAccountHint(portalUrl)
+                      : "You will sign in through your school's SSO inside the app. No password is saved."}
+                  </Text>
+                )}
+
+                <TouchableOpacity
+                  style={[styles.button, isSaving && styles.buttonDisabled]}
+                  onPress={handleSaveCredentials}
+                  disabled={isSaving}
+                  testID="button-connect-save"
+                >
+                  {isSaving ? (
+                    <ActivityIndicator color="#fff" />
+                  ) : (
+                    <Text style={styles.buttonText}>Save &amp; Connect</Text>
+                  )}
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.back} onPress={() => setCredentialMode('choose')}>
+                  <Text style={styles.backText}>← Back</Text>
+                </TouchableOpacity>
+              </>
+            )}
+
+            {initial.urlLocked || credentialMode !== 'choose' ? null : (
+              <TouchableOpacity style={styles.back} onPress={() => setStep('url')}>
+                <Text style={styles.backText}>← Back</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        )}
+      </ScrollView>
+      <Modal
+        visible={showParentSignup}
+        animationType="slide"
+        onRequestClose={() => setShowParentSignup(false)}
+      >
+        <View style={styles.signupSheet}>
+          <View style={styles.signupHeader}>
+            <TouchableOpacity
+              onPress={() => setShowParentSignup(false)}
+              testID="button-canvas-parent-signup-done"
+            >
+              <Text style={styles.cancelText}>Done</Text>
+            </TouchableOpacity>
+            <Text style={styles.headerTitle}>Create parent account</Text>
+            <View style={{ width: 60 }} />
+          </View>
+          <Text style={styles.signupHint}>
+            Tap Parent of a Canvas User? Canvas asks for the code on that page. Then come back and
+            save the parent email and password.
+          </Text>
+          <WebView
+            source={{ uri: canvasPasswordLoginUrl(portalUrl) }}
+            style={styles.signupWebView}
+            testID="webview-canvas-parent-signup"
+          />
         </View>
-      )}
-    </ScrollView>
+      </Modal>
+    </>
   );
 }
 
@@ -522,4 +644,14 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   fillLabel: { flex: 1, fontSize: 15, color: '#1a1a2e', marginRight: 12 },
+  signupSheet: { flex: 1, backgroundColor: '#f8f9fa', paddingTop: 48 },
+  signupHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    marginBottom: 8,
+  },
+  signupHint: { fontSize: 14, color: '#6c757d', paddingHorizontal: 16, marginBottom: 12 },
+  signupWebView: { flex: 1 },
 });

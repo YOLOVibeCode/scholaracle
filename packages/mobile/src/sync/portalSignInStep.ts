@@ -25,11 +25,16 @@ function isFillableForm(kind: ISignInPageState['kind']): boolean {
   return kind === 'password-form' || kind === 'username-step' || kind === 'unknown-form';
 }
 
+function isGoogleSso(page: ISignInPageState): boolean {
+  return page.kind === 'other-sign-in' && page.identityProvider === 'google';
+}
+
 export function decideAfterProbe(input: IProbeDecisionInput): PortalSignInAction {
   const { page } = input;
 
   if (page.kind === 'not-sign-in') return 'readPortal';
-  if (page.kind === 'other-sign-in') return 'googleStop';
+  if (isGoogleSso(page)) return 'googleStop';
+  if (page.kind === 'other-sign-in') return 'showPage';
   if (page.kind === 'code-step') return 'codeStepShow';
   if (page.kind === 'new-password') return 'newPasswordPageShow';
 
@@ -63,7 +68,8 @@ export function decideAfterReprobe(input: IReprobeDecisionInput): PortalSignInAc
   const { page } = input;
 
   if (page.kind === 'not-sign-in') return 'readPortal';
-  if (page.kind === 'other-sign-in') return 'googleStop';
+  if (isGoogleSso(page)) return 'googleStop';
+  if (page.kind === 'other-sign-in') return 'showPage';
   if (page.kind === 'code-step') return 'codeStepShow';
   if (page.kind === 'new-password') return 'newPasswordPageShow';
 

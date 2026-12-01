@@ -1,0 +1,25 @@
+[
+  {
+    "id": 100,
+    "name": "Homework 1",
+    "due_at": "2026-09-04T23:59:59Z",
+    "points_possible": 10,
+    "description": "<p>Read chapter 1</p>",
+    "submission": [
+      {
+        "user_id": 42,
+        "workflow_state": "graded",
+        "late": false,
+        "missing": false,
+        "attachments": []
+      },
+      {
+        "user_id": 99,
+        "workflow_state": "unsubmitted",
+        "late": false,
+        "missing": true,
+        "attachments": []
+      }
+    ]
+  }
+]

@@ -16,10 +16,9 @@ import {
   extractCanvasToDoItems,
   extractCanvasUpcomingEvents,
   fetchCanvasCourses,
-  fetchCanvasObserveeUserIds,
+  fetchCanvasObservees,
   fetchCanvasCoursesForUser,
   fetchCanvasPlannerItems,
-  mergeCanvasApiCourseRows,
   mergeCanvasPlannerTodos,
   mergeCanvasPlannerEvents,
   isCanvasObserverEnrollment,
@@ -29,7 +28,9 @@ import {
   fetchCanvasCourseFiles,
   fetchCanvasAnnouncements,
   type ICanvasApiCourseRow,
+  type ICanvasBrowserAssignment,
 } from '../extractors/canvas/canvas-extractors';
+import { canvasSubmissionFromAssignment, pickCanvasObserveeId } from './canvasObservee';
 
 const DASHBOARD_USER_SELECTOR = '#global_nav_profile_link, [data-testid="global_nav_profile_link"]';
 
@@ -78,6 +79,56 @@ export function canvasSubmissionStatus(
   return undefined;
 }
 
+export interface IRunCanvasRecipeOptions {
+  readonly observeeUserId?: string;
+  readonly studentNameHint?: string;
+}
+
+function mapCanvasAssignments(
+  rawAssignments: readonly {
+    readonly id?: string;
+    readonly name: string;
+    readonly due_at?: string;
+    readonly points_possible?: number;
+    readonly submission?: unknown;
+    readonly description?: string;
+  }[],
+  observedUserId?: string
+): ICanvasBrowserAssignment[] {
+  const assignments: ICanvasBrowserAssignment[] = [];
+  for (const a of rawAssignments) {
+    const sub = canvasSubmissionFromAssignment(a, observedUserId);
+    const status = canvasSubmissionStatus(sub);
+    const attachments = (sub?.attachments ?? []).map((att) => ({
+      name: (att.display_name ?? att.filename ?? '') as string,
+      url: att.url as string | undefined,
+      contentType: att['content-type'] as string | undefined,
+    }));
+    const pts = a.points_possible;
+    const mapped: ICanvasBrowserAssignment = {
+      id: a.id ? String(a.id) : undefined,
+      name: (a.name as string) || '',
+      dueDate: a.due_at || undefined,
+      points: pts != null ? `${pts} pts` : undefined,
+      status,
+      description: a.description || undefined,
+      attachments: attachments.length > 0 ? attachments : undefined,
+    };
+    if (mapped.name) assignments.push(mapped);
+  }
+  return assignments;
+}
+
+async function loadCanvasCourseRows(
+  driver: IPageDriver,
+  observeeUserId: string | undefined
+): Promise<readonly ICanvasApiCourseRow[]> {
+  if (observeeUserId) {
+    return driver.evaluate(fetchCanvasCoursesForUser, observeeUserId);
+  }
+  return driver.evaluate(fetchCanvasCourses, '');
+}
+
 /**
  * Run the Canvas scrape recipe.
  *
@@ -87,29 +138,31 @@ export function canvasSubmissionStatus(
  */
 export async function runCanvasRecipe(
   driver: IPageDriver,
-  baseUrl: string
+  baseUrl: string,
+  options: IRunCanvasRecipeOptions = {}
 ): Promise<ICanvasBrowserExtract> {
   const cleanBaseUrl = baseUrl.replace(/\/$/, '');
 
-  // --- Dashboard ---
   await driver.goto(cleanBaseUrl, { waitUntil: 'networkidle' });
 
   const user = await driver.evaluate(extractCanvasUser, DASHBOARD_USER_SELECTOR);
+  const observees = await driver.evaluate(fetchCanvasObservees);
+  const observeeUserId = pickCanvasObserveeId(observees, {
+    observeeUserId: options.observeeUserId,
+    studentNameHint: options.studentNameHint,
+  });
+
   const domToDoItems = await driver.evaluate(extractCanvasToDoItems);
   const domUpcomingEvents = await driver.evaluate(extractCanvasUpcomingEvents);
-  const plannerRows = await driver.evaluate(fetchCanvasPlannerItems, cleanBaseUrl);
+  const plannerRows = await driver.evaluate(
+    fetchCanvasPlannerItems,
+    observeeUserId ? { observedUserId: observeeUserId } : {}
+  );
   const toDoItems = mergeCanvasPlannerTodos(domToDoItems, plannerRows);
   const upcomingEvents = mergeCanvasPlannerEvents(domUpcomingEvents, plannerRows);
 
-  const rawSelfCourses = await driver.evaluate(fetchCanvasCourses, cleanBaseUrl);
-  const observeeUserIds = await driver.evaluate(fetchCanvasObserveeUserIds);
-  let observeeMerged: ICanvasApiCourseRow[] = [];
-  for (const uid of observeeUserIds) {
-    const rows = await driver.evaluate(fetchCanvasCoursesForUser, uid);
-    observeeMerged = mergeCanvasApiCourseRows(observeeMerged, rows);
-  }
-  const observeeCourseIds = courseIdSetFromObserveeCourses(observeeMerged);
-  const rawCourses = mergeCanvasApiCourseRows(rawSelfCourses, observeeMerged);
+  const rawCourses = await loadCanvasCourseRows(driver, observeeUserId);
+  const observeeCourseIds = courseIdSetFromObserveeCourses(rawCourses);
 
   const courses: ICanvasBrowserCourse[] = [];
 
@@ -126,10 +179,6 @@ export async function runCanvasRecipe(
     const courseId = String(raw.id);
     const courseUrl = `${cleanBaseUrl}/courses/${courseId}`;
 
-    // Navigate to course page first (sets context for subsequent API calls).
-    // Only the origin context matters here, and Canvas SPA pages hold
-    // long-poll connections open, so never wait for networkidle — and a slow
-    // course page shouldn't kill the whole run.
     try {
       await driver.goto(courseUrl, { waitUntil: 'load', timeout: 30000 });
     } catch {
@@ -138,29 +187,8 @@ export async function runCanvasRecipe(
     }
     await driver.sleep(1500);
 
-    // Assignments
     const rawAssignments = await driver.evaluate(fetchCanvasCourseAssignments, courseId);
-    const assignments = rawAssignments
-      .map((a) => {
-        const sub = a.submission;
-        const status = canvasSubmissionStatus(sub);
-        const attachments = (sub?.attachments ?? []).map((att) => ({
-          name: (att.display_name ?? att.filename ?? '') as string,
-          url: att.url as string | undefined,
-          contentType: att['content-type'] as string | undefined,
-        }));
-        const pts = a.points_possible;
-        return {
-          id: a.id ? String(a.id) : undefined,
-          name: (a.name as string) || '',
-          dueDate: a.due_at || undefined,
-          points: pts != null ? `${pts} pts` : undefined,
-          status,
-          description: a.description || undefined,
-          attachments: attachments.length > 0 ? attachments : undefined,
-        };
-      })
-      .filter((a) => a.name);
+    const assignments = mapCanvasAssignments(rawAssignments, observeeUserId);
 
     // Teachers
     const rawTeacherDetails = await driver.evaluate(fetchCanvasCourseTeachers, courseId);
