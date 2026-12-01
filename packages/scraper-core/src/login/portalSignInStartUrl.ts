@@ -19,6 +19,27 @@ export function canvasParentAccountHint(baseUrl: string): string {
   );
 }
 
+/** Student Account → Settings, opened in Safari so Google sign-in works. */
+export function canvasObserverPairingSettingsUrl(baseUrl: string): string {
+  return `${portalOrigin(baseUrl)}/profile/settings`;
+}
+
+export function canvasPairingSafariHint(): string {
+  return (
+    'Google sign-in only works in Safari. Sign in as the student, then Account → Settings → ' +
+    'Pair with Observer. Copy the short code there. This app does not ask you for the code. ' +
+    'If Pair with Observer is missing, use a Canvas access token instead.'
+  );
+}
+
+export function canvasPairingHaveCodeHint(baseUrl: string): string {
+  const login = canvasPasswordLoginUrl(baseUrl);
+  return (
+    `Canvas asks for the code on its own Parent of a Canvas User page at ${login}. ` +
+    'After the parent account exists, save the parent email and password here — not the code.'
+  );
+}
+
 /**
  * First URL the in-app browser should open for this saved sign-in.
  * Canvas password and token logins start at /login/canvas so the page is not

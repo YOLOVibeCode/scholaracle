@@ -77,6 +77,9 @@ export {
   portalSignInStartUrl,
   canvasPasswordLoginUrl,
   canvasParentAccountHint,
+  canvasObserverPairingSettingsUrl,
+  canvasPairingSafariHint,
+  canvasPairingHaveCodeHint,
   portalOrigin,
 } from './login/portalSignInStartUrl';
 export {
