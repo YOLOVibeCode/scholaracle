@@ -35,9 +35,14 @@ async function studentRecipient(
   return recipient(login.email, hasPushDevice(login) ? loginId : undefined);
 }
 
+/** The alert type a parent's ladder reminder is: work past its due date and still open. */
+const PARENT_REMINDER_ALERT_TYPE = 'missing_assignment';
+
 /**
- * The account owner. The email goes to them as it always has; a push goes to their own
- * phone only when they chose push for this student and have not turned its alerts off.
+ * The account owner, as they set alerts for this student: nobody when they turned this
+ * student's alerts off or left missing work out of the types they want; otherwise the email
+ * when they kept email on (it is on unless they changed it) and a push to their own phone
+ * when they chose push.
  */
 async function parentRecipient(
   users: UserRepository,
@@ -47,8 +52,17 @@ async function parentRecipient(
   const owner = await findUser(users, ownerId);
   if (owner === null) return {};
   const prefs = effectiveOwnerAlertPrefs(student.ownerAlertPrefs);
-  const wantsPush = prefs.receiveAlerts && prefs.alertChannels.includes('push');
-  return recipient(owner.email, wantsPush && hasPushDevice(owner) ? ownerId : undefined);
+  if (!prefs.receiveAlerts) return {};
+  const types = prefs.alertTypes;
+  if (types !== undefined && types.length > 0 && !types.includes(PARENT_REMINDER_ALERT_TYPE)) {
+    return {};
+  }
+  const wantsEmail = prefs.alertChannels.includes('email');
+  const wantsPush = prefs.alertChannels.includes('push');
+  return recipient(
+    wantsEmail ? owner.email : undefined,
+    wantsPush && hasPushDevice(owner) ? ownerId : undefined
+  );
 }
 
 /**
