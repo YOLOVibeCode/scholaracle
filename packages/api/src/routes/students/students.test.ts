@@ -534,6 +534,98 @@ describe('Students API Routes', () => {
       ).toBe(false);
     });
 
+    it('counts Skyward missing work once and retires what Skyward stopped listing or a past term owns', async () => {
+      const createRes = await request(app)
+        .post('/api/students')
+        .set('Authorization', `Bearer ${testToken}`)
+        .send({ name: 'Casey Example', grade: 9 });
+      const studentId = createRes.body.id as string;
+      const userId =
+        (
+          await database.collection('users').findOne({ email: 'students@example.com' })
+        )?._id?.toString() ?? '';
+      const dayMs = 24 * 60 * 60 * 1000;
+      const ymd = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
+      const now = Date.now();
+      // Another provider's term dates the current semester; Skyward rows carry no term.
+      const semesterStart = ymd(now - 30 * dayMs);
+      await database.collection('slc_academic_terms').insertOne({
+        userId,
+        provider: 'canvas',
+        adapterId: 'canvas',
+        externalId: 'term-current',
+        deletedAt: null,
+        record: {
+          title: 'This semester',
+          startDate: semesterStart,
+          endDate: ymd(now + 60 * dayMs),
+        },
+      });
+      const latestSync = new Date(now - 60 * 60 * 1000);
+      const earlierSync = new Date(now - 8 * dayMs);
+      const skywardRow = (
+        externalId: string,
+        record: Record<string, unknown>,
+        observedAt: Date = latestSync
+      ): Record<string, unknown> => ({
+        userId,
+        studentId,
+        provider: 'skyward',
+        adapterId: 'skyward',
+        studentExternalId: 'stu-casey',
+        courseExternalId: 'skyward-course-ALG',
+        externalId,
+        observedAt,
+        deletedAt: null,
+        record,
+      });
+      const quizDue = ymd(now - 25 * dayMs);
+      const labDue = ymd(now - 20 * dayMs);
+      const essayDue = ymd(now - 50 * dayMs);
+      await database.collection('slc_assignments').insertMany([
+        skywardRow(`skyward-missing-unit-quiz-3-${quizDue}`, {
+          title: 'Unit Quiz',
+          status: 'missing',
+          dueAt: quizDue,
+        }),
+        skywardRow(`skyward-assign-3-unit-quiz-${quizDue}`, {
+          title: 'Unit Quiz',
+          status: 'missing',
+          dueAt: quizDue,
+          pointsPossible: 20,
+        }),
+        // Listed as missing a week ago; the latest sync no longer lists it (turned in).
+        skywardRow(
+          `skyward-missing-lab-report-3-${labDue}`,
+          { title: 'Lab Report', status: 'missing', dueAt: labDue },
+          earlierSync
+        ),
+        // Due before this semester started: last term's business.
+        skywardRow(`skyward-assign-3-old-essay-${essayDue}`, {
+          title: 'Old Essay',
+          status: 'missing',
+          dueAt: essayDue,
+        }),
+      ]);
+
+      const res = await request(app)
+        .get(`/api/students/${studentId}/action-board`)
+        .set('Authorization', `Bearer ${testToken}`);
+      expect(res.status).toBe(200);
+      const buckets = res.body.buckets as Array<{
+        id: string;
+        count: number;
+        items: Array<{ assignmentExternalId: string }>;
+      }>;
+      const idsIn = (bucket: string): string[] =>
+        buckets.find((b) => b.id === bucket)!.items.map((i) => i.assignmentExternalId);
+      expect(idsIn('needs_attention')).toEqual([`skyward-assign-3-unit-quiz-${quizDue}`]);
+      expect(idsIn('caught_up')).toContain(`skyward-assign-3-old-essay-${essayDue}`);
+      const allIds = buckets.flatMap((b) => b.items.map((i) => i.assignmentExternalId));
+      expect(allIds).not.toContain(`skyward-missing-unit-quiz-3-${quizDue}`);
+      expect(allIds).not.toContain(`skyward-missing-lab-report-3-${labDue}`);
+    });
+
     it('puts a need_help item in needs_attention even when only due soon, with askedForHelpAt and the note (R3)', async () => {
       const createRes = await request(app)
         .post('/api/students')
@@ -1154,6 +1246,75 @@ describe('Students API Routes', () => {
       expect(row.totalAssignments).toBe(0);
       expect(row.officialGrade).toBe(expectedPercent);
       expect(row.gradeSource).toBe('sis');
+    });
+
+    it('counts Skyward missing work once per course and not a past term’s', async () => {
+      const createRes = await request(app)
+        .post('/api/students')
+        .set('Authorization', `Bearer ${testToken}`)
+        .send({ name: 'Casey Example', grade: 9 });
+      const studentId = createRes.body.id as string;
+      const userId =
+        (
+          await database.collection('users').findOne({ email: 'students@example.com' })
+        )?._id?.toString() ?? '';
+      const dayMs = 24 * 60 * 60 * 1000;
+      const ymd = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
+      const now = Date.now();
+      await database.collection('slc_academic_terms').insertOne({
+        userId,
+        provider: 'canvas',
+        adapterId: 'canvas',
+        externalId: 'term-current',
+        deletedAt: null,
+        record: { startDate: ymd(now - 30 * dayMs), endDate: ymd(now + 60 * dayMs) },
+      });
+      await database.collection('slc_courses').insertOne({
+        userId,
+        provider: 'skyward',
+        adapterId: 'skyward',
+        externalId: 'skyward-course-ALG',
+        deletedAt: null,
+        record: { title: 'Algebra 1' },
+      });
+      const quizDue = ymd(now - 10 * dayMs);
+      const essayDue = ymd(now - 50 * dayMs);
+      const row = (externalId: string, title: string, dueAt: string): Record<string, unknown> => ({
+        userId,
+        studentId,
+        provider: 'skyward',
+        adapterId: 'skyward',
+        studentExternalId: 'stu-casey',
+        courseExternalId: 'skyward-course-ALG',
+        externalId,
+        observedAt: new Date(now - 60 * 60 * 1000),
+        deletedAt: null,
+        record: { title, status: 'missing', dueAt },
+      });
+      await database
+        .collection('slc_assignments')
+        .insertMany([
+          row(`skyward-missing-unit-quiz-3-${quizDue}`, 'Unit Quiz', quizDue),
+          row(`skyward-assign-3-unit-quiz-${quizDue}`, 'Unit Quiz', quizDue),
+          row(`skyward-assign-3-old-essay-${essayDue}`, 'Old Essay', essayDue),
+        ]);
+
+      const res = await request(app)
+        .get(`/api/students/${studentId}/grades`)
+        .set('Authorization', `Bearer ${testToken}`);
+
+      expect(res.status).toBe(200);
+      const course = (
+        res.body.courseGrades as Array<{
+          missingAssignments: number;
+          assignments: Array<{ externalId: string }>;
+        }>
+      )[0];
+      expect(course?.missingAssignments).toBe(1);
+      expect(course?.assignments.map((a) => a.externalId).sort()).toEqual([
+        `skyward-assign-3-old-essay-${essayDue}`,
+        `skyward-assign-3-unit-quiz-${quizDue}`,
+      ]);
     });
 
     it('returns a letter with a null percent when the snapshot has no numeric grade', async () => {

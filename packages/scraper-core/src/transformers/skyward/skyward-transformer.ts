@@ -99,6 +99,11 @@ function parseDate(dateStr: string): string {
   return dateStr;
 }
 
+/** One piece of work: course, title (letters and digits only) and due day. */
+function workKey(courseExtId: string, title: string, dueDateIso: string | undefined): string {
+  return `${courseExtId}|${title.toLowerCase().replace(/[^a-z0-9]+/g, '')}|${dueDateIso ?? ''}`;
+}
+
 function slugify(s: string): string {
   return (
     s
@@ -252,7 +257,26 @@ export function transformSkywardExtract(
     });
   }
 
-  // Missing assignments -> assignment (status: missing); set termExternalId for expiration
+  // Gradebook detail rows, resolved once: the missing list below folds into them.
+  const gradebook = extract.assignments.map((a) => {
+    const course = extract.courses.find(
+      (c) => c.period === a.period || slugify(c.name) === slugify(a.course)
+    );
+    const courseExtId = course
+      ? courseExtIdFor(course.period, course.name, course._cni)
+      : `skyward-course-${a.period}-${slugify(a.course)}`;
+    const dueDateIso = a.dueDate ? parseDate(a.dueDate) : undefined;
+    return { a, courseExtId, dueDateIso };
+  });
+  const gradebookIndexByWork = new Map<string, number>();
+  gradebook.forEach((g, i) => {
+    gradebookIndexByWork.set(workKey(g.courseExtId, g.a.title, g.dueDateIso), i);
+  });
+  /** Gradebook rows the missing list also names. */
+  const listedAsMissing = new Set<number>();
+
+  // Missing assignments -> assignment (status: missing). The same work usually also has an "M"
+  // in the gradebook: then it is written once, as the gradebook row, not twice.
   for (let i = 0; i < extract.missingAssignments.length; i++) {
     const ma = extract.missingAssignments[i]!;
     const course = extract.courses.find((c) => c.name === ma.course || c.period === ma.period);
@@ -260,6 +284,11 @@ export function transformSkywardExtract(
       ? courseExtIdFor(course.period, course.name, course._cni)
       : `skyward-course-${ma.period}-${slugify(ma.course)}`;
     const dueDateIso = ma.dueDate ? parseDate(ma.dueDate) : undefined;
+    const gradebookIndex = gradebookIndexByWork.get(workKey(courseExtId, ma.title, dueDateIso));
+    if (gradebookIndex !== undefined) {
+      listedAsMissing.add(gradebookIndex);
+      continue;
+    }
 
     ops.push({
       op: 'upsert',
@@ -280,15 +309,10 @@ export function transformSkywardExtract(
   }
 
   // Graded/submitted assignments (from per-course gradebook detail)
-  for (let i = 0; i < extract.assignments.length; i++) {
-    const a = extract.assignments[i]!;
-    const course = extract.courses.find(
-      (c) => c.period === a.period || slugify(c.name) === slugify(a.course)
-    );
-    const courseExtId = course
-      ? courseExtIdFor(course.period, course.name, course._cni)
-      : `skyward-course-${a.period}-${slugify(a.course)}`;
-    const dueDateIso = a.dueDate ? parseDate(a.dueDate) : undefined;
+  for (let i = 0; i < gradebook.length; i++) {
+    const { a, courseExtId, dueDateIso } = gradebook[i]!;
+    // The missing list names it but the gradebook shows no mark yet: it is missing.
+    const status = a.status === 'unknown' && listedAsMissing.has(i) ? 'missing' : a.status;
 
     ops.push({
       op: 'upsert',
@@ -302,7 +326,7 @@ export function transformSkywardExtract(
       record: {
         title: a.title,
         dueAt: dueDateIso || undefined,
-        status: a.status,
+        status,
         pointsEarned: a.pointsEarned ? parseFloat(a.pointsEarned) : undefined,
         pointsPossible: a.pointsPossible ? parseFloat(a.pointsPossible) : undefined,
         category: a.category || undefined,

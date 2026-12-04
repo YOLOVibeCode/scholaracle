@@ -341,6 +341,48 @@ describe('GET /api/studio/week — student session', () => {
     }
   });
 
+  it('owes Skyward missing work once, and not what Skyward stopped listing or a past term owns', async () => {
+    // Sun Nov 8: the semester (no term rows) started Aug 1.
+    clockOverride = new Date('2026-11-08T15:00:00.000Z');
+    const skyward = (observedAt: string): Document => ({
+      provider: 'skyward',
+      adapterId: 'skyward',
+      observedAt: new Date(observedAt),
+    });
+    const latest = '2026-11-08T12:00:00.000Z';
+    try {
+      await insertEmmaAssignment(
+        'skyward-missing-unit-quiz-3-2026-11-05',
+        { title: 'Unit Quiz', status: 'missing', dueAt: '2026-11-05' },
+        skyward(latest)
+      );
+      await insertEmmaAssignment(
+        'skyward-assign-3-unit-quiz-2026-11-05',
+        { title: 'Unit Quiz', status: 'missing', dueAt: '2026-11-05' },
+        skyward(latest)
+      );
+      // Listed a week ago, not by the latest sync: turned in since.
+      await insertEmmaAssignment(
+        'skyward-missing-lab-report-3-2026-11-02',
+        { title: 'Lab Report', status: 'missing', dueAt: '2026-11-02' },
+        skyward('2026-11-01T12:00:00.000Z')
+      );
+      await insertEmmaAssignment(
+        'skyward-assign-3-old-essay-2026-04-10',
+        { title: 'Old Essay', status: 'missing', dueAt: '2026-04-10' },
+        skyward(latest)
+      );
+      const view = parseWeekView((await getWeek(emmaToken)).body);
+      const owed = view.owed
+        .map((i) => i.assignmentExternalId)
+        .filter((id) => /^skyward-/.test(id));
+      expect(owed).toEqual(['skyward-assign-3-unit-quiz-2026-11-05']);
+    } finally {
+      clockOverride = undefined;
+      await database.collection('slc_assignments').deleteMany({ externalId: /^skyward-/ });
+    }
+  });
+
   it('Today is unchanged: still picks the missing Algebra item and ignores upcoming and overdue work', async () => {
     const res = await request(app)
       .get('/api/studio/today')
