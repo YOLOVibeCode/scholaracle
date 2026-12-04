@@ -1,5 +1,5 @@
 import { MissingAssignmentTemplate } from './MissingAssignmentTemplate';
-import { Alert, AlertType } from '@scholaracle/contracts';
+import { Alert, AlertType, buildMissingSummaryData } from '@scholaracle/contracts';
 
 describe('MissingAssignmentTemplate', () => {
   let template: MissingAssignmentTemplate;
@@ -159,6 +159,31 @@ describe('MissingAssignmentTemplate', () => {
 
       // Assert
       expect(result.body).toContain('1 day overdue');
+    });
+  });
+  describe('several missing assignments from one sync', () => {
+    it('writes one message that starts with the most overdue', () => {
+      const relatedData = buildMissingSummaryData(
+        [
+          { course: 'Math', assignment: 'Homework 5', daysAgo: 1 },
+          { course: 'Science', assignment: 'Lab 2', daysAgo: 6 },
+        ],
+        'John Doe'
+      );
+      const result = new MissingAssignmentTemplate().generate(
+        new Alert({
+          type: AlertType.MISSING_ASSIGNMENT,
+          studentId: 'student-123',
+          severity: 'critical',
+          relatedData,
+        })
+      );
+      expect(result.subject).toBe('2 assignments are marked missing');
+      expect(result.body.split('\n').slice(0, 3)).toEqual([
+        '2 assignments are marked missing. Start with the first one:',
+        '• Science: "Lab 2" (6 days overdue)',
+        '• Math: "Homework 5" (1 day overdue)',
+      ]);
     });
   });
 });

@@ -1,4 +1,4 @@
-import { Alert } from '@scholaracle/contracts';
+import { Alert, readMissingSummary, missingSummaryLines } from '@scholaracle/contracts';
 
 export interface ITemplateResult {
   readonly subject: string;
@@ -15,11 +15,25 @@ export interface ITemplateAction {
 
 /**
  * Template for generating student notifications about missing assignments.
- * Direct, clear messaging telling student what to do.
+ * Direct, clear messaging telling student what to do. Several found in one sync make one
+ * message with the list, oldest first, so the student starts with what is most overdue.
  */
 export class MissingAssignmentTemplate {
   public generate(alert: Alert): ITemplateResult {
     const rd = alert.relatedData as Record<string, unknown>;
+    const summary = readMissingSummary(rd);
+    if (summary) {
+      return {
+        subject: `${summary.count} assignments are marked missing`,
+        body: [
+          `${summary.count} assignments are marked missing. Start with the first one:`,
+          ...missingSummaryLines(summary),
+          '',
+          'Check your portal and turn in what you can.',
+        ].join('\n'),
+        actions: [],
+      };
+    }
 
     const course = (rd['course'] as string) ?? (rd['courseExternalId'] as string) ?? 'a course';
     const assignment = (rd['assignment'] as string) ?? (rd['title'] as string) ?? 'an assignment';

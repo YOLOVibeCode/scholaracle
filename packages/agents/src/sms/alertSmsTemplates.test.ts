@@ -36,6 +36,17 @@ describe('buildAlertSmsBody: one concise GSM-7 segment per alert type', () => {
       'Emma has a missing assignment in Biology: Lab 4: Cell Respiration.',
     ],
     [
+      AlertType.MISSING_ASSIGNMENT,
+      {
+        ...emma,
+        course: 'Biology and Algebra',
+        assignment: '3 missing assignments',
+        missingCount: 3,
+        missingItems: [],
+      },
+      'Emma has 3 new missing assignments in Biology and Algebra.',
+    ],
+    [
       AlertType.DEADLINE,
       {
         ...emma,
