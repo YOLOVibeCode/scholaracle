@@ -191,6 +191,7 @@ export function initializeNotificationService(
     const userRepo = new UserRepository(database);
     const smsDigestRepo = new SmsDigestPendingRepository(database);
     const emailDigestRepo = new EmailDigestPendingRepository(database);
+    const quietHoursLookup = createTextNotBeforeLookup(database);
     smsDigestOptions = {
       getSmsDigestPreference: async (
         userId: string
@@ -218,7 +219,7 @@ export function initializeNotificationService(
         });
       },
       // A text that goes at once still waits until the person's quiet hours end.
-      getTextNotBefore: createTextNotBeforeLookup(database),
+      getTextNotBefore: quietHoursLookup,
     };
     emailDigestOptions = {
       getEmailDigestPreference: async (
@@ -243,6 +244,11 @@ export function initializeNotificationService(
         await emailDigestRepo.add(item);
       },
       dashboardBaseUrl: dashboardBaseUrlForDigest || undefined,
+      // Quiet hours hold email and push too. Asked as for an 'info' alert: the critical-alert
+      // exception lets texts through, not email and push (a child asking for help is sent at
+      // once by the service before this is asked).
+      getEmailPushNotBefore: async (userId: string): Promise<Date | null> =>
+        quietHoursLookup(userId, 'info'),
     };
   }
 

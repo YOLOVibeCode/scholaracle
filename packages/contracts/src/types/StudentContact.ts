@@ -17,6 +17,8 @@ export interface IStudentContact {
   readonly alertTypes?: readonly string[];
   /** Copy of the student's weekly review to this adult (default off). */
   readonly weeklyReviewCopy?: boolean;
+  /** How this adult hears about this student; absent = their account decides. */
+  readonly delivery?: 'now' | 'digest';
 }
 
 /** Resolved alert recipient for notification delivery. */

@@ -2607,6 +2607,90 @@ describe('Students API Routes', () => {
     });
   });
 
+  describe('delivery: how each adult hears about this student', () => {
+    async function studentWithContact(email: string): Promise<string> {
+      const createRes = await request(app)
+        .post('/api/students')
+        .set('Authorization', `Bearer ${testToken}`)
+        .send({ name: 'Student', grade: 9 });
+      const studentId = createRes.body.id as string;
+      await request(app)
+        .post(`/api/students/${studentId}/contacts`)
+        .set('Authorization', `Bearer ${testToken}`)
+        .send({ email, role: 'parent' });
+      return studentId;
+    }
+    async function rows(
+      studentId: string
+    ): Promise<{ email?: string; isOwner: boolean; delivery?: string }[]> {
+      const res = await request(app)
+        .get(`/api/students/${studentId}/contacts`)
+        .set('Authorization', `Bearer ${testToken}`);
+      return res.body as { email?: string; isOwner: boolean; delivery?: string }[];
+    }
+
+    it("stores the owner's choice, shows it, and goes back to the account's settings when left out", async () => {
+      const studentId = await studentWithContact('other-adult@example.com');
+
+      const digest = await request(app)
+        .put(`/api/students/${studentId}/owner-alert-prefs`)
+        .set('Authorization', `Bearer ${testToken}`)
+        .send({ receiveAlerts: true, alertChannels: ['email'], delivery: 'digest' });
+      expect(digest.status).toBe(200);
+      expect(digest.body.ownerAlertPrefs.delivery).toBe('digest');
+      expect((await rows(studentId)).find((r) => r.isOwner)?.delivery).toBe('digest');
+
+      // Whole-object replace, like the rest of this route.
+      const cleared = await request(app)
+        .put(`/api/students/${studentId}/owner-alert-prefs`)
+        .set('Authorization', `Bearer ${testToken}`)
+        .send({ receiveAlerts: true, alertChannels: ['email'] });
+      expect(cleared.body.ownerAlertPrefs.delivery).toBeUndefined();
+      const stored = await database
+        .collection('students')
+        .findOne({ _id: new ObjectId(studentId) });
+      expect(stored?.['ownerAlertPrefs']).not.toHaveProperty('delivery');
+    });
+
+    it("patches an adult's choice, clears it with null, and leaves it alone when absent", async () => {
+      const email = 'patch-me@example.com';
+      const studentId = await studentWithContact(email);
+      const put = (body: Record<string, unknown>): request.Test =>
+        request(app)
+          .put(`/api/students/${studentId}/contacts/${encodeURIComponent(email)}`)
+          .set('Authorization', `Bearer ${testToken}`)
+          .send(body);
+
+      expect((await put({ delivery: 'now' })).status).toBe(200);
+      expect((await rows(studentId)).find((r) => r.email === email)?.delivery).toBe('now');
+
+      expect((await put({ receiveAlerts: true })).status).toBe(200);
+      expect((await rows(studentId)).find((r) => r.email === email)?.delivery).toBe('now');
+
+      expect((await put({ delivery: null })).status).toBe(200);
+      expect((await rows(studentId)).find((r) => r.email === email)?.delivery).toBeUndefined();
+      // The owner's own choice is untouched by an adult's.
+      expect((await rows(studentId)).find((r) => r.isOwner)?.delivery).toBeUndefined();
+    });
+
+    it('refuses anything but now, digest or null', async () => {
+      const email = 'bad-value@example.com';
+      const studentId = await studentWithContact(email);
+
+      const badContact = await request(app)
+        .put(`/api/students/${studentId}/contacts/${encodeURIComponent(email)}`)
+        .set('Authorization', `Bearer ${testToken}`)
+        .send({ delivery: 'weekly' });
+      expect(badContact.status).toBe(400);
+
+      const badOwner = await request(app)
+        .put(`/api/students/${studentId}/owner-alert-prefs`)
+        .set('Authorization', `Bearer ${testToken}`)
+        .send({ delivery: 1 });
+      expect(badOwner.status).toBe(400);
+    });
+  });
+
   describe('POST /api/students/:id/contacts/accept', () => {
     it("refuses an email that is not the caller's, and returns 404 when the caller has no pending invite", async () => {
       const createRes = await request(app)

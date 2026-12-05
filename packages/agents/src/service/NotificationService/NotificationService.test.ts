@@ -1695,6 +1695,200 @@ describe('NotificationService', () => {
     });
   });
 
+  describe('how each person chose to hear about this student (delivery)', () => {
+    const missing = new Alert({
+      studentId: 'student-123',
+      type: AlertType.MISSING_ASSIGNMENT,
+      severity: 'critical',
+      relatedData: { studentName: 'Casey Example', title: '3 missing assignments' },
+    });
+    const gradeDrop = new Alert({
+      studentId: 'student-123',
+      type: AlertType.GRADE_DROP,
+      severity: 'warning',
+      relatedData: {},
+    });
+    const needsHelp = new Alert({
+      studentId: 'student-123',
+      type: AlertType.STUDENT_NEEDS_HELP,
+      severity: 'info',
+      relatedData: {},
+    });
+    const person: IResolvedRecipient = {
+      parentEmail: 'adult@example.com',
+      parentPhone: '+15125550123',
+      userId: 'adult-id',
+      push: true,
+      recipientType: 'parent',
+    };
+    type AddCall = [
+      string,
+      string,
+      { notificationPayload: { userId: string }; channel: NotificationChannel },
+      { scheduledFor?: Date } | undefined,
+    ];
+    let queue: { add: jest.Mock };
+    const sent = (): Array<{ to: string; channel: NotificationChannel; at?: Date }> =>
+      (queue.add.mock.calls as AddCall[]).map((c) => ({
+        to: c[2].notificationPayload.userId,
+        channel: c[2].channel,
+        ...(c[3]?.scheduledFor ? { at: c[3].scheduledFor } : {}),
+      }));
+
+    function service(
+      alert: Alert,
+      opts: {
+        readonly emailPref?: { enabled: true; frequency: 'minimal' | 'balanced' | 'proactive' };
+        readonly smsPref?: { enabled: true };
+        readonly quietUntil?: Date;
+      } = {}
+    ): {
+      svc: NotificationService;
+      email: { enqueueEmailForDigest: jest.Mock; getEmailPushNotBefore: jest.Mock };
+      sms: { enqueueSmsForDigest: jest.Mock };
+    } {
+      const agent: INotificationAgent = {
+        handles: jest.fn().mockReturnValue(true),
+        generate: jest.fn().mockReturnValue(
+          new Notification({
+            agentType: AgentType.PARENT,
+            studentId: 'student-123',
+            userId: 'student-123',
+            subject: 'Subject',
+            body: 'Body',
+            priority: NotificationPriority.HIGH,
+            triggerType: alert.type,
+            channels: [NotificationChannel.EMAIL],
+          })
+        ),
+      };
+      const sms = {
+        getSmsDigestPreference: jest.fn().mockResolvedValue(opts.smsPref ?? null),
+        enqueueSmsForDigest: jest.fn().mockResolvedValue(undefined),
+        getTextNotBefore: jest.fn().mockResolvedValue(null),
+      };
+      const email = {
+        getEmailDigestPreference: jest.fn().mockResolvedValue(opts.emailPref ?? null),
+        enqueueEmailForDigest: jest.fn().mockResolvedValue(undefined),
+        getEmailPushNotBefore: jest.fn().mockResolvedValue(opts.quietUntil ?? null),
+      };
+      return {
+        svc: new NotificationService([agent], mockDeliveryRouter, sms, email),
+        email,
+        sms,
+      };
+    }
+    const deliver = (
+      svc: NotificationService,
+      alert: Alert,
+      who: IResolvedRecipient
+    ): ReturnType<NotificationService['processAlertEnqueueDeliver']> =>
+      svc.processAlertEnqueueDeliver(alert, queue as unknown as MongoQueue, [who]);
+
+    beforeEach(() => {
+      queue = { add: jest.fn().mockResolvedValue('job') };
+    });
+
+    it('digest: keeps the email and the text for their summaries and sends no push, even with the account digest off', async () => {
+      const { svc, email, sms } = service(missing);
+
+      await deliver(svc, missing, { ...person, delivery: 'digest' });
+
+      expect(email.enqueueEmailForDigest).toHaveBeenCalledTimes(1);
+      expect(email.enqueueEmailForDigest.mock.calls[0]?.[0]).toMatchObject({
+        userId: 'adult-id',
+        recipientEmail: 'adult@example.com',
+        alertType: AlertType.MISSING_ASSIGNMENT,
+      });
+      expect(sms.enqueueSmsForDigest).toHaveBeenCalledWith(
+        'adult-id',
+        '+15125550123',
+        'Subject',
+        'Body'
+      );
+      expect(sent()).toEqual([]);
+    });
+
+    it('digest: still sends the push to a person with no email, who has no digest to read', async () => {
+      const { svc, email } = service(missing);
+      const pushOnly: IResolvedRecipient = { userId: 'adult-id', push: true, delivery: 'digest' };
+
+      await deliver(svc, missing, pushOnly);
+
+      expect(email.enqueueEmailForDigest).not.toHaveBeenCalled();
+      expect(sent()).toEqual([{ to: 'adult-id', channel: NotificationChannel.PUSH }]);
+    });
+
+    it('digest: a child asking for help still goes at once, on every channel', async () => {
+      const { svc, email, sms } = service(needsHelp);
+
+      await deliver(svc, needsHelp, { ...person, delivery: 'digest' });
+
+      expect(email.enqueueEmailForDigest).not.toHaveBeenCalled();
+      expect(sms.enqueueSmsForDigest).not.toHaveBeenCalled();
+      expect(sent().map((j) => j.channel)).toEqual([
+        NotificationChannel.EMAIL,
+        NotificationChannel.SMS,
+        NotificationChannel.PUSH,
+      ]);
+    });
+
+    it('now: sends at once though the account would batch everything into the digest', async () => {
+      const { svc, email, sms } = service(gradeDrop, {
+        emailPref: { enabled: true, frequency: 'minimal' },
+        smsPref: { enabled: true },
+      });
+
+      await deliver(svc, gradeDrop, { ...person, delivery: 'now' });
+
+      expect(email.enqueueEmailForDigest).not.toHaveBeenCalled();
+      expect(sms.enqueueSmsForDigest).not.toHaveBeenCalled();
+      expect(sent().map((j) => j.channel)).toEqual([
+        NotificationChannel.EMAIL,
+        NotificationChannel.SMS,
+        NotificationChannel.PUSH,
+      ]);
+    });
+
+    it('unset: the account decides, as before (a warning waits for the digest)', async () => {
+      const { svc, email } = service(gradeDrop, {
+        emailPref: { enabled: true, frequency: 'balanced' },
+      });
+
+      await deliver(svc, gradeDrop, person);
+
+      expect(email.enqueueEmailForDigest).toHaveBeenCalledTimes(1);
+      expect(sent().map((j) => j.channel)).toEqual([
+        NotificationChannel.SMS,
+        NotificationChannel.PUSH,
+      ]);
+    });
+
+    it("holds email and push until the person's quiet hours end, missing work included", async () => {
+      const until = new Date('2026-12-07T13:00:00Z');
+      const { svc, email } = service(missing, { quietUntil: until });
+
+      await deliver(svc, missing, { ...person, delivery: 'now' });
+
+      expect(email.getEmailPushNotBefore).toHaveBeenCalledWith('adult-id');
+      const held = sent().filter((j) => j.channel !== NotificationChannel.SMS);
+      expect(held).toEqual([
+        { to: 'adult@example.com', channel: NotificationChannel.EMAIL, at: until },
+        { to: 'adult-id', channel: NotificationChannel.PUSH, at: until },
+      ]);
+    });
+
+    it('does not hold a child asking for help for quiet hours', async () => {
+      const until = new Date('2026-12-07T13:00:00Z');
+      const { svc, email } = service(needsHelp, { quietUntil: until });
+
+      await deliver(svc, needsHelp, person);
+
+      expect(email.getEmailPushNotBefore).not.toHaveBeenCalled();
+      expect(sent().filter((j) => j.at !== undefined)).toEqual([]);
+    });
+  });
+
   describe('deliverOne', () => {
     it('should reconstruct notification and route to channel, return DeliveryResult', async () => {
       const mockAgent: INotificationAgent = {

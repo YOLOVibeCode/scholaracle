@@ -84,6 +84,8 @@ export interface ISharedParent {
    * (student review spec §3.3, decision Q2). Off unless explicitly true.
    */
   readonly weeklyReviewCopy?: boolean;
+  /** How this adult hears about this student (`AlertDelivery`). Unset: their account decides. */
+  readonly delivery?: AlertDelivery;
   /** Groups the entries one invitation created across several students (sharing-spec §4.3). */
   readonly inviteGroupId?: string;
   /** The owner or admin who sent the invitation. */
@@ -98,6 +100,19 @@ export interface ISharedParent {
   };
 }
 
+/**
+ * How one adult hears about one student's alerts.
+ * - `now`: each message as it happens (one per child per sync for missing work), held only by
+ *   that adult's quiet hours.
+ * - `digest`: nothing at once; email waits for that adult's digest, texts for their daily text
+ *   summary, and no separate push is sent.
+ * Unset: the adult's account-wide settings decide, as before. A child asking for help always
+ * goes at once, whatever is chosen here.
+ */
+export type AlertDelivery = 'now' | 'digest';
+
+export const ALERT_DELIVERIES: readonly AlertDelivery[] = ['now', 'digest'];
+
 /** Alias for shared parent / contact. */
 export type IStudentContact = ISharedParent;
 
@@ -110,6 +125,8 @@ export interface IAlertRecipientResolved {
   readonly userId?: string;
   readonly channels: readonly SharedAlertChannel[];
   readonly alertTypes?: readonly string[];
+  /** As this person chose for this student; unset: their account decides. */
+  readonly delivery?: AlertDelivery;
   readonly isPrimary: boolean;
 }
 
@@ -120,6 +137,8 @@ export interface IOwnerAlertPrefs {
   readonly alertTypes?: readonly string[];
   /** Copy of the student's weekly review to the owner (spec §3.3 Q2). Off unless true. */
   readonly weeklyReviewCopy?: boolean;
+  /** How the owner hears about this student (`AlertDelivery`). Unset: their account decides. */
+  readonly delivery?: AlertDelivery;
   /**
    * The owner left text out for this student while their account had texts on. That, or an
    * empty `alertChannels` (every channel off), is what turns the owner's texts off for one
@@ -136,6 +155,8 @@ export interface IPersonAlertPrefs {
   readonly alertTypes?: readonly string[];
   /** Copy of the student's Sunday weekly review (student review §3.3 Q2). Off unless true. */
   readonly weeklyReviewCopy: boolean;
+  /** How this person hears about this student; absent when they never chose. */
+  readonly delivery?: AlertDelivery;
 }
 
 /** The owner's channels when they never set any (unchanged product default). */
@@ -198,6 +219,7 @@ export function effectiveOwnerAlertPrefs(
       account === undefined ? saved : withOwnerTexts(saved, ownerGetsTexts(prefs, account)),
     ...(prefs?.alertTypes !== undefined ? { alertTypes: prefs.alertTypes } : {}),
     weeklyReviewCopy: prefs?.weeklyReviewCopy === true,
+    ...(prefs?.delivery !== undefined ? { delivery: prefs.delivery } : {}),
   };
 }
 
@@ -229,13 +251,17 @@ export function ownerTextsOffAfterSave(
 
 /** A shared adult's effective alert preferences for a student (pending or accepted row). */
 export function effectiveSharedAlertPrefs(
-  row: Pick<ISharedParent, 'receiveAlerts' | 'alertChannels' | 'alertTypes' | 'weeklyReviewCopy'>
+  row: Pick<
+    ISharedParent,
+    'receiveAlerts' | 'alertChannels' | 'alertTypes' | 'weeklyReviewCopy' | 'delivery'
+  >
 ): IPersonAlertPrefs {
   return {
     receiveAlerts: row.receiveAlerts !== false,
     alertChannels: row.alertChannels ?? DEFAULT_SHARED_ALERT_CHANNELS,
     ...(row.alertTypes !== undefined ? { alertTypes: row.alertTypes } : {}),
     weeklyReviewCopy: row.weeklyReviewCopy === true,
+    ...(row.delivery !== undefined ? { delivery: row.delivery } : {}),
   };
 }
 
@@ -342,6 +368,7 @@ export class Student {
         userId: this.userId.toString(),
         channels: ownerPrefs.alertChannels,
         alertTypes: ownerPrefs.alertTypes,
+        ...(ownerPrefs.delivery !== undefined ? { delivery: ownerPrefs.delivery } : {}),
         isPrimary: true,
       });
     }
@@ -356,6 +383,7 @@ export class Student {
         ...(sp.userId ? { userId: sp.userId } : {}),
         channels: prefs.alertChannels,
         alertTypes: prefs.alertTypes,
+        ...(prefs.delivery !== undefined ? { delivery: prefs.delivery } : {}),
         isPrimary: false,
       });
     }

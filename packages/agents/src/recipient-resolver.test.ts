@@ -98,6 +98,28 @@ describe('resolveAllAlertRecipients', () => {
     expect(out[1]).toEqual({ parentEmail: 'contact@example.com', recipientType: 'parent' });
   });
 
+  it("passes each person's delivery choice through, and leaves it out when unset", async () => {
+    mockUserInstance = ownerWithTexts(undefined);
+    mockStudentInstance = {
+      userId: { toString: () => 'owner-user-id' },
+      getAllAlertRecipients: (ownerEmail: string) => [
+        {
+          email: ownerEmail,
+          userId: 'owner-user-id',
+          channels: ['email'],
+          delivery: 'digest',
+          isPrimary: true,
+        },
+        { email: 'adult@example.com', userId: 'adult-id', channels: ['email'], isPrimary: false },
+      ],
+    };
+
+    const out = await resolveAllAlertRecipients('student-id', db);
+
+    expect(out[0]).toMatchObject({ parentEmail: 'owner@example.com', delivery: 'digest' });
+    expect(out[1]).not.toHaveProperty('delivery');
+  });
+
   it('should exclude recipient with no email or phone', async () => {
     mockUserInstance = { email: 'owner@example.com' };
     mockStudentInstance = {
