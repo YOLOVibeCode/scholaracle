@@ -1,6 +1,11 @@
 import { SmsNotSentError } from '@scholaracle/agents';
 import type { GuardedSmsSender, IEmailTransport } from '@scholaracle/agents';
-import { AppError, ERROR_CODES, SCHOLARMANCY_SMS_BRAND } from '@scholaracle/contracts';
+import {
+  AppError,
+  ERROR_CODES,
+  SCHOLARMANCY_SMS_BRAND,
+  SENT_SIGN_IN_LINK_LIFETIME_HOURS,
+} from '@scholaracle/contracts';
 
 export interface IMagicLinkEmailConfig {
   readonly fromEmail: string;
@@ -19,7 +24,9 @@ export interface IMagicLinkSender {
 }
 
 /**
- * Sends one-time magic login links via email or consent-gated SMS.
+ * Sends one-time magic login links via email or consent-gated SMS. Every link it sends is minted
+ * as a sent link (MagicLoginLink `sent` / issueForContact), whose lifetime is the same constant
+ * the copy states: SENT_SIGN_IN_LINK_LIFETIME_HOURS.
  */
 export class MagicLinkSender implements IMagicLinkSender {
   constructor(
@@ -35,7 +42,7 @@ export class MagicLinkSender implements IMagicLinkSender {
       greeting,
       '',
       `You have been sent a one-time sign-in link for ${SCHOLARMANCY_SMS_BRAND}.`,
-      'Click the link below to log in (expires in 24 hours):',
+      `Click the link below to log in (expires in ${SENT_SIGN_IN_LINK_LIFETIME_HOURS} hours):`,
       '',
       loginUrl,
       '',
@@ -45,7 +52,7 @@ export class MagicLinkSender implements IMagicLinkSender {
     const html = [
       `<p>${greeting}</p>`,
       `<p>You have been sent a one-time sign-in link for ${SCHOLARMANCY_SMS_BRAND}.<br>`,
-      'Click the button below to log in (expires in 24 hours):</p>',
+      `Click the button below to log in (expires in ${SENT_SIGN_IN_LINK_LIFETIME_HOURS} hours):</p>`,
       `<p><a href="${loginUrl}" style="display:inline-block;padding:12px 24px;background:#4f46e5;color:#fff;border-radius:6px;text-decoration:none;font-weight:600;">Sign in to ${SCHOLARMANCY_SMS_BRAND}</a></p>`,
       `<p style="color:#6b7280;font-size:12px;">Or copy this link: ${loginUrl}</p>`,
       '<p style="color:#6b7280;font-size:12px;">If you did not expect this email, you can ignore it.</p>',
@@ -72,7 +79,7 @@ export class MagicLinkSender implements IMagicLinkSender {
     }
     const { to, loginUrl } = params;
     // Short copy keeps brand + link + STOP in one segment (see ensureBrandSmsBody).
-    const body = `Sign-in link (expires in 24h): ${loginUrl}`;
+    const body = `Sign-in link (expires in ${SENT_SIGN_IN_LINK_LIFETIME_HOURS}h): ${loginUrl}`;
     try {
       await this._guardedSms.sendTransactional(to, body, {
         templateName: 'magic_link',

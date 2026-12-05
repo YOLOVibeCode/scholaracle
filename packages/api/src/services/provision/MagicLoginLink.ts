@@ -1,7 +1,11 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { Db } from 'mongodb';
 import { qrPngDataUrl } from '@scholaracle/auth';
-import { NotFoundError } from '@scholaracle/contracts';
+import {
+  NotFoundError,
+  SENT_SIGN_IN_LINK_LIFETIME_HOURS,
+  SIGN_IN_QR_LIFETIME_MINUTES,
+} from '@scholaracle/contracts';
 import {
   MagicLoginTokenRepository,
   StudentRepository,
@@ -10,8 +14,11 @@ import {
   type MagicLoginConsumeResult,
 } from '@scholaracle/database';
 
-export const STUDENT_MAGIC_TTL_MS = 15 * 60 * 1000;
-export const SENT_MAGIC_TTL_MS = 24 * 60 * 60 * 1000;
+const MINUTE_MS = 60 * 1000;
+/** A child's QR sign-in code (shown on screen, scanned on the spot). */
+export const STUDENT_MAGIC_TTL_MS = SIGN_IN_QR_LIFETIME_MINUTES * MINUTE_MS;
+/** A sign-in link sent by email or text, to a child or another adult. The message says the same. */
+export const SENT_MAGIC_TTL_MS = SENT_SIGN_IN_LINK_LIFETIME_HOURS * 60 * MINUTE_MS;
 /** A sharing invitation link lives 7 days (sharing-spec §4.7). */
 export const INVITE_GROUP_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -22,6 +29,15 @@ export interface IMagicLoginLinkIssued {
 }
 
 export type MagicConsumeResult = MagicLoginConsumeResult;
+
+/**
+ * How a child's sign-in link reaches them, which decides how long it lives and where it opens:
+ * - `qr`: shown on the parent's screen and scanned on the spot by the child's iPad camera. Short
+ *   (STUDENT_MAGIC_TTL_MS) and opens the web sign-in page directly (`/login?magic=`).
+ * - `sent`: emailed or texted, often forwarded and opened later. SENT_MAGIC_TTL_MS, the lifetime
+ *   the message states, and opens `/magic`, which hands it to the app on a phone.
+ */
+export type StudentLinkDelivery = 'qr' | 'sent';
 
 export interface IMagicLoginLinkDeps {
   readonly database: Db;
@@ -41,7 +57,7 @@ function hashToken(raw: string): string {
 /**
  * Role-aware one-time magic login links.
  *
- * - issueForStudent: 15-min QR link for student accounts
+ * - issueForStudent: a child's QR code (15 min) or emailed/texted link (24 h)
  * - issueForContact: 24-h email/SMS link for accepted or pending-invite shared parents
  * - consume: returns userId (for bound accounts) or pendingInvite payload
  */
@@ -69,9 +85,13 @@ export class MagicLoginLink {
   }
 
   /**
-   * Issue a short-lived (15 min) QR login link for a provisioned student account.
+   * Issue a one-time sign-in link for a provisioned student account. A newer link replaces the
+   * child's unused older one, whichever way either was delivered.
    */
-  public async issueForStudent(studentId: string): Promise<IMagicLoginLinkIssued> {
+  public async issueForStudent(
+    studentId: string,
+    delivery: StudentLinkDelivery
+  ): Promise<IMagicLoginLinkIssued> {
     const student = await this._students.findById(studentId);
     const bound = student?.studentLogin;
     if (student === null || bound === undefined) {
@@ -83,9 +103,14 @@ export class MagicLoginLink {
     }
 
     await this._tokens.invalidateUnusedForUser('student', bound.userId);
-    return this._mintToken(this._studentTtlMs, async (tokenHash, expiresAt) => {
-      await this._tokens.createForUser('student', bound.userId, tokenHash, expiresAt);
-    });
+    const isQr = delivery === 'qr';
+    return this._mintToken(
+      isQr ? this._studentTtlMs : this._sentTtlMs,
+      async (tokenHash, expiresAt) => {
+        await this._tokens.createForUser('student', bound.userId, tokenHash, expiresAt);
+      },
+      isQr ? 'webSignIn' : 'magicRouter'
+    );
   }
 
   /**
@@ -157,14 +182,20 @@ export class MagicLoginLink {
 
   private async _mintToken(
     ttlMs: number,
-    store: (tokenHash: string, expiresAt: Date) => Promise<void>
+    store: (tokenHash: string, expiresAt: Date) => Promise<void>,
+    opens: 'magicRouter' | 'webSignIn' = 'magicRouter'
   ): Promise<IMagicLoginLinkIssued> {
     const raw = randomBytes(32).toString('base64url');
     const expiresAt = new Date(this._now().getTime() + ttlMs);
     await store(hashToken(raw), expiresAt);
-    // /magic routes mobile devices to the native app (or the install page);
-    // web browsers are redirected to /login?magic= from that page.
-    const loginUrl = `${this._baseUrl}/magic?token=${encodeURIComponent(raw)}`;
+    // /magic routes mobile devices to the native app (or the install page); web browsers are
+    // redirected to /login?magic= from that page. A QR code goes straight to /login?magic=, which
+    // the web consumes through POST /api/auth/magic like every other link.
+    const encoded = encodeURIComponent(raw);
+    const loginUrl =
+      opens === 'webSignIn'
+        ? `${this._baseUrl}/login?magic=${encoded}`
+        : `${this._baseUrl}/magic?token=${encoded}`;
     const qrDataUrl = await this._qr(loginUrl);
     return { loginUrl, expiresAt, qrDataUrl };
   }

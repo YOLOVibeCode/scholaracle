@@ -18,6 +18,24 @@ export const STUDENT_SESSION_KEYS = ['studentId', 'displayName', 'showGrades'] a
 /** Decision §6 Q3 (student review spec): the note on "Need help" is at most 140 characters. */
 export const STUDENT_HELP_NOTE_MAX_CHARS = 140;
 
+/**
+ * The encouragement lines that quote a school assignment title, as the words before and after
+ * it. studio-core builds the lines from these and the grade guard (./studioGradeGuard) reads
+ * them, so the guard can tell Scholarmancy's words from the teacher's title inside a line.
+ */
+export const ENCOURAGEMENT_QUOTES = {
+  graded: { before: 'Nice work on ', after: '.' },
+  opened_pack: { before: 'You opened ', after: ' yesterday.' },
+} as const;
+
+export type QuotingEncouragement = keyof typeof ENCOURAGEMENT_QUOTES;
+
+/** "Nice work on <title>." or "You opened <title> yesterday." */
+export function encouragementQuoting(kind: QuotingEncouragement, title: string): string {
+  const { before, after } = ENCOURAGEMENT_QUOTES[kind];
+  return `${before}${title}${after}`;
+}
+
 /** Body of `PATCH /api/studio/assignments/:assignmentExternalId/status`. */
 export interface IStudentStatusUpdateRequest {
   readonly status: StudentStatus | null;
@@ -643,65 +661,4 @@ export function parseWeekView(input: unknown): IWeekView {
     ),
     counts: parseWeekCounts(input['counts'], 'IWeekView.counts'),
   };
-}
-
-const PERCENT_TOKEN = /\d+\s*%/;
-const LETTER_TOKEN = /\b[ABCDF][+-](?!\w)/;
-const POINTS_TOKEN = /\b\d+\s*\/\s*\d+\b|\bpoints?\b/i;
-
-function scanCopy(text: string, showGrades: boolean): void {
-  if (showGrades) return;
-  if (PERCENT_TOKEN.test(text)) {
-    throw new ValidationError('Grade leak: copy contains a percent while showGrades is false');
-  }
-  if (LETTER_TOKEN.test(text)) {
-    throw new ValidationError('Grade leak: copy contains a letter grade while showGrades is false');
-  }
-  if (POINTS_TOKEN.test(text)) {
-    throw new ValidationError('Grade leak: copy contains points while showGrades is false');
-  }
-}
-
-function scanWeekView(view: IWeekView, showGrades: boolean): void {
-  scanCopy(view.encouragement, showGrades);
-  const items = [...view.owed, ...view.days.flatMap((day) => day.items)];
-  for (const item of items) {
-    scanCopy(
-      `${item.title} ${item.humanStatus} ${item.primaryCtaLabel} ${item.warning ?? ''}`,
-      showGrades
-    );
-  }
-  for (const done of view.doneThisWeek) {
-    scanCopy(done.title, showGrades);
-  }
-}
-
-/**
- * When `showGrades` is false, student-facing copy must not include percent,
- * letter grades (A- / B+), or points. Routing still belongs to later slices;
- * this only guards the wire text.
- */
-export function assertNoGradeLeak(
-  view: ITodayView | IWorkPackView | IWeekView,
-  showGrades: boolean
-): void {
-  if ('owed' in view) {
-    scanWeekView(view, showGrades);
-    return;
-  }
-  if ('encouragement' in view) {
-    scanCopy(view.encouragement, showGrades);
-    if (view.next) scanCopy(`${view.next.title} ${view.next.primaryCtaLabel}`, showGrades);
-    for (const step of view.alsoToday) {
-      scanCopy(`${step.title} ${step.primaryCtaLabel}`, showGrades);
-    }
-    return;
-  }
-  scanCopy(view.title, showGrades);
-  scanCopy(view.humanStatus, showGrades);
-  scanCopy(view.instructionsText, showGrades);
-  for (const page of view.capturedPages) {
-    scanCopy(page.title, showGrades);
-    scanCopy(page.text, showGrades);
-  }
 }

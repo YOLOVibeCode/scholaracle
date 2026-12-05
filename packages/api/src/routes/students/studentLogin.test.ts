@@ -8,7 +8,11 @@ import type { Db } from 'mongodb';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { MongoClient } from 'mongodb';
 import { AuthService } from '@scholaracle/auth';
-import { assertNoGradeLeak, parseTodayView } from '@scholaracle/contracts';
+import {
+  SIGN_IN_QR_LIFETIME_MINUTES,
+  assertNoGradeLeak,
+  parseTodayView,
+} from '@scholaracle/contracts';
 import { seedRouter } from '../seed/seed';
 import { authMiddleware } from '../../middleware/auth';
 import { requireParent, requireStudent } from '../../middleware/requireRole';
@@ -290,6 +294,11 @@ describe('student login provision API', () => {
   });
 
   describe('iPad magic-link / QR', () => {
+    /**
+     * The QR code is consumed the way the web `/login?magic=` page consumes it
+     * (`authApi.loginWithMagicToken` → POST /api/auth/magic). Until 2026-12 the code was minted
+     * into a store only the unused /student-magic alias read, so every scan answered 401.
+     */
     it('parent issues a /login?magic= URL + QR; consume signs Emma into studio', async () => {
       const issued = await request(app)
         .post(`/api/students/${emmaId}/login/magic-link`)
@@ -305,10 +314,15 @@ describe('student login provision API', () => {
       const raw = new URL(issued.body.loginUrl as string).searchParams.get('magic');
       expect(raw).toBeTruthy();
 
-      const stored = await database.collection('student_magic_tokens').find({}).toArray();
+      const expiresInMs = Date.parse(issued.body.expiresAt as string) - Date.now();
+      expect(expiresInMs).toBeGreaterThan(14 * 60 * 1000);
+      expect(expiresInMs).toBeLessThanOrEqual(SIGN_IN_QR_LIFETIME_MINUTES * 60 * 1000);
+
+      const stored = await database.collection('magic_login_tokens').find({}).toArray();
+      expect(stored.length).toBeGreaterThan(0);
       expect(JSON.stringify(stored)).not.toContain(raw);
 
-      const consumed = await request(app).post('/api/auth/student-magic').send({ token: raw });
+      const consumed = await request(app).post('/api/auth/magic').send({ token: raw });
       expect(consumed.status).toBe(200);
       expect(consumed.body.success).toBe(true);
       expect(consumed.body.user.role).toBe('student');
@@ -331,15 +345,15 @@ describe('student login provision API', () => {
         .set('Authorization', `Bearer ${parentToken}`);
       const raw = new URL(issued.body.loginUrl as string).searchParams.get('magic');
 
-      const first = await request(app).post('/api/auth/student-magic').send({ token: raw });
+      const first = await request(app).post('/api/auth/magic').send({ token: raw });
       expect(first.status).toBe(200);
 
-      const reused = await request(app).post('/api/auth/student-magic').send({ token: raw });
+      const reused = await request(app).post('/api/auth/magic').send({ token: raw });
       expect(reused.status).toBe(401);
       expect(reused.body.success).toBe(false);
 
       const unknown = await request(app)
-        .post('/api/auth/student-magic')
+        .post('/api/auth/magic')
         .send({ token: 'not-a-real-token' });
       expect(unknown.status).toBe(401);
       expect(unknown.body.error).toBe(reused.body.error);

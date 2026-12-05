@@ -1,6 +1,12 @@
 import { MongoClient, ObjectId, type Db } from 'mongodb';
-import { AgentType, NotificationChannel, type INotificationPayload } from '@scholaracle/contracts';
+import {
+  AgentType,
+  NotificationChannel,
+  type INotificationPayload,
+  type IWeekView,
+} from '@scholaracle/contracts';
 import type { IStudentData } from '@scholaracle/database';
+import { WeekGuide } from '@scholaracle/studio-core';
 import {
   WEEKLY_REVIEW_MAX_ATTEMPTS,
   WEEKLY_REVIEW_SENDS_COLLECTION,
@@ -93,6 +99,10 @@ describe('WeeklyReviewSender', () => {
   afterAll(async () => {
     await db.dropDatabase();
     await client.close();
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
   });
 
   beforeEach(async () => {
@@ -200,7 +210,7 @@ describe('WeeklyReviewSender', () => {
   async function seedWeek(
     home: IHousehold,
     now: Date,
-    titles?: { missing?: string }
+    titles?: { missing?: string; graded?: string }
   ): Promise<void> {
     const userId = home.ownerId.toString();
     const studentId = home.studentId.toString();
@@ -240,7 +250,13 @@ describe('WeeklyReviewSender', () => {
         ...base,
         externalId: 'a-done',
         courseExternalId: 'math',
-        record: { title: 'Quiz 2', status: 'graded', dueAt: iso(-4), gradedAt: iso(-2), score: 95 },
+        record: {
+          title: titles?.graded ?? 'Quiz 2',
+          status: 'graded',
+          dueAt: iso(-4),
+          gradedAt: iso(-2),
+          score: 95,
+        },
       },
     ]);
   }
@@ -713,10 +729,40 @@ describe('WeeklyReviewSender', () => {
     expect((await sends())[0]).toMatchObject({ status: 'sent', attempts: 2 });
   });
 
+  it('teacher titles that look like grades do not stop the review', async () => {
+    const home = await seedHousehold({ ownerTimeZone: 'America/Chicago' });
+    await seedWeek(home, SUNDAY_1805_CHICAGO, {
+      missing: 'Quiz 11/20',
+      graded: 'Unit 3 – 85% mastery check',
+    });
+    expect(await sender(SUNDAY_1805_CHICAGO).runTick()).toMatchObject({ sent: 1, failed: 0 });
+    expect(queue.jobs.length).toBeGreaterThan(0);
+  });
+
   it('fails closed on a grade leak and gives up after three attempts for the week', async () => {
     const home = await seedHousehold({ ownerTimeZone: 'America/Chicago' });
-    await seedWeek(home, SUNDAY_1805_CHICAGO, { missing: 'Quiz retake (scored 95%)' });
+    await seedWeek(home, SUNDAY_1805_CHICAGO);
     expect(WEEKLY_REVIEW_MAX_ATTEMPTS).toBe(3);
+    // A composer that let a score field through: the sender's own guard must refuse the view.
+    const leaky: IWeekView = {
+      encouragement: "Let's take the next step.",
+      owed: [
+        {
+          assignmentExternalId: 'a-missing',
+          title: 'Ch. 4 worksheet',
+          courseName: 'Math',
+          humanStatus: 'Not turned in',
+          studentStatus: 'not_started',
+          needs: [],
+          primaryCtaLabel: 'Open assignment',
+          pointsEarned: 19,
+        } as IWeekView['owed'][number],
+      ],
+      days: [],
+      doneThisWeek: [],
+      counts: { owed: 1, due: 0, done: 0 },
+    };
+    const composed = jest.spyOn(WeekGuide.prototype, 'load').mockResolvedValue(leaky);
 
     for (let attempt = 1; attempt <= 3; attempt += 1) {
       const now = new Date(SUNDAY_1805_CHICAGO.getTime() + attempt * 15 * MINUTE_MS);
@@ -731,6 +777,7 @@ describe('WeeklyReviewSender', () => {
     expect(await quiet.runTick()).toMatchObject({ skipped: 1, failed: 0 });
     expect(zoneLookups).not.toHaveBeenCalled();
     expect((await sends())[0]).toMatchObject({ status: 'failed', attempts: 3 });
+    expect(composed).toHaveBeenCalledTimes(3);
   });
 
   it('isRowFinalForTick: sent and exhausted rows are final; partial and stale never are', () => {

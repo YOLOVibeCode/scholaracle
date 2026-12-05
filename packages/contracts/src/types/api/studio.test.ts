@@ -23,7 +23,6 @@ import {
   parseWeekView,
   parseStudentStatusUpdateResponse,
   studioStatusPatchBody,
-  assertNoGradeLeak,
   type IStudentSession,
   type IStudentStatusUpdateRequest,
   type IStudentStatusUpdateResponse,
@@ -35,6 +34,7 @@ import {
   type IWeekItem,
   type IWeekView,
 } from './studio';
+import { assertNoGradeLeak } from './studioGradeGuard';
 
 describe('student status PATCH contract (student review R3)', () => {
   it('lists the four student statuses and caps the need-help note at 140 characters', () => {
@@ -493,7 +493,7 @@ describe('IWeekView — student review (R1)', () => {
     expect(() => parseWeekView(null)).toThrow(/IWeekView/);
   });
 
-  it('assertNoGradeLeak scans encouragement, items, warnings, and done titles', () => {
+  it('assertNoGradeLeak scans our encouragement, status, labels and warnings', () => {
     const day = TODAY_DAY;
     expect(() => assertNoGradeLeak(WEEK, false)).not.toThrow();
     expect(() =>
@@ -501,7 +501,7 @@ describe('IWeekView — student review (R1)', () => {
     ).toThrow(/grade|percent/i);
     expect(() =>
       assertNoGradeLeak(
-        { ...WEEK, days: [{ ...day, items: [{ ...ITEM, title: 'Quiz (A-)' }] }] },
+        { ...WEEK, days: [{ ...day, items: [{ ...ITEM, primaryCtaLabel: 'Raise your B-' }] }] },
         false
       )
     ).toThrow(/grade|letter/i);
@@ -514,10 +514,20 @@ describe('IWeekView — student review (R1)', () => {
     expect(() =>
       assertNoGradeLeak({ ...WEEK, owed: [{ ...OWED, humanStatus: 'Graded 85%' }] }, false)
     ).toThrow(/grade|percent/i);
+    expect(() => assertNoGradeLeak({ ...WEEK, encouragement: '91% now.' }, true)).not.toThrow();
+  });
+
+  it('assertNoGradeLeak leaves school-written titles alone (studioGradeGuard.test.ts)', () => {
+    const day = TODAY_DAY;
+    expect(() =>
+      assertNoGradeLeak(
+        { ...WEEK, days: [{ ...day, items: [{ ...ITEM, title: 'Quiz (A-)' }] }] },
+        false
+      )
+    ).not.toThrow();
     expect(() =>
       assertNoGradeLeak({ ...WEEK, doneThisWeek: [{ ...DONE, title: 'Essay 9/10' }] }, false)
-    ).toThrow(/grade|points/i);
-    expect(() => assertNoGradeLeak({ ...WEEK, encouragement: '91% now.' }, true)).not.toThrow();
+    ).not.toThrow();
   });
 });
 

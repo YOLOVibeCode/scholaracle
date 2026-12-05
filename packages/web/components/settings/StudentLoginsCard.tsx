@@ -1,7 +1,13 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import type { IStudentLoginInviteResponse, IStudentLoginStatus, IStudentMagicLinkResponse } from '@scholaracle/contracts';
+import {
+  SENT_SIGN_IN_LINK_LIFETIME_HOURS,
+  SIGN_IN_QR_LIFETIME_MINUTES,
+  type IStudentLoginInviteResponse,
+  type IStudentLoginStatus,
+  type IStudentMagicLinkResponse,
+} from '@scholaracle/contracts';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -215,7 +221,8 @@ export function StudentLoginsCard({
                 {qrByStudent[row.id] !== undefined && (
                   <div className="space-y-2">
                     <p className="text-sm text-muted-foreground">
-                      Scan with the iPad camera. This code expires in 15 minutes.
+                      Scan with the iPad camera. This code expires in {SIGN_IN_QR_LIFETIME_MINUTES}{' '}
+                      minutes.
                     </p>
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
@@ -288,7 +295,7 @@ export function StudentLoginsCard({
                     )}
                     {sendLinkStudent.sent && (
                       <p className="text-xs text-green-600 dark:text-green-400">
-                        Login link sent — expires in 24 hours.
+                        Login link sent — expires in {SENT_SIGN_IN_LINK_LIFETIME_HOURS} hours.
                       </p>
                     )}
                   </div>

@@ -78,7 +78,6 @@ import { buildMergedCourseScheduleMaps } from '../../services/courses/courseSche
 import { adoptJoinedTutorialOverrides } from '../../services/courses/adoptJoinedTutorialOverrides';
 import { StudentProvisioner } from '../../services/provision/StudentProvisioner';
 import { MongoStudentLoginAudit } from '../../services/provision/MongoStudentLoginAudit';
-import { StudentMagicLink } from '../../services/provision/StudentMagicLink';
 import { registerStudentLoginRoutes } from './studentLogin';
 import type { IMagicLinkSender } from '../../services/provision/MagicLinkSender';
 import { registerNudgeRoutes } from './nudge';
@@ -470,10 +469,6 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
       studentRepository,
       userRepository,
       audit: new MongoStudentLoginAudit(config.database),
-    }),
-    magicLinks: new StudentMagicLink({
-      database: config.database,
-      baseUrl: config.baseUrl ?? 'http://localhost:2800',
     }),
     magicLoginLink,
     magicLinkSender: config.magicLinkSender,
