@@ -103,4 +103,11 @@ export interface IGuidanceSendLog {
   claimStudentSendToday(studentId: string, limit: number): Promise<boolean>;
   /** Gives one of today's back: that reminder did not go out. */
   releaseStudentSendToday(studentId: string): Promise<void>;
+  /**
+   * Takes one of today's ladder reminders to the adults about this student. False when
+   * `limit` are taken: several missing items must not become several follow-ups a day.
+   */
+  claimParentSendToday(studentId: string, limit: number): Promise<boolean>;
+  /** Gives one of today's adult reminders back: it did not go out. */
+  releaseParentSendToday(studentId: string): Promise<void>;
 }

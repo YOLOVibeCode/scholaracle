@@ -43,6 +43,8 @@ import { assertIngestRunActor, assertRunStatus } from './ingestRunLifecycle';
 import { mintConnectorTokenForDevice } from '../../../services/connectorDeviceTokens';
 import {
   IngestDeviceAuthRepository,
+  hiddenSkywardRowKeysForUser,
+  slcAssignmentRowKey,
   IngestRunRepository,
   IngestSourceRepository,
   StudentRepository,
@@ -52,6 +54,7 @@ import {
 } from '@scholaracle/database';
 import {
   AlertType,
+  buildMissingSummaryData,
   effectiveDueAt,
   localCalendarDay,
   localCalendarDaysBetween,
@@ -386,12 +389,23 @@ function dueBetweenFilter(from: string, to: Date): Record<string, unknown> {
   };
 }
 
+/**
+ * A source's first successful sync. Everything it reads is new to Scholarmancy, not new at
+ * school, so its missing work is recorded as alert rows but nobody is messaged about it.
+ */
+export interface IAlertBaseline {
+  readonly provider: string;
+  /** The children that sync read; unset = every child with that provider's work. */
+  readonly studentExternalIds?: ReadonlySet<string>;
+}
+
 export async function generateAlertsFromIngestedAssignments(params: {
   readonly database: Db;
   readonly userId: string;
   readonly queue?: MongoQueue;
   /** The clock. Tests inject it. */
   readonly now?: Date;
+  readonly baseline?: IAlertBaseline;
 }): Promise<void> {
   const userRepo = new UserRepository(params.database);
   const alertRepo = new AlertRepository(params.database);
@@ -507,6 +521,12 @@ export async function generateAlertsFromIngestedAssignments(params: {
     }
   }
 
+  // Skyward lists missing work twice (missing list + gradebook "M") and never clears its missing
+  // list: alert on each piece of work once, and not on work Skyward has stopped listing.
+  const hiddenSkyward = await hiddenSkywardRowKeysForUser(params.database, params.userId);
+  const counted = dueSoon.filter((d) => !hiddenSkyward.has(slcAssignmentRowKey(d)));
+  dueSoon.splice(0, dueSoon.length, ...counted);
+
   // Pre-fetch course names and student names for human-readable alert data
   const courseNameMap = new Map<string, string>();
   const courseDocs = await params.database
@@ -529,6 +549,18 @@ export async function generateAlertsFromIngestedAssignments(params: {
   for (const s of studentDocs) {
     if (s._id) studentNameMap.set(s._id.toString(), s.name ?? 'Student');
   }
+
+  // Newly missing work found by this sync, per child (Mongo id). Each item already has its own
+  // alert row; after the scan, each child gets one message that lists them all.
+  const newMissingByStudent = new Map<
+    string,
+    { studentName: string; items: Record<string, unknown>[] }
+  >();
+  const isBaselineItem = (provider: unknown, studentExtId: string): boolean =>
+    params.baseline !== undefined &&
+    provider === params.baseline.provider &&
+    (params.baseline.studentExternalIds === undefined ||
+      params.baseline.studentExternalIds.has(studentExtId));
 
   for (const doc of dueSoon) {
     const dueAt = doc['record']?.dueAt as string | undefined;
@@ -597,35 +629,19 @@ export async function generateAlertsFromIngestedAssignments(params: {
       // Alert rows carry the student's Mongo id whenever it resolves (the portal id only as a
       // last resort), so the inbox matches them to students by Mongo id alone.
       const jobStudentId = resolveStudentIdForJob(studentExtId);
+      const isBaseline = isBaselineItem(doc['provider'], studentExtId);
       await alertRepo.create({
         userId: params.userId,
         studentId: jobStudentId ?? studentExtId,
         type: AlertType.MISSING_ASSIGNMENT,
         severity: 'critical',
         message: `Missing assignment: ${title}`,
-        relatedData: enrichedMissingData,
+        relatedData: isBaseline ? { ...enrichedMissingData, baseline: true } : enrichedMissingData,
       });
-      if (params.queue) {
-        if (jobStudentId) {
-          void params.queue
-            .add(
-              'notify',
-              'deliver-notification',
-              {
-                alert: {
-                  studentId: jobStudentId,
-                  type: AlertType.MISSING_ASSIGNMENT,
-                  severity: 'critical',
-                  relatedData: enrichedMissingData,
-                  userId: params.userId,
-                },
-              },
-              { maxAttempts: 5 }
-            )
-            .catch((err: unknown) => {
-              console.error('Ingest: failed to enqueue notify job for missing assignment', err);
-            });
-        }
+      if (jobStudentId && !isBaseline) {
+        const group = newMissingByStudent.get(jobStudentId) ?? { studentName, items: [] };
+        group.items.push(enrichedMissingData);
+        newMissingByStudent.set(jobStudentId, group);
       }
       continue;
     }
@@ -695,6 +711,57 @@ export async function generateAlertsFromIngestedAssignments(params: {
       }
     }
   }
+
+  // One message per child for this sync's newly missing work, not one per assignment.
+  if (params.queue) {
+    for (const [studentId, group] of newMissingByStudent) {
+      const relatedData = buildMissingSummaryData(group.items, group.studentName);
+      void params.queue
+        .add(
+          'notify',
+          'deliver-notification',
+          {
+            alert: {
+              studentId,
+              type: AlertType.MISSING_ASSIGNMENT,
+              severity: 'critical',
+              relatedData,
+              userId: params.userId,
+            },
+          },
+          { maxAttempts: 5 }
+        )
+        .catch((err: unknown) => {
+          console.error('Ingest: failed to enqueue notify job for missing assignments', err);
+        });
+    }
+  }
+}
+
+/**
+ * The alert baseline for a committed run: set when it is its source's first committed run.
+ * Unknown sources (no row) are not treated as new, so nothing is held back by mistake.
+ */
+async function alertBaselineForRun(params: {
+  readonly runRepo: IngestRunRepository;
+  readonly sourceRepo: IngestSourceRepository;
+  readonly userId: string;
+  readonly runId: string;
+}): Promise<IAlertBaseline | undefined> {
+  const run = await params.runRepo.findByUserIdAndRunId(params.userId, params.runId);
+  if (!run?.sourceId) return undefined;
+  if (await params.runRepo.hasCommittedRunBefore(params.userId, run.sourceId, params.runId)) {
+    return undefined;
+  }
+  const source = await params.sourceRepo.findByUserIdAndSourceId(params.userId, run.sourceId);
+  if (!source?.provider) return undefined;
+  const ids = (run.coverage?.students ?? [])
+    .map((s) => s.studentExternalId)
+    .filter((id): id is string => typeof id === 'string' && id !== '');
+  return {
+    provider: source.provider,
+    ...(ids.length > 0 ? { studentExternalIds: new Set(ids) } : {}),
+  };
 }
 
 /** Maps entity type to MongoDB collection name. */
@@ -1613,11 +1680,18 @@ export function ingestV1Router(config: IIngestV1RouterConfig): Router {
           }
         }
       }
-      // Generate user-facing alerts from ingested tasks (value loop)
+      // Generate user-facing alerts from ingested tasks (value loop). On a source's first
+      // successful sync its backlog is recorded without messaging anyone.
       await generateAlertsFromIngestedAssignments({
         database: config.database,
         userId: runDataUserId,
         queue: config.queue,
+        baseline: await alertBaselineForRun({
+          runRepo,
+          sourceRepo,
+          userId: runDataUserId,
+          runId,
+        }),
       });
       let budgetNotice: readonly string[] | undefined;
       try {

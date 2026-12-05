@@ -22,6 +22,7 @@ describe('fetchGlanceData — due dates with no time of day', () => {
     name: 'Robin Example',
     rows: [{ userId: OWNER, studentExternalId: 'kid-1' }],
     timeZone: 'America/Chicago',
+    ownerUserId: OWNER,
   };
 
   beforeAll(async () => {

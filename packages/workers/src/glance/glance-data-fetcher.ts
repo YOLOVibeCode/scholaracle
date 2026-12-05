@@ -1,6 +1,11 @@
 import type { Db } from 'mongodb';
 import type { IGradeBlock } from '@scholaracle/agents';
 import { DEFAULT_FAMILY_TIME_ZONE, effectiveDueAt } from '@scholaracle/contracts';
+import {
+  collapseSkywardMissingRows,
+  getCurrentSemesterStart,
+  isPastTermSkywardWork,
+} from '@scholaracle/database';
 import { fetchGradeBlocks } from '../shared/grade-block-fetcher';
 
 /** One child, and their rows in the owner's account as `$or` clauses (`slcRowsOfChildren`). */
@@ -13,6 +18,8 @@ export interface IGlanceChild {
    * here (`effectiveDueAt`), so work due today is not missing at 7 am. Absent: New York.
    */
   readonly timeZone?: string;
+  /** Whose slc_* partition `rows` read: their terms date the current semester. */
+  readonly ownerUserId: string;
 }
 
 export interface IMissingAssignment {
@@ -74,7 +81,11 @@ export async function fetchGlanceData(
   let upcomingDeadlines: IUpcomingDeadline[] = [];
 
   try {
-    const assignments = await database.collection('slc_assignments').find(filter).toArray();
+    // Skyward lists missing work twice and never clears its missing list: count it once.
+    const assignments = collapseSkywardMissingRows(
+      await database.collection('slc_assignments').find(filter).toArray()
+    );
+    const semesterStartYmd = await getCurrentSemesterStart(database, child.ownerUserId, now);
 
     for (const a of assignments) {
       const doc = a as {
@@ -106,7 +117,11 @@ export async function fetchGlanceData(
           status !== 'graded' &&
           status !== 'excused');
 
-      if (isMissing && dueAt) {
+      if (
+        isMissing &&
+        dueAt &&
+        !isPastTermSkywardWork(assignmentExtId, dueAtRaw, semesterStartYmd)
+      ) {
         missingAssignments.push({
           title,
           courseName,

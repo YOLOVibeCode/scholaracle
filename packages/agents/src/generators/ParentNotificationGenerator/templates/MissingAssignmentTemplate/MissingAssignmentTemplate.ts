@@ -1,15 +1,29 @@
-import { Alert } from '@scholaracle/contracts';
+import { Alert, readMissingSummary, missingSummaryLines } from '@scholaracle/contracts';
 import { ITemplateResult, ITemplateAction } from '../../../StudentNotificationGenerator/templates';
 
 /**
  * Template for generating parent notifications about missing assignments.
- * Includes student name, course, assignment title, and how overdue it is.
+ * Includes student name, course, assignment title, and how overdue it is. When one sync finds
+ * several, the alert carries the whole list and this writes one message for all of them.
  */
 export class MissingAssignmentTemplate {
   public generate(alert: Alert): ITemplateResult {
     const rd = alert.relatedData as Record<string, unknown>;
 
     const studentName = (rd['studentName'] as string) ?? 'Your student';
+    const summary = readMissingSummary(rd);
+    if (summary) {
+      return {
+        subject: `${studentName} — ${summary.count} new missing assignments`,
+        body: [
+          `${studentName} has ${summary.count} new missing assignments:`,
+          ...missingSummaryLines(summary),
+          '',
+          'Open Scholarmancy to see every class.',
+        ].join('\n'),
+        actions: [],
+      };
+    }
     const course = (rd['course'] as string) ?? (rd['courseExternalId'] as string) ?? 'a course';
     const assignment = (rd['assignment'] as string) ?? (rd['title'] as string) ?? 'an assignment';
     const daysAgo =

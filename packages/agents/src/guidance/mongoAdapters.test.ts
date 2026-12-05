@@ -285,6 +285,35 @@ describe('MongoGuidanceSendLog', () => {
     });
   });
 
+  describe("the adults' reminders about a student for the day", () => {
+    it("allows as many as the limit and no more, apart from the student's own count", async () => {
+      expect(await log.claimStudentSendToday(STUDENT, 2)).toBe(true);
+      expect(await log.claimStudentSendToday(STUDENT, 2)).toBe(true);
+
+      expect(await log.claimParentSendToday(STUDENT, 1)).toBe(true);
+      expect(await log.claimParentSendToday(STUDENT, 1)).toBe(false);
+      expect(await log.claimStudentSendToday(STUDENT, 2)).toBe(false);
+    });
+
+    it('allows exactly one of ten callers asking at the same moment', async () => {
+      const answers = await Promise.all(
+        Array.from({ length: 10 }, () => log.claimParentSendToday(STUDENT, 1))
+      );
+
+      expect(countTrue(answers)).toBe(1);
+    });
+
+    it("frees it when it is given back, and leaves the student's count alone", async () => {
+      await log.claimStudentSendToday(STUDENT, 1);
+      await log.claimParentSendToday(STUDENT, 1);
+
+      await log.releaseParentSendToday(STUDENT);
+
+      expect(await log.claimParentSendToday(STUDENT, 1)).toBe(true);
+      expect(await log.claimStudentSendToday(STUDENT, 1)).toBe(false);
+    });
+  });
+
   describe("the student's reminders for the day", () => {
     it('allows as many as the limit and no more', async () => {
       expect(await log.claimStudentSendToday(STUDENT, 2)).toBe(true);

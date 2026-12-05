@@ -303,4 +303,24 @@ describe('IngestRunRepository', () => {
     expect(first).toBe(true);
     expect(second).toBe(false);
   });
+  it("knows a source's first committed run from its later ones", async () => {
+    const commit = async (runId: string, sourceId: string): Promise<void> => {
+      await repo.startRun({ userId: 'user-1', sourceId, runId, lastCursor: null });
+      await repo.markUploaded('user-1', runId, { opCount: 1 });
+      await repo.commitRun({ userId: 'user-1', runId, newCursor: null });
+    };
+    await commit('first', 'src-a');
+    expect(await repo.hasCommittedRunBefore('user-1', 'src-a', 'first')).toBe(false);
+
+    // A failed or unfinished run does not count as an earlier sync.
+    await repo.startRun({ userId: 'user-1', sourceId: 'src-a', runId: 'stuck', lastCursor: null });
+    expect(await repo.hasCommittedRunBefore('user-1', 'src-a', 'first')).toBe(false);
+
+    await commit('second', 'src-a');
+    expect(await repo.hasCommittedRunBefore('user-1', 'src-a', 'second')).toBe(true);
+    // Another source's runs and another user's runs are not this source's history.
+    await commit('other', 'src-b');
+    expect(await repo.hasCommittedRunBefore('user-1', 'src-b', 'other')).toBe(false);
+    expect(await repo.hasCommittedRunBefore('user-2', 'src-a', 'x')).toBe(false);
+  });
 });

@@ -66,14 +66,14 @@ describe('createReminderRecipientResolver', () => {
     await db.collection('users').insertOne({
       _id: ownerId,
       email: OWNER_EMAIL,
-      name: 'Ricardo Owner',
+      name: 'Casey Owner',
       role: 'parent',
       devices: options.ownerDevice === true ? [device('ExponentPushToken[owner]', 'parent')] : [],
     });
     await db.collection('students').insertOne({
       _id: studentId,
       userId: ownerId.toString(),
-      name: 'Gideon Vega',
+      name: 'Jordan Example',
       studentId: `S-${studentId.toString().slice(-4)}`,
       dataSources: [],
       ...(withLogin && options.loginRevoked !== true
@@ -89,14 +89,14 @@ describe('createReminderRecipientResolver', () => {
       await db.collection('users').insertOne({
         _id: studentUserId,
         email: studentEmail,
-        name: 'Gideon Vega',
+        name: 'Jordan Example',
         role: 'student',
         studentId: studentId.toString(),
         ...(options.loginRevoked === true || options.loginSuspended === true
           ? { isSuspended: true, suspendedReason: 'student_login_revoked' }
           : {}),
         devices:
-          options.studentDevice === false ? [] : [device('ExponentPushToken[gideon]', 'student')],
+          options.studentDevice === false ? [] : [device('ExponentPushToken[student]', 'student')],
       });
     }
     return {
@@ -193,10 +193,49 @@ describe('createReminderRecipientResolver', () => {
       expect(to).toEqual({ email: OWNER_EMAIL });
     });
 
-    it('gets no push when they turned alerts off for this student', async () => {
+    it('gets nothing when they turned alerts off for this student', async () => {
       const home = await seedHousehold({
         ownerDevice: true,
         ownerAlertPrefs: { receiveAlerts: false, alertChannels: ['email', 'push'] },
+      });
+
+      const to = await createReminderRecipientResolver(db)('parent', home.studentId);
+
+      expect(to).toEqual({});
+    });
+
+    it('gets only the push when they turned email off for this student', async () => {
+      const home = await seedHousehold({
+        ownerDevice: true,
+        ownerAlertPrefs: { receiveAlerts: true, alertChannels: ['push'] },
+      });
+
+      const to = await createReminderRecipientResolver(db)('parent', home.studentId);
+
+      expect(to).toEqual({ pushUserId: home.ownerId });
+    });
+
+    it('gets nothing when they left missing work out of the alerts they want', async () => {
+      const home = await seedHousehold({
+        ownerAlertPrefs: {
+          receiveAlerts: true,
+          alertChannels: ['email'],
+          alertTypes: ['grade_drop', 'student_needs_help'],
+        },
+      });
+
+      const to = await createReminderRecipientResolver(db)('parent', home.studentId);
+
+      expect(to).toEqual({});
+    });
+
+    it('still gets it when missing work is among the alerts they want', async () => {
+      const home = await seedHousehold({
+        ownerAlertPrefs: {
+          receiveAlerts: true,
+          alertChannels: ['email'],
+          alertTypes: ['missing_assignment'],
+        },
       });
 
       const to = await createReminderRecipientResolver(db)('parent', home.studentId);

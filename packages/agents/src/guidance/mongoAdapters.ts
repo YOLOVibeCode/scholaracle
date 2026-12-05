@@ -83,12 +83,16 @@ interface ISendRow extends IGuidanceSend {
   readonly sentAt: Date;
 }
 
-/** How many ladder reminders a student has had on one day. One row a student a day. */
+/**
+ * How many ladder reminders went out about a student on one day: one row a student a day
+ * for the student's own, and one for the adults' (marked `audience: 'parent'`).
+ */
 interface IStudentDayRow {
   readonly _id: string;
   readonly studentId: string;
   readonly dayKey: string;
   readonly count: number;
+  readonly audience?: 'parent';
 }
 
 /** Mongo's error code for "a row with this id is already there". */
@@ -156,9 +160,35 @@ export class MongoGuidanceSendLog implements IGuidanceSendLog {
   }
 
   public async claimStudentSendToday(studentId: string, limit: number): Promise<boolean> {
+    return this._claimDay(studentId, undefined, limit);
+  }
+
+  public async releaseStudentSendToday(studentId: string): Promise<void> {
+    await this._releaseDay(studentId, undefined);
+  }
+
+  public async claimParentSendToday(studentId: string, limit: number): Promise<boolean> {
+    return this._claimDay(studentId, 'parent', limit);
+  }
+
+  public async releaseParentSendToday(studentId: string): Promise<void> {
+    await this._releaseDay(studentId, 'parent');
+  }
+
+  /** Today's row: the student's own keeps its old id, so counts already kept still hold. */
+  private _dayRowId(studentId: string, audience: 'parent' | undefined): string {
+    const dayKey = calendarDayKey(this._clock.now(), this._timezone);
+    return audience === undefined ? rowId(studentId, dayKey) : rowId(studentId, audience, dayKey);
+  }
+
+  private async _claimDay(
+    studentId: string,
+    audience: 'parent' | undefined,
+    limit: number
+  ): Promise<boolean> {
     if (limit <= 0) return false;
     const dayKey = calendarDayKey(this._clock.now(), this._timezone);
-    const today = rowId(studentId, dayKey);
+    const today = this._dayRowId(studentId, audience);
     const days = this._days();
     const takeOne = async (): Promise<boolean> => {
       const taken = await days.updateOne(
@@ -171,7 +201,13 @@ export class MongoGuidanceSendLog implements IGuidanceSendLog {
     if (await takeOne()) return true;
     try {
       // Either today's row is full or there is none yet. Starting it settles which.
-      await days.insertOne({ _id: today, studentId, dayKey, count: 1 });
+      await days.insertOne({
+        _id: today,
+        studentId,
+        dayKey,
+        count: 1,
+        ...(audience !== undefined ? { audience } : {}),
+      });
       return true;
     } catch (error) {
       if (!isDuplicateKey(error)) throw error;
@@ -180,10 +216,9 @@ export class MongoGuidanceSendLog implements IGuidanceSendLog {
     return takeOne();
   }
 
-  public async releaseStudentSendToday(studentId: string): Promise<void> {
-    const dayKey = calendarDayKey(this._clock.now(), this._timezone);
+  private async _releaseDay(studentId: string, audience: 'parent' | undefined): Promise<void> {
     await this._days().updateOne(
-      { _id: rowId(studentId, dayKey), count: { $gt: 0 } },
+      { _id: this._dayRowId(studentId, audience), count: { $gt: 0 } },
       { $inc: { count: -1 } }
     );
   }

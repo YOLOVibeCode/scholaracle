@@ -244,3 +244,92 @@ describe('tutorialWindow — Skyward', () => {
     expect(courseOp?.record?.['tutorialWindow']).toBe('Tue/Thu 7:15–7:45 AM');
   });
 });
+
+// ---------------------------------------------------------------------------
+// Missing work is written once: the missing list folds into the gradebook row
+// ---------------------------------------------------------------------------
+
+describe('missing list vs gradebook — Skyward', () => {
+  const algebra = {
+    name: 'ALGEBRA 1',
+    period: '1',
+    _cni: 'A1CNI',
+    teacher: '',
+    currentGrade: '',
+    grades: {},
+    time: '',
+  };
+  const listed = {
+    title: 'HW 3',
+    course: 'ALGEBRA 1',
+    period: '1',
+    dueDate: '01/20/2026',
+    teacher: 'Smith',
+  };
+  const gradebookEntry = (status: 'graded' | 'missing' | 'late' | 'unknown') => ({
+    title: 'HW 3',
+    course: 'ALGEBRA 1',
+    period: '1',
+    category: 'Daily',
+    dueDate: 'Tue Jan 20, 2026',
+    pointsEarned: '',
+    pointsPossible: '10',
+    grade: '',
+    status,
+  });
+  const assignmentOps = (extract: ISkywardFullExtract) =>
+    transformSkywardExtract(extract, ctx).filter((o) => o.entity === 'assignment');
+
+  it('writes work flagged on both the list and the gradebook once, as the gradebook row', () => {
+    const ops = assignmentOps(
+      makeExtract({
+        courses: [algebra],
+        missingAssignments: [listed],
+        assignments: [gradebookEntry('missing')],
+      })
+    );
+    expect(ops).toHaveLength(1);
+    expect(ops[0]?.key.externalId).toBe('skyward-assign-1-hw-3-2026-01-20');
+    expect(ops[0]?.record?.['status']).toBe('missing');
+  });
+
+  it('marks the gradebook row missing when only the list flags it', () => {
+    const ops = assignmentOps(
+      makeExtract({
+        courses: [algebra],
+        missingAssignments: [listed],
+        assignments: [gradebookEntry('unknown')],
+      })
+    );
+    expect(ops).toHaveLength(1);
+    expect(ops[0]?.record?.['status']).toBe('missing');
+  });
+
+  it('keeps the gradebook status when the gradebook already decided', () => {
+    const ops = assignmentOps(
+      makeExtract({
+        courses: [algebra],
+        missingAssignments: [listed],
+        assignments: [gradebookEntry('graded')],
+      })
+    );
+    expect(ops).toHaveLength(1);
+    expect(ops[0]?.record?.['status']).toBe('graded');
+  });
+
+  it('still writes listed work the gradebook does not show', () => {
+    const ops = assignmentOps(
+      makeExtract({
+        courses: [algebra],
+        missingAssignments: [{ ...listed, title: 'Project 1' }],
+        assignments: [gradebookEntry('unknown')],
+      })
+    );
+    expect(ops.map((o) => o.key.externalId).sort()).toEqual([
+      'skyward-assign-1-hw-3-2026-01-20',
+      'skyward-missing-project-1-1-2026-01-20',
+    ]);
+    const gradebookOp = ops.find((o) => o.key.externalId.startsWith('skyward-assign-'));
+    expect(gradebookOp?.record?.['status']).toBe('unknown');
+  });
+});

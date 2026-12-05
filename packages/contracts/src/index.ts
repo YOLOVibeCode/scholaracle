@@ -22,3 +22,12 @@ export {
   localCalendarDay,
   localCalendarDaysBetween,
 } from './utils/dueDate';
+export {
+  buildMissingSummaryData,
+  readMissingSummary,
+  missingSummaryLines,
+  describeCourses,
+  MISSING_SUMMARY_MAX_LISTED,
+  type IMissingSummary,
+  type IMissingSummaryItem,
+} from './alerts/missingAlertSummary';

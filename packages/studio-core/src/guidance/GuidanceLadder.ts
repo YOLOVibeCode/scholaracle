@@ -24,6 +24,8 @@ export interface IGuidanceLadderDeps {
   readonly log: IGuidanceSendLog;
   readonly quietHours?: IQuietHoursConfig;
   readonly maxStudentPushesPerDay?: number;
+  /** Ladder reminders to the adults about one student per day. Default 1. */
+  readonly maxParentSendsPerDay?: number;
 }
 
 /** Why a reminder job ended without anybody being told. */
@@ -52,6 +54,12 @@ export type LadderOutcome =
 
 const MINUTE_MS = 60 * 1000;
 const MAX_STUDENT_DEFAULT = 2;
+/**
+ * One follow-up a day to the adults about a student, however much is missing: each new
+ * missing item is already in the sync's one message for that child, and a second or third
+ * "still missing" the same day is noise.
+ */
+const MAX_PARENT_DEFAULT = 1;
 
 function skipped(why: LadderSkip): LadderOutcome {
   return { kind: 'skipped', why };
@@ -106,6 +114,7 @@ export class GuidanceLadder {
   private readonly _log: IGuidanceSendLog;
   private readonly _quietHours?: IQuietHoursConfig;
   private readonly _maxStudent: number;
+  private readonly _maxParent: number;
 
   constructor(deps: IGuidanceLadderDeps) {
     this._clock = deps.clock;
@@ -114,6 +123,7 @@ export class GuidanceLadder {
     this._log = deps.log;
     this._quietHours = deps.quietHours;
     this._maxStudent = deps.maxStudentPushesPerDay ?? MAX_STUDENT_DEFAULT;
+    this._maxParent = deps.maxParentSendsPerDay ?? MAX_PARENT_DEFAULT;
   }
 
   /**
@@ -182,8 +192,9 @@ export class GuidanceLadder {
    * the same moment (one for each sync since the assignment appeared), so the reminder is
    * taken before it is sent and only the caller that got it sends. It is given back when
    * nobody was told: there was nobody to tell (a student with no login, say), the student
-   * has had the day's two, or the send failed and the job will be tried again. A reminder
-   * given back is not recorded as sent and is not one of the student's two a day.
+   * has had the day's two or the adults the day's one, or the send failed and the job will
+   * be tried again. A reminder given back is not recorded as sent and is not one of the
+   * day's count.
    */
   private async _tellOnce(
     step: LadderStep,
@@ -204,14 +215,12 @@ export class GuidanceLadder {
     let tookOneOfTodays = false;
     let told = false;
     try {
-      if (audience === 'student') {
-        tookOneOfTodays = await this._log.claimStudentSendToday(
-          assignment.studentId,
-          this._maxStudent
-        );
-        if (!tookOneOfTodays) {
-          return false;
-        }
+      tookOneOfTodays =
+        audience === 'student'
+          ? await this._log.claimStudentSendToday(assignment.studentId, this._maxStudent)
+          : await this._log.claimParentSendToday(assignment.studentId, this._maxParent);
+      if (!tookOneOfTodays) {
+        return false;
       }
       const { deliveries } = await this._sink.send({
         audience,
@@ -226,8 +235,10 @@ export class GuidanceLadder {
       told = deliveries > 0;
     } finally {
       if (!told) {
-        if (tookOneOfTodays) {
+        if (tookOneOfTodays && audience === 'student') {
           await this._log.releaseStudentSendToday(assignment.studentId);
+        } else if (tookOneOfTodays) {
+          await this._log.releaseParentSendToday(assignment.studentId);
         }
         await this._log.release(send);
       }
