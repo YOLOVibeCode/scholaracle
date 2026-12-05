@@ -144,37 +144,32 @@ test.describe('@feature Layer 4: Parent Features', () => {
     const page = authenticatedPage;
     await page.locator('[data-testid="settings-loaded"]').waitFor({ state: 'attached' });
 
-    const emailToggle = page.locator('[data-testid="toggle-email"]').first();
-    await expect(emailToggle).toBeVisible();
-    const initialState = await emailToggle.isChecked();
-    await emailToggle.setChecked(!initialState);
-    await expect(emailToggle).toBeChecked({ checked: !initialState });
+    const smsToggle = page.locator('[data-testid="toggle-sms"]').first();
+    await expect(smsToggle).toBeVisible();
+    const initialState = await smsToggle.isChecked();
+    await smsToggle.setChecked(!initialState);
+    await expect(smsToggle).toBeChecked({ checked: !initialState });
 
     const saveButton = page.locator('[data-testid="button-save-settings"]');
     await saveButton.click();
     await assertToastMessage(page, /saved|success/i);
   });
 
-  test('FEAT-P-009: Update alert thresholds', async ({ authenticatedPage }) => {
+  test('FEAT-P-009: Update the deadline alert window', async ({ authenticatedPage }) => {
     await authenticatedPage.goto('/dashboard/settings');
     const page = authenticatedPage;
     await page.locator('[data-testid="settings-loaded"]').waitFor({ state: 'attached' });
 
-    const thresholdInput = page.locator('[data-testid="input-grade-drop-threshold"]').first();
-    const count = await thresholdInput.count();
+    const daysInput = page.locator('[data-testid="days-before-deadline"]');
+    await expect(daysInput).toBeVisible();
+    await daysInput.fill('3');
 
-    if (count > 0) {
-      await thresholdInput.clear();
-      await thresholdInput.fill('7');
+    await page.locator('[data-testid="button-save-settings"]').click();
+    await assertToastMessage(page, /saved|success/i);
 
-      const saveButton = page.locator('[data-testid="button-save-settings"]');
-      const saveCount = await saveButton.count();
-
-      if (saveCount > 0) {
-        await saveButton.click();
-        await assertToastMessage(page, /saved|success/i);
-      }
-    }
+    await page.reload();
+    await page.locator('[data-testid="settings-loaded"]').waitFor({ state: 'attached' });
+    await expect(page.locator('[data-testid="days-before-deadline"]')).toHaveValue('3');
   });
 
   test('FEAT-P-010: Settings persist on reload', async ({ authenticatedPage }) => {
@@ -182,11 +177,11 @@ test.describe('@feature Layer 4: Parent Features', () => {
     const page = authenticatedPage;
     await page.locator('[data-testid="settings-loaded"]').waitFor({ state: 'attached' });
 
-    const emailToggle = page.locator('[data-testid="toggle-email"]').first();
-    await expect(emailToggle).toBeVisible();
-    const initialState = await emailToggle.isChecked();
-    await emailToggle.setChecked(!initialState);
-    await expect(emailToggle).toBeChecked({ checked: !initialState });
+    const smsToggle = page.locator('[data-testid="toggle-sms"]').first();
+    await expect(smsToggle).toBeVisible();
+    const initialState = await smsToggle.isChecked();
+    await smsToggle.setChecked(!initialState);
+    await expect(smsToggle).toBeChecked({ checked: !initialState });
 
     const saveButton = page.locator('[data-testid="button-save-settings"]');
     await saveButton.click();
@@ -195,7 +190,7 @@ test.describe('@feature Layer 4: Parent Features', () => {
     await page.reload();
     await page.locator('[data-testid="settings-loaded"]').waitFor({ state: 'attached' });
 
-    const newToggle = page.locator('[data-testid="toggle-email"]').first();
+    const newToggle = page.locator('[data-testid="toggle-sms"]').first();
     const persistedState = await newToggle.isChecked();
     expect(persistedState).toBe(!initialState);
   });

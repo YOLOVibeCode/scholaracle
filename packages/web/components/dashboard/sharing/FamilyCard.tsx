@@ -1,9 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ISharingPerson, SharingAlertChannel, StudentAccess } from '@scholaracle/contracts';
+import type { ISharingPerson, StudentAccess } from '@scholaracle/contracts';
 import {
-  BellOff,
   Check,
   Clock,
   Crown,
@@ -22,9 +21,8 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Switch } from '@/components/ui/switch';
 import { ConfirmDialog, ErrorDisplay } from '@/components/common';
-import { sharingApi, type ISharingPersonPatch } from '@/lib/api/sharing';
+import { sharingApi } from '@/lib/api/sharing';
 import type { ISessionUser } from '@/lib/auth/sessionUser';
 import { useAsyncData } from '@/lib/hooks';
 import {
@@ -40,7 +38,6 @@ import {
   statusChipLabel,
   textsChipLabel,
 } from '@/lib/sharing/access';
-import { ALERT_TYPE_OPTIONS } from '@/lib/sharing/alertTypeOptions';
 
 export interface FamilyCardProps {
   studentId: string;
@@ -53,6 +50,8 @@ export interface FamilyCardProps {
   ownerName?: string;
   /** Opens the Share dialog (owner and admin only). */
   onShare?: () => void;
+  /** Opens the viewer's own alert settings for this student (its Alerts tab). */
+  onOpenMyAlerts?: () => void;
   /** Called after the viewer left the student. */
   onLeft?: () => void;
   /** Bump to reload the list (after the Share dialog sent an invitation). */
@@ -70,153 +69,16 @@ type Pending =
   | { kind: 'leave' }
   | null;
 
-const CHANNELS: readonly { value: SharingAlertChannel; label: string }[] = [
-  { value: 'email', label: 'Email' },
-  { value: 'sms', label: 'Text' },
-  { value: 'push', label: 'Push' },
-];
-
-/** What comes back when alerts are turned on and no channel was left: as the phone app does. */
-const CHANNELS_BACK_ON: readonly SharingAlertChannel[] = ['email', 'push'];
-
 function rowKey(person: ISharingPerson, index: number): string {
   if (person.isOwner) return 'owner';
   return person.email ?? person.userId ?? String(index);
 }
 
-function MyAlertsPanel({
-  person,
-  saving,
-  onSave,
-  onSilence,
-  onClose,
-}: {
-  person: ISharingPerson;
-  saving: boolean;
-  onSave: (patch: ISharingPersonPatch) => void;
-  onSilence: () => void;
-  onClose: () => void;
-}) {
-  const [receiveAlerts, setReceiveAlerts] = useState(person.receiveAlerts !== false);
-  const [channels, setChannels] = useState<readonly SharingAlertChannel[]>(
-    person.alertChannels ?? ['email']
-  );
-  const [types, setTypes] = useState<readonly string[]>(
-    person.alertTypes ?? ALERT_TYPE_OPTIONS.map((o) => o.value)
-  );
-
-  const toggle = <T,>(list: readonly T[], value: T): readonly T[] =>
-    list.includes(value) ? list.filter((v) => v !== value) : [...list, value];
-
-  const turnAlerts = (on: boolean): void => {
-    setReceiveAlerts(on);
-    // After Silence no channel is left. Turning alerts on with none would reach nobody.
-    if (on && channels.length === 0) setChannels(CHANNELS_BACK_ON);
-  };
-  // Alerts on with no way to send them is not a choice the person can mean: Silence says that.
-  const needsChannel = receiveAlerts && channels.length === 0;
-
-  return (
-    <div
-      className="mt-3 space-y-3 rounded-lg border border-primary/20 bg-primary/5 p-3"
-      data-testid="family-my-alerts-panel"
-    >
-      <div className="flex items-center justify-between">
-        <p className="text-sm font-medium">My alerts</p>
-        <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="Close" onClick={onClose}>
-          <X className="h-4 w-4" />
-        </Button>
-      </div>
-      <label className="flex items-center gap-3 text-sm">
-        <Switch
-          checked={receiveAlerts}
-          onCheckedChange={turnAlerts}
-          disabled={saving}
-          data-testid="family-alerts-receive"
-        />
-        Send me alerts
-      </label>
-      <fieldset className="space-y-1">
-        <legend className="text-xs font-medium text-muted-foreground">Channels</legend>
-        <div className="flex flex-wrap gap-3 text-sm">
-          {CHANNELS.map((c) => (
-            <label key={c.value} className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                className="h-4 w-4"
-                checked={channels.includes(c.value)}
-                onChange={() => setChannels((prev) => toggle(prev, c.value))}
-                disabled={saving || !receiveAlerts}
-                data-testid={`family-alerts-channel-${c.value}`}
-              />
-              {c.label}
-            </label>
-          ))}
-        </div>
-        {channels.includes('sms') && person.smsStatus !== 'opted_in' && (
-          <p className="text-xs text-muted-foreground">
-            Texts start after you opt in from the link the inviter shared.
-          </p>
-        )}
-        {needsChannel && (
-          <p
-            id="family-alerts-hint"
-            data-testid="family-alerts-hint"
-            className="text-xs text-amber-700 dark:text-amber-400"
-          >
-            Pick at least one way to get alerts, or press Silence.
-          </p>
-        )}
-      </fieldset>
-      <fieldset className="space-y-1">
-        <legend className="text-xs font-medium text-muted-foreground">Alert types</legend>
-        <div className="grid gap-1 text-sm sm:grid-cols-2">
-          {ALERT_TYPE_OPTIONS.map((o) => (
-            <label key={o.value} className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                className="h-4 w-4"
-                checked={types.includes(o.value)}
-                onChange={() => setTypes((prev) => toggle(prev, o.value))}
-                disabled={saving || !receiveAlerts}
-                data-testid={`family-alerts-type-${o.value}`}
-              />
-              {o.label}
-            </label>
-          ))}
-        </div>
-      </fieldset>
-      <div className="flex flex-wrap justify-between gap-2">
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={onSilence}
-          disabled={saving}
-          data-testid="family-silence"
-        >
-          <BellOff className="h-4 w-4" />
-          Silence
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          onClick={() => onSave({ receiveAlerts, alertChannels: channels, alertTypes: types })}
-          disabled={saving || needsChannel}
-          aria-describedby={needsChannel ? 'family-alerts-hint' : undefined}
-          data-testid="family-alerts-save"
-        >
-          {saving ? 'Saving…' : 'Save'}
-        </Button>
-      </div>
-    </div>
-  );
-}
-
 /**
  * "Family & guardians" for one student (sharing-spec §4.8): everyone who can see the student,
  * with role, status and texting chips; role-aware controls (resend, make admin, remove, share)
- * for owners and admins; "My alerts" and "Leave" on the viewer's own row. Built on
+ * for owners and admins; "My alerts" (to the student's Alerts tab) and "Leave" on the viewer's
+ * own row. Built on
  * `/api/students/:id/contacts*` and `/api/sharing/*`.
  */
 export function FamilyCard({
@@ -226,6 +88,7 @@ export function FamilyCard({
   viewer,
   ownerName,
   onShare,
+  onOpenMyAlerts,
   onLeft,
   refreshToken = 0,
 }: FamilyCardProps) {
@@ -242,7 +105,6 @@ export function FamilyCard({
   }, [reloadKey, retry]);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [notices, setNotices] = useState<Readonly<Record<string, INotice>>>({});
-  const [openAlertsKey, setOpenAlertsKey] = useState<string | null>(null);
   const [pending, setPending] = useState<Pending>(null);
   const [cardError, setCardError] = useState<string | null>(null);
 
@@ -313,23 +175,6 @@ export function FamilyCard({
         ...(person.isAdmin ? { isAdmin: true } : {}),
       });
       return { kind: 'ok', text: 'Invitation sent again.' };
-    });
-
-  const saveMyAlerts = (key: string, person: ISharingPerson, patch: ISharingPersonPatch) =>
-    run(key, async () => {
-      await sharingApi.updatePerson(studentId, person.email ?? '', patch);
-      setOpenAlertsKey(null);
-      return { kind: 'ok', text: 'Alert settings saved.' };
-    });
-
-  const silence = (key: string, person: ISharingPerson) =>
-    run(key, async () => {
-      await sharingApi.updatePerson(studentId, person.email ?? '', {
-        receiveAlerts: false,
-        alertChannels: [],
-      });
-      setOpenAlertsKey(null);
-      return { kind: 'ok', text: `${studentName} is silenced for you. Turn alerts back on any time.` };
     });
 
   const confirmPending = async () => {
@@ -538,13 +383,12 @@ export function FamilyCard({
                       Remove
                     </Button>
                   )}
-                  {canEditOwnAlerts(p, viewer) && (
+                  {onOpenMyAlerts && canEditOwnAlerts(p, viewer) && (
                     <Button
                       variant="ghost"
                       size="sm"
-                      onClick={() => setOpenAlertsKey((k) => (k === key ? null : key))}
+                      onClick={onOpenMyAlerts}
                       disabled={busy}
-                      aria-expanded={openAlertsKey === key}
                       data-testid={`family-my-alerts-${key}`}
                     >
                       <Settings2 className="h-3.5 w-3.5" />
@@ -566,15 +410,6 @@ export function FamilyCard({
                   )}
                 </div>
               </div>
-              {openAlertsKey === key && canEditOwnAlerts(p, viewer) && (
-                <MyAlertsPanel
-                  person={p}
-                  saving={busy}
-                  onSave={(patch) => void saveMyAlerts(key, p, patch)}
-                  onSilence={() => void silence(key, p)}
-                  onClose={() => setOpenAlertsKey(null)}
-                />
-              )}
             </div>
           );
         })}

@@ -161,27 +161,6 @@ export default function EditStudentPage() {
     }
   };
 
-  const handleSaveOverrides = async (prefs: {
-    useCustomSettings?: boolean;
-    gradeDrop?: number;
-    lowGradeThreshold?: number;
-    frequency?: string;
-  }) => {
-    try {
-      const result = await studentsApi.update(studentId, {
-        alertPreferences: {
-          useCustomSettings: prefs.useCustomSettings,
-          gradeDrop: prefs.gradeDrop,
-          lowGradeThreshold: prefs.lowGradeThreshold,
-          frequency: prefs.frequency,
-        },
-      });
-      if (result) setStudent(result);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save alert settings');
-    }
-  };
-
   if (isLoading) {
     return (
       <div className="space-y-6">
@@ -317,8 +296,9 @@ export default function EditStudentPage() {
         <div id="tabpanel-alerts" role="tabpanel" aria-labelledby="tab-alerts">
           <StudentAlertsTab
             studentId={studentId}
-            student={student}
-            onSaveOverrides={handleSaveOverrides}
+            studentName={student?.name ?? 'this student'}
+            access={access}
+            viewer={viewer}
           />
         </div>
       )}
@@ -357,6 +337,7 @@ export default function EditStudentPage() {
             ownerName={ownerName}
             refreshToken={familyRefresh}
             onShare={mayShare ? () => setShareOpen(true) : undefined}
+            onOpenMyAlerts={() => setActiveTabWithUrl('alerts')}
             onLeft={() => router.push('/dashboard/students')}
           />
         </div>

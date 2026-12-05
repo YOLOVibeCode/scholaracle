@@ -1,25 +1,23 @@
 import type {
   IMySharingView,
+  ISharingContactUpdateRequest,
   ISharingInviteRequest,
   ISharingInviteResult,
   ISharingInviteSelection,
   ISharingInviteSelectionResult,
+  ISharingOwnerAlertPrefsRequest,
+  ISharingOwnerAlertPrefsResult,
   ISharingPendingInvite,
   ISharingPerson,
-  SharingAlertChannel,
-  SharingLabel,
 } from '@scholaracle/contracts';
 import { apiClient } from './client';
 
-/** Fields a person may change on a Family & guardians row (PUT /students/:id/contacts/:email). */
-export interface ISharingPersonPatch {
-  readonly name?: string;
-  readonly phone?: string;
-  readonly role?: SharingLabel;
-  readonly receiveAlerts?: boolean;
-  readonly alertChannels?: readonly SharingAlertChannel[];
-  readonly alertTypes?: readonly string[];
-}
+/**
+ * Fields a person may change on a Family & guardians row (PUT /students/:id/contacts/:email).
+ * A patch: an absent field is left as it is; `alertTypes: null` = every type, `delivery: null` =
+ * back to the person's account-wide settings.
+ */
+export type ISharingPersonPatch = ISharingContactUpdateRequest;
 
 export interface ISharingResendResult {
   readonly success: boolean;
@@ -94,6 +92,20 @@ export const sharingApi = {
     return apiClient.put<{ success: boolean; smsOptInUrl?: string }>(
       `/students/${studentId}/contacts/${encodeURIComponent(email)}`,
       patch
+    );
+  },
+
+  /**
+   * The owner's own alert settings for one student. The route replaces the whole object, so
+   * every field is sent (an absent one goes back to its default).
+   */
+  async setOwnerAlertPrefs(
+    studentId: string,
+    body: ISharingOwnerAlertPrefsRequest
+  ): Promise<ISharingOwnerAlertPrefsResult> {
+    return apiClient.put<ISharingOwnerAlertPrefsResult>(
+      `/students/${studentId}/owner-alert-prefs`,
+      body
     );
   },
 
