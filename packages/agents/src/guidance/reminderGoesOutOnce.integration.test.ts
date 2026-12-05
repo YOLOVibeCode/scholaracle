@@ -166,7 +166,7 @@ describe('a reminder that is due, with one copy of its job for every sync', () =
     ).toBe(10);
   }, 30_000);
 
-  it('keeps to two reminders a day for the student when three assignments fell due together', async () => {
+  it('keeps to two a day for the student and one a day for the adults when three assignments fell due together', async () => {
     const dueAt = new Date(Date.now() - 12 * HOUR_MS);
     for (const externalId of ['lab-1', 'lab-2', 'lab-3']) {
       await seedAssignmentDueTwelveHoursAgo(externalId, dueAt);
@@ -176,7 +176,8 @@ describe('a reminder that is due, with one copy of its job for every sync', () =
     await runUntilNothingIsDue();
 
     expect(sink.to('student')).toHaveLength(2);
-    // The limit is the student's. The parent hears about all three.
-    expect(sink.to('parent')).toEqual(['lab-1', 'lab-2', 'lab-3']);
+    // The adults get one follow-up a day about this student; the new-missing message from
+    // the sync already listed all three.
+    expect(sink.to('parent')).toHaveLength(1);
   }, 30_000);
 });

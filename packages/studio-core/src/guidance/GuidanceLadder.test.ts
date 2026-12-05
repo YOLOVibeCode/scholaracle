@@ -111,6 +111,15 @@ class FakeLog implements IGuidanceSendLog {
   public async releaseStudentSendToday(): Promise<void> {
     this.studentCount -= 1;
   }
+  public parentCount = 0;
+  public async claimParentSendToday(_studentId: string, limit: number): Promise<boolean> {
+    if (this.parentCount >= limit) return false;
+    this.parentCount += 1;
+    return true;
+  }
+  public async releaseParentSendToday(): Promise<void> {
+    this.parentCount -= 1;
+  }
 }
 
 interface ILadderExtras {
@@ -352,6 +361,48 @@ describe('GuidanceLadder', () => {
       await engine.evaluate({ ...ASSIGNMENT, assignmentExternalId: 'other-2' }, 't48h')
     ).toEqual(skippedAs('nobody_told'));
     expect(sink.sent.filter((s) => s.audience === 'student')).toHaveLength(2);
+  });
+
+  describe('the adults, when several assignments are missing', () => {
+    it('get one follow-up a day about a student, however many items are still missing', async () => {
+      const { engine, sink, log } = ladder(AT.t72h);
+
+      const outcomes = await Promise.all(
+        ['a-1', 'a-2', 'a-3'].map((assignmentExternalId) =>
+          engine.evaluate({ ...ASSIGNMENT, assignmentExternalId }, 't72h')
+        )
+      );
+
+      expect(sink.sent.filter((s) => s.audience === 'parent')).toHaveLength(1);
+      expect(outcomes.filter((o) => o.kind === 'sent')).toHaveLength(1);
+      expect(log.parentCount).toBe(1);
+      // The two held back are not recorded as sent: a later day can still send them.
+      expect(log.taken.size).toBe(1);
+    });
+
+    it("still lets the student have theirs at T+12h when the adults have had today's one", async () => {
+      const log = new FakeLog();
+      const sink = new FakeSink();
+      const { engine } = ladder(AT.t12h, { log, sink });
+      await engine.evaluate(ASSIGNMENT, 't12h');
+
+      await engine.evaluate({ ...ASSIGNMENT, assignmentExternalId: 'other-1' }, 't12h');
+
+      expect(sink.sent.filter((s) => s.audience === 'parent')).toHaveLength(1);
+      expect(sink.sent.filter((s) => s.audience === 'student')).toHaveLength(2);
+    });
+
+    it("get it on the next try when the send failed, as the day's one was given back", async () => {
+      const log = new FakeLog();
+      const sink = new FakeSink();
+      sink.failNextFor = 'parent';
+      const { engine } = ladder(AT.t72h, { log, sink });
+      await expect(engine.evaluate(ASSIGNMENT, 't72h')).rejects.toThrow('the queue is down');
+      expect(log.parentCount).toBe(0);
+
+      expect(await engine.evaluate(ASSIGNMENT, 't72h')).toEqual(SENT);
+      expect(log.parentCount).toBe(1);
+    });
   });
 
   it('does not send the same step twice', async () => {
