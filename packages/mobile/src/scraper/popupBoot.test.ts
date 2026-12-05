@@ -1,5 +1,5 @@
 import vm from 'node:vm';
-import { POPUP_BOOT_JS, shouldFollowOpenWindow } from './popupBoot';
+import { OPEN_FOLLOW_MS, POPUP_BOOT_JS, shouldFollowOpenWindow } from './popupBoot';
 import { WebViewPageDriver } from './WebViewPageDriver';
 
 interface IFakeNode {
@@ -9,9 +9,19 @@ interface IFakeNode {
   parentNode?: IFakeNode | null;
 }
 
-/** Run POPUP_BOOT_JS against a minimal fake window/document. */
+/** What window.open hands back: a stand-in window, never this page's own window. */
+interface IStandIn {
+  document: { write: (html: string) => void };
+  location: { assign: (u: string) => void } | string;
+  closed: boolean;
+  opener: unknown;
+  close: () => void;
+  focus: () => void;
+}
+
+/** Run POPUP_BOOT_JS against a minimal fake window/document (timers are Jest's). */
 function boot(times = 1): {
-  win: { open: (url?: unknown, name?: string) => unknown };
+  win: { open: (url?: unknown, name?: string) => IStandIn };
   assigned: string[];
   submittedTargets: Array<string | undefined>;
   dispatch: (type: string, target: IFakeNode) => void;
@@ -34,10 +44,15 @@ function boot(times = 1): {
       (listeners[type] ??= []).push(fn);
     },
   };
-  const ctx = vm.createContext({ window: win, document });
+  const ctx = vm.createContext({
+    window: win,
+    document,
+    setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms),
+    clearTimeout: (id: ReturnType<typeof setTimeout>) => clearTimeout(id),
+  });
   for (let i = 0; i < times; i++) vm.runInContext(POPUP_BOOT_JS, ctx);
   return {
-    win: win as unknown as { open: (url?: unknown, name?: string) => unknown },
+    win: win as unknown as { open: (url?: unknown, name?: string) => IStandIn },
     assigned,
     submittedTargets,
     dispatch: (type, target): void => {
@@ -49,19 +64,69 @@ function boot(times = 1): {
 }
 
 describe('POPUP_BOOT_JS (same-frame popups)', () => {
-  it('turns window.open(url) into a same-frame navigation and returns window', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it('hands back a stand-in window, and loads the address here when no form follows', () => {
     const env = boot();
-    const result = env.win.open('/scripts/wsisa.dll/WService=x/sfhome01.w', '_blank');
+    const opened = env.win.open('/scripts/wsisa.dll/WService=x/sfhome01.w', '_blank');
+    expect(opened).not.toBe(env.win);
+    expect(env.assigned).toEqual([]);
+    jest.advanceTimersByTime(OPEN_FOLLOW_MS);
     expect(env.assigned).toEqual(['/scripts/wsisa.dll/WService=x/sfhome01.w']);
-    expect(result).toBe(env.win);
+  });
+
+  it("Skyward's Android sign-in: writes go to the stand-in and the session form posts here, with no bare GET after", () => {
+    const env = boot();
+    const popup = env.win.open('qnewwindw000.w', 'sfWin');
+    // Skyward writes a loading animation into the window it opened...
+    expect(() => popup.document.write('<div class="loading"></div>')).not.toThrow();
+    // ...then posts its sign-in form into that window by name.
+    const form: IFakeNode = { nodeType: 1, tagName: 'FORM', target: 'sfWin' };
+    env.FormCtor.prototype.submit.call(form);
+    expect(env.submittedTargets).toEqual(['_self']);
+    jest.advanceTimersByTime(OPEN_FOLLOW_MS * 5);
+    expect(env.assigned).toEqual([]);
+  });
+
+  it('a submit event after an open also keeps the bare address from loading', () => {
+    const env = boot();
+    env.win.open('qnewwindw000.w', 'sfWin');
+    env.dispatch('submit', { nodeType: 1, tagName: 'FORM', target: 'sfWin' });
+    jest.advanceTimersByTime(OPEN_FOLLOW_MS * 5);
+    expect(env.assigned).toEqual([]);
+  });
+
+  it('setting location on the stand-in loads it here at once', () => {
+    const env = boot();
+    const popup = env.win.open('', 'gradeWin');
+    popup.location = '/report.w';
+    expect(env.assigned).toEqual(['/report.w']);
+    const other = env.win.open();
+    (other.location as { assign: (u: string) => void }).assign('/next.w');
+    expect(env.assigned).toEqual(['/report.w', '/next.w']);
+  });
+
+  it('a later open replaces an earlier one that is still waiting', () => {
+    const env = boot();
+    env.win.open('/first.w');
+    env.win.open('/second.w');
+    jest.advanceTimersByTime(OPEN_FOLLOW_MS);
+    expect(env.assigned).toEqual(['/second.w']);
   });
 
   it('ignores empty, about:blank and javascript: opens without navigating', () => {
     const env = boot();
-    expect(env.win.open()).toBe(env.win);
-    expect(env.win.open('', 'gradeWin')).toBe(env.win);
-    expect(env.win.open('about:blank')).toBe(env.win);
-    expect(env.win.open('javascript:void(0)')).toBe(env.win);
+    for (const opened of [
+      env.win.open(),
+      env.win.open('', 'gradeWin'),
+      env.win.open('about:blank'),
+      env.win.open('javascript:void(0)'),
+    ]) {
+      expect(opened).not.toBe(env.win);
+      expect(opened.closed).toBe(false);
+    }
+    jest.advanceTimersByTime(OPEN_FOLLOW_MS * 5);
     expect(env.assigned).toEqual([]);
   });
 
