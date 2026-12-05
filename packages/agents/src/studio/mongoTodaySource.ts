@@ -1,5 +1,10 @@
 import type { Db, Document } from 'mongodb';
-import type { Student } from '@scholaracle/database';
+import {
+  collapseSkywardMissingRows,
+  getCurrentSemesterStart,
+  isPastTermSkywardWork,
+  type Student,
+} from '@scholaracle/database';
 import { STUDENT_STATUSES, type ICourseMaterial, type StudentStatus } from '@scholaracle/contracts';
 import type { IDoneTask, IOpenTask, IWeekSource, IWin } from '@scholaracle/interfaces';
 import { deriveTaskNeeds, isHostedMaterial } from '@scholaracle/studio-core';
@@ -25,6 +30,8 @@ export interface IMongoTodaySourceConfig {
 interface IAssignmentDocs {
   readonly assignmentDocs: readonly Document[];
   readonly courseNames: ReadonlyMap<string, string>;
+  /** `YYYY-MM-DD`; Skyward missing work due before it is a past term's (no term data). */
+  readonly semesterStartYmd: string;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
@@ -91,10 +98,13 @@ export function createMongoTodaySource(config: IMongoTodaySourceConfig): IWeekSo
   let docsPromise: Promise<IAssignmentDocs> | undefined;
   const loadDocs = (): Promise<IAssignmentDocs> => {
     docsPromise ??= (async (): Promise<IAssignmentDocs> => {
-      const assignmentDocs = await config.database
-        .collection('slc_assignments')
-        .find(slcStudentFilter(student))
-        .toArray();
+      // Skyward lists missing work twice and never clears its missing list: show it once.
+      const assignmentDocs = collapseSkywardMissingRows(
+        await config.database
+          .collection('slc_assignments')
+          .find(slcStudentFilter(student))
+          .toArray()
+      );
       const courseIds = [
         ...new Set(
           assignmentDocs
@@ -109,7 +119,8 @@ export function createMongoTodaySource(config: IMongoTodaySourceConfig): IWeekSo
               .collection('slc_courses')
               .find({ userId: ownerUserId, deletedAt: null, externalId: { $in: courseIds } })
               .toArray();
-      return { assignmentDocs, courseNames: courseNameMap(courseDocs) };
+      const semesterStartYmd = await getCurrentSemesterStart(config.database, ownerUserId, now);
+      return { assignmentDocs, courseNames: courseNameMap(courseDocs), semesterStartYmd };
     })();
     return docsPromise;
   };
@@ -142,7 +153,7 @@ export function createMongoTodaySource(config: IMongoTodaySourceConfig): IWeekSo
     },
 
     openTasks: async (): Promise<readonly IOpenTask[]> => {
-      const [{ assignmentDocs, courseNames }, materials] = await Promise.all([
+      const [{ assignmentDocs, courseNames, semesterStartYmd }, materials] = await Promise.all([
         loadDocs(),
         loadStudentMaterials({
           database: config.database,
@@ -163,6 +174,12 @@ export function createMongoTodaySource(config: IMongoTodaySourceConfig): IWeekSo
         const kind = classifyOpenTask(normalizeStatus(rec?.['status']), dueAt, now);
         if (kind === null) continue;
         const assignmentExternalId = str(doc['externalId']);
+        if (
+          kind === 'missing' &&
+          isPastTermSkywardWork(assignmentExternalId, dueIso, semesterStartYmd)
+        ) {
+          continue;
+        }
         const title = str(rec?.['title']);
         if (assignmentExternalId === '' || title === '') continue;
         const courseExternalId = str(doc['courseExternalId']);

@@ -12,6 +12,9 @@ import {
   UserRepository,
   CourseTutorialOverrideRepository,
   PLAN_FEATURES,
+  collapseSkywardMissingRows,
+  getCurrentSemesterStart,
+  isPastTermSkywardWork,
   DEFAULT_OWNER_ALERT_CHANNELS,
   accountTextsOn,
   effectiveOwnerAlertPrefs,
@@ -359,7 +362,8 @@ function determineActionBucket(
   nowMs: number,
   seventyTwoHoursMs: number,
   sevenDaysMs: number,
-  termEndDates?: Map<string, string>
+  termEndDates?: Map<string, string>,
+  semesterStartYmd?: string
 ): BucketId {
   const dueAt = item.dueAt ? new Date(item.dueAt).getTime() : null;
   const doc = assignmentDocs.find((d) => d.externalId === item.assignmentExternalId) as
@@ -375,6 +379,12 @@ function determineActionBucket(
         const todayYMD = new Date(nowMs).toISOString().slice(0, 10);
         if (endDate < todayYMD) return 'caught_up';
       }
+    }
+    if (
+      semesterStartYmd !== undefined &&
+      isPastTermSkywardWork(item.assignmentExternalId, item.dueAt, semesterStartYmd)
+    ) {
+      return 'caught_up';
     }
     return 'needs_attention';
   }
@@ -1447,10 +1457,14 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
         $or: studentOrClauses,
       };
       const materialsColl = config.database.collection('slc_course_materials');
-      const [assignmentDocs, termDocs, gradeSnapshotDocs, materialDocs] = await Promise.all([
+      const [rawAssignmentDocs, termDocs, gradeSnapshotDocs, materialDocs] = await Promise.all([
         assignmentsColl
           .find(assignmentFilter)
           .project({
+            userId: 1,
+            adapterId: 1,
+            studentExternalId: 1,
+            observedAt: 1,
             courseExternalId: 1,
             externalId: 1,
             'record.title': 1,
@@ -1495,6 +1509,8 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
           .toArray(),
       ]);
 
+      // Skyward lists missing work twice and never clears its missing list: count it once.
+      const assignmentDocs = collapseSkywardMissingRows(rawAssignmentDocs);
       const termEndDates = new Map<string, string>();
       const termStartDates = new Map<string, string>();
       for (const t of termDocs) {
@@ -1681,6 +1697,7 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
       const now = new Date();
       const twoWeeksAgo = new Date(now.getTime() - 14 * 24 * 60 * 60 * 1000);
       const fourWeeksAgo = new Date(now.getTime() - 28 * 24 * 60 * 60 * 1000);
+      const semesterStartYmd = await getCurrentSemesterStart(config.database, dataUserId, now);
 
       for (const doc of assignmentDocs) {
         const rawCourseId = (doc['courseExternalId'] as string) ?? '_unknown';
@@ -1789,7 +1806,10 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
           const termExternalId = record?.['termExternalId'] as string | undefined;
           const endDate = termExternalId ? termEndDates.get(termExternalId) : undefined;
           const todayYMD = now.toISOString().slice(0, 10);
-          if (!termExternalId || !endDate || endDate >= todayYMD) data.missingCount += 1;
+          const termOpen = !termExternalId || !endDate || endDate >= todayYMD;
+          if (termOpen && !isPastTermSkywardWork(externalId, dueAt, semesterStartYmd)) {
+            data.missingCount += 1;
+          }
         }
         if (status === 'late') data.lateCount += 1;
       }
@@ -2323,12 +2343,14 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
       const none = { userId: '__none__' };
       const assignmentFilter = childFilter ?? none;
 
-      const [assignmentDocs, gradeDocs, materialDocs, termDocs] = await Promise.all([
+      const [rawAssignmentDocs, gradeDocs, materialDocs, termDocs] = await Promise.all([
         assignmentsColl.find(assignmentFilter).toArray(),
         gradeSnapshotsColl.find(assignmentFilter).toArray(),
         materialsColl.find(assignmentFilter).toArray(),
         termsColl.find({ userId: dataUserId, deletedAt: null }).toArray(),
       ]);
+      // Skyward lists missing work twice and never clears its missing list: count it once.
+      const assignmentDocs = collapseSkywardMissingRows(rawAssignmentDocs);
       const courseIds = [
         ...new Set(
           [...assignmentDocs, ...gradeDocs, ...materialDocs]
@@ -2410,6 +2432,7 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
       const nowMs = now.getTime();
       const seventyTwoHoursMs = 72 * 60 * 60 * 1000;
       const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+      const semesterStartYmd = await getCurrentSemesterStart(config.database, dataUserId, now);
 
       type BucketId =
         'needs_attention' | 'due_soon' | 'in_progress' | 'recently_graded' | 'caught_up';
@@ -2518,7 +2541,8 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
           nowMs,
           seventyTwoHoursMs,
           sevenDaysMs,
-          termEndDates
+          termEndDates,
+          semesterStartYmd
         );
         byBucket.get(bucket)!.push(item);
       }
@@ -2853,10 +2877,12 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
       const coursesColl = config.database.collection('slc_courses');
       const gradeSnapshotsColl = config.database.collection('slc_grade_snapshots');
 
-      const [assignmentDocs, gradeDocs] = await Promise.all([
+      const [rawAssignmentDocs, gradeDocs] = await Promise.all([
         assignmentsColl.find(assignmentFilter).toArray(),
         gradeSnapshotsColl.find(assignmentFilter).toArray(),
       ]);
+      // Skyward lists missing work twice and never clears its missing list: count it once.
+      const assignmentDocs = collapseSkywardMissingRows(rawAssignmentDocs);
       const workflowCourseIds = [
         ...new Set(
           [...assignmentDocs, ...gradeDocs]
@@ -4101,10 +4127,10 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
         .collection('slc_grade_snapshots')
         .find(digestFilter)
         .toArray();
-      const assignmentDocs = await config.database
-        .collection('slc_assignments')
-        .find(digestFilter)
-        .toArray();
+      // Skyward lists missing work twice and never clears its missing list: count it once.
+      const assignmentDocs = collapseSkywardMissingRows(
+        await config.database.collection('slc_assignments').find(digestFilter).toArray()
+      );
       const digestCourseIds = [
         ...new Set(
           [...gradeSnapshots, ...assignmentDocs]

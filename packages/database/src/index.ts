@@ -64,6 +64,13 @@ export * from './repositories/ExternalIdAliasRepository/ExternalIdAliasRepositor
 
 // Helpers (semester / term filtering)
 export { getCurrentSemesterStart } from './helpers/getCurrentSemesterStart';
+export {
+  collapseSkywardMissingRows,
+  hiddenSkywardRowKeys,
+  hiddenSkywardRowKeysForUser,
+  isPastTermSkywardWork,
+  slcAssignmentRowKey,
+} from './helpers/skywardMissingRows';
 
 // Auth
 export * from './repositories/PasswordResetTokenRepository';

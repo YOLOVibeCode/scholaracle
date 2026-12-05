@@ -43,6 +43,8 @@ import { assertIngestRunActor, assertRunStatus } from './ingestRunLifecycle';
 import { mintConnectorTokenForDevice } from '../../../services/connectorDeviceTokens';
 import {
   IngestDeviceAuthRepository,
+  hiddenSkywardRowKeysForUser,
+  slcAssignmentRowKey,
   IngestRunRepository,
   IngestSourceRepository,
   StudentRepository,
@@ -470,6 +472,12 @@ export async function generateAlertsFromIngestedAssignments(params: {
       seenExternalIds.add(extId);
     }
   }
+
+  // Skyward lists missing work twice (missing list + gradebook "M") and never clears its missing
+  // list: alert on each piece of work once, and not on work Skyward has stopped listing.
+  const hiddenSkyward = await hiddenSkywardRowKeysForUser(params.database, params.userId);
+  const counted = dueSoon.filter((d) => !hiddenSkyward.has(slcAssignmentRowKey(d)));
+  dueSoon.splice(0, dueSoon.length, ...counted);
 
   // Pre-fetch course names and student names for human-readable alert data
   const courseNameMap = new Map<string, string>();
