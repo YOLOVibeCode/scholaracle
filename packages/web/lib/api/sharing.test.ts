@@ -110,6 +110,28 @@ describe('sharingApi', () => {
       })
     );
 
+    await sharingApi.updatePerson('s1', 'a@example.com', { alertTypes: null, delivery: null });
+    expect(fetchSpy).toHaveBeenLastCalledWith(
+      `${BASE}/students/s1/contacts/a%40example.com`,
+      expect.objectContaining({
+        method: 'PUT',
+        body: JSON.stringify({ alertTypes: null, delivery: null }),
+      })
+    );
+
+    const ownerPrefs = {
+      receiveAlerts: true,
+      alertChannels: ['email' as const],
+      alertTypes: null,
+      weeklyReviewCopy: false,
+      delivery: 'digest' as const,
+    };
+    await sharingApi.setOwnerAlertPrefs('s1', ownerPrefs);
+    expect(fetchSpy).toHaveBeenLastCalledWith(
+      `${BASE}/students/s1/owner-alert-prefs`,
+      expect.objectContaining({ method: 'PUT', body: JSON.stringify(ownerPrefs) })
+    );
+
     await sharingApi.setAdmin('s1', 'a@example.com', true);
     expect(fetchSpy).toHaveBeenLastCalledWith(
       `${BASE}/students/s1/contacts/a%40example.com/admin`,

@@ -10,15 +10,36 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { settingsApi, type IUserSettingsResponse, type INotificationHistoryItem, type IDigestSlotApi } from '@/lib/api/settings';
 import { consentsApi } from '@/lib/api/consents';
-import { AlertType, SERVER_AI_CONSENT_LABEL, alertTypeLabel } from '@scholaracle/contracts';
+import { SERVER_AI_CONSENT_LABEL } from '@scholaracle/contracts';
 import { EditDigestSlotDialog } from '@/components/settings/EditDigestSlotDialog';
 import { StudentLoginsSection } from '@/components/settings/StudentLoginsSection';
 import { SmsOptInCheckbox } from '@/components/legal/SmsOptInCheckbox';
 import { smsSwitchAfterOptIn, textAlertsNote } from '@/lib/settings/textAlerts';
 import { FormErrorAlert } from '@/components/common';
 
-/** Every alert type the API knows, in the contracts' order; labels come from contracts too. */
-const ALERT_TYPE_KEYS: readonly string[] = Object.values(AlertType);
+type Frequency = 'minimal' | 'balanced' | 'proactive';
+
+/**
+ * The account-wide "hold for my digest" choice, as the notification service reads it: texts all
+ * wait for the daily text summary; which emails wait depends on this (`frequency`).
+ */
+const FREQUENCY_CHOICES: readonly { readonly value: Frequency; readonly label: string; readonly hint: string }[] = [
+  {
+    value: 'minimal',
+    label: 'All of them',
+    hint: 'Every alert email waits for your digest, urgent ones too.',
+  },
+  {
+    value: 'balanced',
+    label: 'All but urgent and good news',
+    hint: 'Urgent alerts and good news are emailed at once; the rest wait for your digest.',
+  },
+  {
+    value: 'proactive',
+    label: 'None',
+    hint: 'Every alert is emailed at once. Only texts wait for the summary.',
+  },
+];
 
 export default function SettingsPage() {
   const [name, setName] = useState('');
@@ -27,8 +48,6 @@ export default function SettingsPage() {
   const [smsConsent, setSmsConsent] = useState(false);
 
   const [serverAiEnabled, setServerAiEnabled] = useState(false);
-  const [pushNotifications, setPushNotifications] = useState(true);
-  const [emailNotifications, setEmailNotifications] = useState(true);
   const [smsNotifications, setSmsNotifications] = useState(false);
 
   const [quietHoursEnabled, setQuietHoursEnabled] = useState(true);
@@ -37,10 +56,8 @@ export default function SettingsPage() {
   const [quietHoursCriticalOverride, setQuietHoursCriticalOverride] = useState(true);
 
   const [dailyDigestEnabled, setDailyDigestEnabled] = useState(true);
+  // Not shown: no server code reads it. Sent back as loaded, because `daily` is saved whole.
   const [dailyDigestTime, setDailyDigestTime] = useState('07:00');
-  const [weeklyDigestEnabled, setWeeklyDigestEnabled] = useState(true);
-  const [weeklyDigestDay, setWeeklyDigestDay] = useState('sunday');
-  const [weeklyDigestTime, setWeeklyDigestTime] = useState('18:00');
   const [weekdaySlots, setWeekdaySlots] = useState<IDigestSlotApi[]>([]);
   const [weekendSlots, setWeekendSlots] = useState<IDigestSlotApi[]>([]);
   const [schoolDays, setSchoolDays] = useState<string[]>(['mon', 'tue', 'wed', 'thu', 'fri']);
@@ -57,18 +74,9 @@ export default function SettingsPage() {
   const [glanceEnabled, setGlanceEnabled] = useState(true);
   const [glanceTime, setGlanceTime] = useState('07:00');
 
-  const [tone, setTone] = useState<'formal' | 'casual' | 'encouraging'>('encouraging');
-  const [frequency, setFrequency] = useState<'minimal' | 'balanced' | 'proactive'>('balanced');
+  const [frequency, setFrequency] = useState<Frequency>('balanced');
 
-  const [gradeDrop, setGradeDrop] = useState(5);
   const [daysBeforeDeadline, setDaysBeforeDeadline] = useState(2);
-  const [lowGradeThreshold, setLowGradeThreshold] = useState(80);
-
-  const [prioritizeHighImpact, setPrioritizeHighImpact] = useState(true);
-  const [emphasizeWeakSubjects, setEmphasizeWeakSubjects] = useState(true);
-  const [celebrateWins, setCelebrateWins] = useState(true);
-
-  const [enabledTypes, setEnabledTypes] = useState<Record<string, { enabled: boolean; severity: string }>>({});
 
   const [oauthProviders, setOauthProviders] = useState<string[]>([]);
   const [unlinkingProvider, setUnlinkingProvider] = useState<string | null>(null);
@@ -96,8 +104,6 @@ export default function SettingsPage() {
           setSmsConsent(s.profile.smsConsent ?? false);
           setOauthProviders([...(s.profile.oauthProviders ?? [])]);
         }
-        setPushNotifications(s.notifications.push);
-        setEmailNotifications(s.notifications.email);
         setSmsNotifications(s.notifications.sms);
         setQuietHoursEnabled(s.notifications.quietHours?.enabled ?? true);
         setQuietHoursStart(s.notifications.quietHours?.start ?? '22:00');
@@ -105,9 +111,6 @@ export default function SettingsPage() {
         setQuietHoursCriticalOverride(s.notifications.quietHours?.criticalOverride ?? true);
         setDailyDigestEnabled(s.notifications.digestSchedule?.daily?.enabled ?? true);
         setDailyDigestTime(s.notifications.digestSchedule?.daily?.time ?? '07:00');
-        setWeeklyDigestEnabled(s.notifications.digestSchedule?.weekly?.enabled ?? true);
-        setWeeklyDigestDay(s.notifications.digestSchedule?.weekly?.day ?? 'sunday');
-        setWeeklyDigestTime(s.notifications.digestSchedule?.weekly?.time ?? '18:00');
         const defaultWeekday = [
           { time: '09:00', label: 'Morning', enabled: true },
           { time: '15:00', label: 'Afternoon', enabled: true },
@@ -128,15 +131,8 @@ export default function SettingsPage() {
         setTimezone(s.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
         setGlanceEnabled(s.notifications.glanceSchedule?.enabled ?? true);
         setGlanceTime(s.notifications.glanceSchedule?.time ?? '07:00');
-        setTone((s.notifications.tone as 'formal' | 'casual' | 'encouraging') ?? 'encouraging');
-        setFrequency((s.notifications.frequency as 'minimal' | 'balanced' | 'proactive') ?? 'balanced');
-        setGradeDrop(s.alerts.gradeDrop);
+        setFrequency(s.notifications.frequency ?? 'balanced');
         setDaysBeforeDeadline(s.alerts.daysBeforeDeadline);
-        setLowGradeThreshold(s.alerts.lowGradeThreshold);
-        setPrioritizeHighImpact(s.alerts.prioritizeHighImpact ?? true);
-        setEmphasizeWeakSubjects(s.alerts.emphasizeWeakSubjects ?? true);
-        setCelebrateWins(s.alerts.celebrateWins ?? true);
-        if (s.alerts.enabledTypes) setEnabledTypes(s.alerts.enabledTypes as Record<string, { enabled: boolean; severity: string }>);
         setLoadFailed(false);
         settingsApi.getNotificationHistory().then(setNotificationHistory).catch(() => {});
       } catch {
@@ -167,6 +163,8 @@ export default function SettingsPage() {
     setIsSaving(true);
     setToast(null);
 
+    // Only what this page shows is sent. The API keeps every field left out as it was saved,
+    // including the ones no longer shown here because nothing reads them.
     const [settingsOk, consentsResult] = await Promise.all([
       settingsApi.update({
       timezone,
@@ -175,8 +173,6 @@ export default function SettingsPage() {
         smsConsent,
       },
       notifications: {
-        push: pushNotifications,
-        email: emailNotifications,
         sms: smsNotifications,
         quietHours: {
           enabled: quietHoursEnabled,
@@ -186,7 +182,6 @@ export default function SettingsPage() {
         },
         digestSchedule: {
           daily: { enabled: dailyDigestEnabled, time: dailyDigestTime },
-          weekly: { enabled: weeklyDigestEnabled, day: weeklyDigestDay, time: weeklyDigestTime },
           weekdaySlots,
           weekendSlots,
           schoolDays,
@@ -197,17 +192,10 @@ export default function SettingsPage() {
           snoozeUntil,
         },
         glanceSchedule: { enabled: glanceEnabled, time: glanceTime },
-        tone,
         frequency,
       },
       alerts: {
-        gradeDrop,
         daysBeforeDeadline,
-        lowGradeThreshold,
-        prioritizeHighImpact,
-        emphasizeWeakSubjects,
-        celebrateWins,
-        enabledTypes: Object.keys(enabledTypes).length > 0 ? enabledTypes : undefined,
       },
     }),
       consentsApi.setServerAi(serverAiEnabled).catch(() => null),
@@ -216,13 +204,6 @@ export default function SettingsPage() {
     const ok = settingsOk && consentsResult != null;
     setIsSaving(false);
     setToast(ok ? 'Saved' : 'Failed to save');
-  };
-
-  const setAlertType = (key: string, enabled: boolean, severity: string) => {
-    setEnabledTypes((prev) => ({
-      ...prev,
-      [key]: { enabled, severity },
-    }));
   };
 
   return (
@@ -415,41 +396,13 @@ export default function SettingsPage() {
             <CardDescription>Configure how you receive notifications</CardDescription>
           </CardHeader>
           <CardContent className="space-y-6">
-            <div className="flex items-center justify-between">
-              <div className="space-y-0.5">
-                <Label htmlFor="notify-push">Push Notifications</Label>
-                <p className="text-sm text-gray-600 dark:text-gray-400">
-                  Receive push notifications on your devices (coming soon)
-                </p>
-              </div>
-              <input
-                id="notify-push"
-                name="notify-push"
-                data-testid="toggle-push"
-                type="checkbox"
-                checked={pushNotifications}
-                onChange={(e) => setPushNotifications(e.target.checked)}
-                disabled
-                aria-label="Push notifications (coming soon)"
-              />
-            </div>
-            <div className="flex items-center justify-between">
-              <div className="space-y-0.5">
-                <Label htmlFor="notify-email">Email Notifications</Label>
-                <p className="text-sm text-gray-600 dark:text-gray-400">Receive notifications via email</p>
-              </div>
-              <input
-                id="notify-email"
-                name="notify-email"
-                data-testid="toggle-email"
-                type="checkbox"
-                className="h-6 w-6 shrink-0 rounded border-gray-300"
-                checked={emailNotifications}
-                onChange={(e) => setEmailNotifications(e.target.checked)}
-                disabled={isSaving || !isLoaded}
-                aria-label="Email notifications"
-              />
-            </div>
+            <p className="text-sm text-gray-600 dark:text-gray-400" data-testid="settings-per-child-note">
+              How you hear about each child is set on that child&apos;s page, under{' '}
+              <Link href="/dashboard/students" className="font-medium underline">
+                Students › Alerts
+              </Link>
+              .
+            </p>
             <div className="flex items-center justify-between">
               <div className="space-y-0.5">
                 <Label htmlFor="notify-sms">SMS Notifications</Label>
@@ -478,8 +431,14 @@ export default function SettingsPage() {
               </p>
             )}
 
-            <div className="border-t pt-4 space-y-4">
-              <h4 className="font-medium">Quiet Hours</h4>
+            <div id="quiet-hours" className="scroll-mt-20 border-t pt-4 space-y-4">
+              <div className="space-y-0.5">
+                <h4 className="font-medium">Quiet Hours</h4>
+                <p className="text-sm text-gray-600 dark:text-gray-400" data-testid="quiet-hours-note">
+                  Texts, email and push wait until quiet hours end. A child asking for help still
+                  reaches you by email and push at once.
+                </p>
+              </div>
               <div className="flex items-center justify-between">
                 <Label htmlFor="quiet-hours-enabled">Do Not Disturb</Label>
                 <Switch
@@ -522,7 +481,7 @@ export default function SettingsPage() {
                   onChange={(e) => setQuietHoursCriticalOverride(e.target.checked)}
                   disabled={isSaving || !isLoaded}
                 />
-                <Label htmlFor="quiet-critical">Allow critical alerts to override quiet hours</Label>
+                <Label htmlFor="quiet-critical">Let urgent alerts through by text during quiet hours</Label>
               </div>
             </div>
 
@@ -965,235 +924,73 @@ export default function SettingsPage() {
                   </Button>
                 </div>
               </div>
-
-              <div className="border-t pt-4 space-y-3">
-                <h5 className="text-sm font-medium text-gray-500 dark:text-gray-400">Advanced</h5>
-                <div className="flex items-center justify-between">
-                  <Label>Custom Daily Digest</Label>
-                  <Switch
-                    aria-label="Custom Daily Digest"
-                    checked={dailyDigestEnabled}
-                    onCheckedChange={setDailyDigestEnabled}
-                    disabled={isSaving || !isLoaded}
-                  />
-                </div>
-                {dailyDigestEnabled && (
-                  <div className="space-y-2">
-                    <Label htmlFor="daily-time">Send at</Label>
-                    <Input
-                      id="daily-time"
-                      type="time"
-                      value={dailyDigestTime}
-                      onChange={(e) => setDailyDigestTime(e.target.value)}
-                      disabled={isSaving || !isLoaded}
-                    />
-                  </div>
-                )}
-              </div>
-              <div className="flex items-center justify-between">
-                <Label>Weekly Digest</Label>
-                <Switch
-                  aria-label="Weekly Digest"
-                  checked={weeklyDigestEnabled}
-                  onCheckedChange={setWeeklyDigestEnabled}
-                  disabled={isSaving || !isLoaded}
-                />
-              </div>
-              {weeklyDigestEnabled && (
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="space-y-2">
-                    <Label htmlFor="weekly-day">Day</Label>
-                    <select
-                      id="weekly-day"
-                      value={weeklyDigestDay}
-                      onChange={(e) => setWeeklyDigestDay(e.target.value)}
-                      disabled={isSaving || !isLoaded}
-                      className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm"
-                    >
-                      {['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'].map((d) => (
-                        <option key={d} value={d}>{d.charAt(0).toUpperCase() + d.slice(1)}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="weekly-time">Time</Label>
-                    <Input
-                      id="weekly-time"
-                      type="time"
-                      value={weeklyDigestTime}
-                      onChange={(e) => setWeeklyDigestTime(e.target.value)}
-                      disabled={isSaving || !isLoaded}
-                    />
-                  </div>
-                </div>
-              )}
             </div>
 
-            <div className="border-t pt-4 space-y-4">
-              <h4 className="font-medium">Communication Style</h4>
-              <div className="space-y-2">
-                <Label>Tone</Label>
-                {/* Three choices in a row are wider than a narrow phone: they wrap. */}
-                <div className="flex flex-wrap gap-x-4 gap-y-2" data-testid="tone-options">
-                  {(['formal', 'casual', 'encouraging'] as const).map((t) => (
-                    <label key={t} className="flex items-center gap-2">
-                      <input
-                        type="radio"
-                        name="tone"
-                        value={t}
-                        checked={tone === t}
-                        onChange={() => setTone(t)}
-                        disabled={isSaving || !isLoaded}
-                      />
-                      {t.charAt(0).toUpperCase() + t.slice(1)}
-                    </label>
-                  ))}
+            <div className="border-t pt-4 space-y-4" data-testid="hold-for-digest-section">
+              <div className="flex items-center justify-between gap-4">
+                <div className="space-y-0.5">
+                  <Label htmlFor="hold-for-digest">Hold alerts for my digest</Label>
+                  <p className="text-sm text-gray-600 dark:text-gray-400">
+                    On: texts wait for your daily text summary, and the emails you pick below
+                    wait for your digest. Off: each alert comes as it happens. Push is never held
+                    for the digest. A choice made on a child&apos;s page wins for that child.
+                  </p>
                 </div>
+                <Switch
+                  id="hold-for-digest"
+                  aria-label="Hold alerts for my digest"
+                  checked={dailyDigestEnabled}
+                  onCheckedChange={setDailyDigestEnabled}
+                  disabled={isSaving || !isLoaded}
+                  data-testid="toggle-hold-for-digest"
+                />
               </div>
-              <div className="space-y-2">
-                <Label>Frequency</Label>
-                <div className="flex flex-wrap gap-x-4 gap-y-2" data-testid="frequency-options">
-                  {(['minimal', 'balanced', 'proactive'] as const).map((f) => (
-                    <label key={f} className="flex items-center gap-2">
-                      <input
-                        type="radio"
-                        name="frequency"
-                        value={f}
-                        checked={frequency === f}
-                        onChange={() => setFrequency(f)}
-                        disabled={isSaving || !isLoaded}
-                      />
-                      {f.charAt(0).toUpperCase() + f.slice(1)}
-                    </label>
-                  ))}
+              {dailyDigestEnabled && (
+                <div className="space-y-2">
+                  <Label>Which alert emails wait</Label>
+                  {/* Three choices in a row are wider than a narrow phone: they wrap. */}
+                  <div className="flex flex-wrap gap-x-4 gap-y-2" data-testid="frequency-options">
+                    {FREQUENCY_CHOICES.map((f) => (
+                      <label key={f.value} className="flex items-center gap-2">
+                        <input
+                          type="radio"
+                          name="frequency"
+                          value={f.value}
+                          checked={frequency === f.value}
+                          onChange={() => setFrequency(f.value)}
+                          disabled={isSaving || !isLoaded}
+                        />
+                        {f.label}
+                      </label>
+                    ))}
+                  </div>
+                  <p className="text-sm text-gray-600 dark:text-gray-400" data-testid="frequency-hint">
+                    {FREQUENCY_CHOICES.find((f) => f.value === frequency)?.hint}
+                  </p>
                 </div>
-                <p className="text-sm text-gray-600 dark:text-gray-400">
-                  Balanced: important updates without overwhelm
-                </p>
-              </div>
+              )}
             </div>
           </CardContent>
         </Card>
 
-        <Card data-testid="threshold-settings">
+        <Card data-testid="deadline-settings">
           <CardHeader>
-            <CardTitle>Alert Rules</CardTitle>
-            <CardDescription>Control when alerts are generated and how they are delivered</CardDescription>
+            <CardTitle>Deadline alerts</CardTitle>
+            <CardDescription>How far ahead upcoming work is flagged</CardDescription>
           </CardHeader>
           <CardContent className="space-y-6">
-            <div className="space-y-4">
-              <h4 className="font-medium">Thresholds</h4>
-              <div className="space-y-2">
-                <Label htmlFor="gradeDrop">Grade Drop Threshold</Label>
-                <Input
-                  id="gradeDrop"
-                  type="number"
-                  min={1}
-                  max={100}
-                  value={gradeDrop}
-                  onChange={(e) => setGradeDrop(Number(e.target.value))}
-                  data-testid="input-grade-drop-threshold"
-                  disabled={isSaving || !isLoaded}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="daysBeforeDeadline">Days Before Deadline</Label>
-                <Input
-                  id="daysBeforeDeadline"
-                  type="number"
-                  min={0}
-                  max={30}
-                  value={daysBeforeDeadline}
-                  onChange={(e) => setDaysBeforeDeadline(Number(e.target.value))}
-                  data-testid="days-before-deadline"
-                  disabled={isSaving || !isLoaded}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="lowGradeThreshold">Low Grade Threshold</Label>
-                <Input
-                  id="lowGradeThreshold"
-                  type="number"
-                  min={0}
-                  max={100}
-                  value={lowGradeThreshold}
-                  onChange={(e) => setLowGradeThreshold(Number(e.target.value))}
-                  data-testid="low-grade-threshold"
-                  disabled={isSaving || !isLoaded}
-                />
-              </div>
-            </div>
-
-            <div className="border-t pt-4 space-y-2">
-              <h4 className="font-medium">Alert Types</h4>
-              <p className="text-sm text-gray-600 dark:text-gray-400">Which alerts do you want to receive?</p>
-              <div className="space-y-2">
-                {ALERT_TYPE_KEYS.map((key) => {
-                  const val = enabledTypes[key] ?? { enabled: true, severity: 'info' };
-                  return (
-                    <div key={key} className="flex items-center gap-4">
-                      <input
-                        id={`alert-${key}`}
-                        type="checkbox"
-                        className="h-6 w-6 shrink-0 rounded border-gray-300"
-                        checked={val.enabled}
-                        onChange={(e) => setAlertType(key, e.target.checked, val.severity)}
-                        disabled={isSaving || !isLoaded}
-                      />
-                      <Label htmlFor={`alert-${key}`}>{alertTypeLabel(key)}</Label>
-                      <select
-                        value={val.severity}
-                        aria-label={`${alertTypeLabel(key)} alert severity`}
-                        onChange={(e) => setAlertType(key, val.enabled, e.target.value)}
-                        disabled={isSaving || !isLoaded}
-                        className="flex h-8 rounded-md border border-input bg-transparent px-2 text-sm"
-                      >
-                        <option value="critical">Critical</option>
-                        <option value="warning">Warning</option>
-                        <option value="info">Info</option>
-                        <option value="positive">Positive</option>
-                      </select>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="border-t pt-4 space-y-4">
-              <h4 className="font-medium">Smart Behavior</h4>
-              <div className="flex items-center gap-2">
-                <input
-                  id="prioritize-high"
-                  type="checkbox"
-                  className="h-6 w-6 shrink-0 rounded border-gray-300"
-                  checked={prioritizeHighImpact}
-                  onChange={(e) => setPrioritizeHighImpact(e.target.checked)}
-                  disabled={isSaving || !isLoaded}
-                />
-                <Label htmlFor="prioritize-high">Prioritize high-impact alerts (grade drops, missed deadlines first)</Label>
-              </div>
-              <div className="flex items-center gap-2">
-                <input
-                  id="emphasize-weak"
-                  type="checkbox"
-                  className="h-6 w-6 shrink-0 rounded border-gray-300"
-                  checked={emphasizeWeakSubjects}
-                  onChange={(e) => setEmphasizeWeakSubjects(e.target.checked)}
-                  disabled={isSaving || !isLoaded}
-                />
-                <Label htmlFor="emphasize-weak">Emphasize weak subjects (more updates on struggling courses)</Label>
-              </div>
-              <div className="flex items-center gap-2">
-                <input
-                  id="celebrate-wins"
-                  type="checkbox"
-                  className="h-6 w-6 shrink-0 rounded border-gray-300"
-                  checked={celebrateWins}
-                  onChange={(e) => setCelebrateWins(e.target.checked)}
-                  disabled={isSaving || !isLoaded}
-                />
-                <Label htmlFor="celebrate-wins">Celebrate wins (notify about improvements and good work)</Label>
-              </div>
+            <div className="space-y-2">
+              <Label htmlFor="daysBeforeDeadline">Warn about work due within this many days</Label>
+              <Input
+                id="daysBeforeDeadline"
+                type="number"
+                min={0}
+                max={30}
+                value={daysBeforeDeadline}
+                onChange={(e) => setDaysBeforeDeadline(Number(e.target.value))}
+                data-testid="days-before-deadline"
+                disabled={isSaving || !isLoaded}
+              />
             </div>
           </CardContent>
           <CardFooter>

@@ -1,5 +1,5 @@
 /**
- * Settings on a narrow phone (320 px): the three choices of "Tone" and of "Frequency" sit in one
+ * Settings on a narrow phone (320 px): the three choices of "Which alert emails wait" sit in one
  * row, and a row that cannot wrap is wider than the screen. They wrap.
  *
  * @jest-environment jsdom
@@ -66,30 +66,24 @@ describe('Settings on a narrow phone', () => {
     (consentsApi.get as jest.Mock).mockResolvedValue({ serverAi: false });
   });
 
-  it.each([
-    ['tone-options', 'tone', ['formal', 'casual', 'encouraging']],
-    ['frequency-options', 'frequency', ['minimal', 'balanced', 'proactive']],
-  ])('lets the choices of %s wrap', async (testId, name, values) => {
+  it('lets the choices of which emails wait wrap', async () => {
     await openSettings();
 
-    const row = screen.getByTestId(testId);
+    const row = screen.getByTestId('frequency-options');
     expect(classesOf(row)).toEqual(expect.arrayContaining(['flex', 'flex-wrap']));
-    for (const value of values) {
-      expect(row.contains(radio(name, value))).toBe(true);
+    for (const value of ['minimal', 'balanced', 'proactive']) {
+      expect(row.contains(radio('frequency', value))).toBe(true);
     }
   });
 
   it('still shows what was saved and takes another choice', async () => {
     await openSettings();
 
-    expect(radio('tone', 'casual').checked).toBe(true);
     expect(radio('frequency', 'minimal').checked).toBe(true);
 
-    fireEvent.click(radio('tone', 'formal'));
     fireEvent.click(radio('frequency', 'proactive'));
 
-    expect(radio('tone', 'formal').checked).toBe(true);
-    expect(radio('tone', 'casual').checked).toBe(false);
     expect(radio('frequency', 'proactive').checked).toBe(true);
+    expect(radio('frequency', 'minimal').checked).toBe(false);
   });
 });

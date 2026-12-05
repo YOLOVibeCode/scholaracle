@@ -62,14 +62,12 @@ test.describe('@integration Layer 5: Integration Workflows', () => {
       await smsToggle.uncheck();
     }
 
-    const thresholdInput = page
-      .locator('[data-testid="input-grade-drop-threshold"], input[name*="threshold"]')
-      .first();
-    const thresholdCount = await thresholdInput.count();
+    const daysInput = page.locator('[data-testid="days-before-deadline"]').first();
+    const daysCount = await daysInput.count();
 
-    if (thresholdCount > 0) {
-      await thresholdInput.clear();
-      await thresholdInput.fill('80');
+    if (daysCount > 0) {
+      await daysInput.clear();
+      await daysInput.fill('3');
     }
 
     const saveButton = page.locator(

@@ -141,33 +141,26 @@ test.describe('@dashboard Layer 2: Parent Dashboard Pages', () => {
 
     if (count > 0) {
       await notificationSection.first().click();
-      await expect(page.locator('[data-testid="toggle-push"]').first()).toBeVisible({
+      // Account-wide channels are texts only; email and push are chosen per child.
+      await expect(page.locator('[data-testid="toggle-sms"]').first()).toBeVisible({
         timeout: 2000,
       });
+      await expect(page.locator('[data-testid="settings-per-child-note"]')).toBeVisible();
     } else {
       // Settings might be on single page, verify page loads
       await expect(page.locator('body')).toBeVisible();
     }
   });
 
-  test('DASH-P-008: Grade Thresholds section renders', async ({ page }) => {
+  test('DASH-P-008: Deadline alerts section renders; grade thresholds (read by nothing) are gone', async ({
+    page,
+  }) => {
     await page.goto('/dashboard/settings');
+    await page.locator('[data-testid="settings-loaded"]').waitFor({ state: 'attached' });
 
-    // Look for threshold settings
-    const thresholdSection = page.locator(
-      '[data-testid="threshold-settings"], :has-text("Threshold"), [role="tab"]:has-text("Threshold")'
-    );
-    const count = await thresholdSection.count();
-
-    if (count > 0) {
-      await thresholdSection.first().click();
-      await expect(page.locator('[data-testid="input-grade-drop-threshold"]').first()).toBeVisible({
-        timeout: 2000,
-      });
-    } else {
-      // Settings might be on single page
-      await expect(page.locator('body')).toBeVisible();
-    }
+    await expect(page.locator('[data-testid="deadline-settings"]')).toBeVisible();
+    await expect(page.locator('[data-testid="days-before-deadline"]')).toBeVisible();
+    await expect(page.locator('[data-testid="input-grade-drop-threshold"]')).toHaveCount(0);
   });
 
   test('DASH-P-010: Account page renders', async ({ page }) => {

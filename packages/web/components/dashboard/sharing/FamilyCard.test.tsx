@@ -92,10 +92,18 @@ describe('FamilyCard', () => {
     api.listPeople.mockResolvedValue(PEOPLE);
   });
 
-  it('owner: chips for every row and every management control, no Leave or My alerts', async () => {
+  it('owner: chips for every row and every management control; My alerts on her own row only, no Leave', async () => {
     const onShare = jest.fn();
+    const onOpenMyAlerts = jest.fn();
     render(
-      <FamilyCard studentId="s-amy" studentName="Amy" access="owner" viewer={asOwner} onShare={onShare} />
+      <FamilyCard
+        studentId="s-amy"
+        studentName="Amy"
+        access="owner"
+        viewer={asOwner}
+        onShare={onShare}
+        onOpenMyAlerts={onOpenMyAlerts}
+      />
     );
     await screen.findByTestId('family-row-owner');
 
@@ -121,11 +129,22 @@ describe('FamilyCard', () => {
     expect(screen.getByTestId('family-resend-rupert@example.com')).toHaveTextContent('Send sign-in link');
     expect(screen.queryByTestId('family-resend-declined@example.com')).not.toBeInTheDocument();
     expect(screen.queryByTestId(/^family-leave-/)).not.toBeInTheDocument();
-    expect(screen.queryByTestId(/^family-my-alerts-/)).not.toBeInTheDocument();
+    expect(screen.getAllByTestId(/^family-my-alerts-/)).toHaveLength(1);
     expect(screen.queryByTestId('family-member-note')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId('family-share'));
     expect(onShare).toHaveBeenCalled();
+    // How she hears about the student is on its Alerts tab: the button goes there.
+    fireEvent.click(screen.getByTestId('family-my-alerts-owner'));
+    expect(onOpenMyAlerts).toHaveBeenCalled();
+  });
+
+  it('shows no My alerts button when there is nowhere to open it', async () => {
+    render(<FamilyCard studentId="s-amy" studentName="Amy" access="member" viewer={asRupert} />);
+    await screen.findByTestId('family-row-owner');
+
+    expect(screen.queryByTestId(/^family-my-alerts-/)).not.toBeInTheDocument();
+    expect(screen.getByTestId('family-leave-rupert@example.com')).toBeInTheDocument();
   });
 
   it('owner: pending rows re-send the invitation (by group, or re-issued for a legacy row); accepted rows get a sign-in link', async () => {
@@ -164,7 +183,16 @@ describe('FamilyCard', () => {
   });
 
   it('admin: manages others but gets My alerts and Leave on her own row, nothing on the owner row', async () => {
-    render(<FamilyCard studentId="s-amy" studentName="Amy" access="admin" viewer={asJuliana} onShare={jest.fn()} />);
+    render(
+      <FamilyCard
+        studentId="s-amy"
+        studentName="Amy"
+        access="admin"
+        viewer={asJuliana}
+        onShare={jest.fn()}
+        onOpenMyAlerts={jest.fn()}
+      />
+    );
     await screen.findByTestId('family-row-owner');
 
     expect(screen.getByTestId('family-share')).toBeInTheDocument();
@@ -179,12 +207,20 @@ describe('FamilyCard', () => {
     expect(within(ownerRow).queryAllByRole('button')).toHaveLength(0);
   });
 
-  it('member: no management controls; My alerts saves, Silence turns everything off, Leave confirms', async () => {
-    api.updatePerson.mockResolvedValue({ success: true });
+  it('member: no management controls; My alerts opens her alert settings, Leave confirms', async () => {
     api.leave.mockResolvedValue(true);
     const onLeft = jest.fn();
+    const onOpenMyAlerts = jest.fn();
     render(
-      <FamilyCard studentId="s-amy" studentName="Amy" access="member" viewer={asRupert} onShare={jest.fn()} onLeft={onLeft} />
+      <FamilyCard
+        studentId="s-amy"
+        studentName="Amy"
+        access="member"
+        viewer={asRupert}
+        onShare={jest.fn()}
+        onOpenMyAlerts={onOpenMyAlerts}
+        onLeft={onLeft}
+      />
     );
     await screen.findByTestId('family-row-owner');
 
@@ -195,30 +231,9 @@ describe('FamilyCard', () => {
     expect(screen.getByTestId('family-member-note')).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId('family-my-alerts-rupert@example.com'));
-    const panel = await screen.findByTestId('family-my-alerts-panel');
-    expect(within(panel).getByTestId('family-alerts-channel-email')).toBeChecked();
-    expect(within(panel).getByTestId('family-alerts-channel-push')).toBeChecked();
-    expect(within(panel).getByTestId('family-alerts-channel-sms')).not.toBeChecked();
-    fireEvent.click(within(panel).getByTestId('family-alerts-channel-push'));
-    fireEvent.click(within(panel).getByTestId('family-alerts-type-positive'));
-    fireEvent.click(within(panel).getByTestId('family-alerts-save'));
-    await waitFor(() =>
-      expect(api.updatePerson).toHaveBeenCalledWith('s-amy', 'rupert@example.com', {
-        receiveAlerts: true,
-        alertChannels: ['email'],
-        alertTypes: ['missing_assignment', 'deadline', 'grade_drop', 'test', 'workload', 'recommendation'],
-      })
-    );
-
-    fireEvent.click(screen.getByTestId('family-my-alerts-rupert@example.com'));
-    fireEvent.click(await screen.findByTestId('family-silence'));
-    await waitFor(() =>
-      expect(api.updatePerson).toHaveBeenLastCalledWith('s-amy', 'rupert@example.com', {
-        receiveAlerts: false,
-        alertChannels: [],
-      })
-    );
-    expect(await screen.findByTestId('family-notice-rupert@example.com')).toHaveTextContent(/silenced/i);
+    expect(onOpenMyAlerts).toHaveBeenCalled();
+    expect(screen.queryByTestId('family-my-alerts-panel')).not.toBeInTheDocument();
+    expect(api.updatePerson).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByTestId('family-leave-rupert@example.com'));
     const dialog = await screen.findByTestId('confirm-dialog');
@@ -226,100 +241,6 @@ describe('FamilyCard', () => {
     fireEvent.click(within(dialog).getByTestId('button-confirm-dialog'));
     await waitFor(() => expect(api.leave).toHaveBeenCalledWith('s-amy'));
     expect(onLeft).toHaveBeenCalled();
-  });
-
-  describe('My alerts after Silence', () => {
-    const openMyAlerts = async (rupert: ISharingPerson): Promise<HTMLElement> => {
-      api.listPeople.mockResolvedValue([OWNER, rupert]);
-      api.updatePerson.mockResolvedValue({ success: true });
-      render(
-        <FamilyCard studentId="s-amy" studentName="Amy" access="member" viewer={asRupert} onShare={jest.fn()} />
-      );
-      await screen.findByTestId('family-row-owner');
-      fireEvent.click(screen.getByTestId('family-my-alerts-rupert@example.com'));
-      return screen.findByTestId('family-my-alerts-panel');
-    };
-    const channel = (panel: HTMLElement, name: string): HTMLElement =>
-      within(panel).getByTestId(`family-alerts-channel-${name}`);
-
-    it('turning alerts back on brings email and push back, as the phone app does', async () => {
-      const panel = await openMyAlerts({ ...RUPERT, receiveAlerts: false, alertChannels: [] });
-      expect(within(panel).getByTestId('family-alerts-receive')).not.toBeChecked();
-      expect(channel(panel, 'email')).not.toBeChecked();
-      expect(channel(panel, 'push')).not.toBeChecked();
-
-      fireEvent.click(within(panel).getByTestId('family-alerts-receive'));
-
-      expect(channel(panel, 'email')).toBeChecked();
-      expect(channel(panel, 'push')).toBeChecked();
-      expect(channel(panel, 'sms')).not.toBeChecked();
-      fireEvent.click(within(panel).getByTestId('family-alerts-save'));
-      await waitFor(() =>
-        expect(api.updatePerson).toHaveBeenCalledWith(
-          's-amy',
-          'rupert@example.com',
-          expect.objectContaining({ receiveAlerts: true, alertChannels: ['email', 'push'] })
-        )
-      );
-    });
-
-    it('turning alerts back on keeps the channels that were left', async () => {
-      const panel = await openMyAlerts({ ...RUPERT, receiveAlerts: false, alertChannels: ['sms'] });
-
-      fireEvent.click(within(panel).getByTestId('family-alerts-receive'));
-
-      expect(channel(panel, 'sms')).toBeChecked();
-      expect(channel(panel, 'email')).not.toBeChecked();
-      expect(channel(panel, 'push')).not.toBeChecked();
-    });
-
-    it('with alerts on and no channel ticked it asks for one and saves nothing', async () => {
-      const panel = await openMyAlerts(RUPERT);
-      const save = within(panel).getByTestId('family-alerts-save');
-      expect(within(panel).queryByTestId('family-alerts-hint')).not.toBeInTheDocument();
-
-      fireEvent.click(channel(panel, 'email'));
-      fireEvent.click(channel(panel, 'push'));
-
-      const hint = within(panel).getByTestId('family-alerts-hint');
-      expect(hint).toHaveTextContent('Pick at least one way to get alerts, or press Silence.');
-      expect(save).toBeDisabled();
-      expect(save.getAttribute('aria-describedby')).toBe(hint.id);
-      fireEvent.click(save);
-      expect(api.updatePerson).not.toHaveBeenCalled();
-
-      fireEvent.click(channel(panel, 'email'));
-      expect(within(panel).queryByTestId('family-alerts-hint')).not.toBeInTheDocument();
-      expect(save).toBeEnabled();
-      expect(save.getAttribute('aria-describedby')).toBeNull();
-    });
-
-    it('turning alerts off leaves the channels as they are, and saves', async () => {
-      const panel = await openMyAlerts(RUPERT);
-      fireEvent.click(channel(panel, 'email'));
-      fireEvent.click(channel(panel, 'push'));
-
-      fireEvent.click(within(panel).getByTestId('family-alerts-receive'));
-
-      expect(within(panel).getByTestId('family-alerts-receive')).not.toBeChecked();
-      expect(channel(panel, 'email')).not.toBeChecked();
-      expect(channel(panel, 'push')).not.toBeChecked();
-      fireEvent.click(within(panel).getByTestId('family-alerts-save'));
-      await waitFor(() =>
-        expect(api.updatePerson).toHaveBeenCalledWith(
-          's-amy',
-          'rupert@example.com',
-          expect.objectContaining({ receiveAlerts: false, alertChannels: [] })
-        )
-      );
-    });
-
-    it('with alerts off, no channel is needed: that is what off means', async () => {
-      const panel = await openMyAlerts({ ...RUPERT, receiveAlerts: false, alertChannels: [] });
-
-      expect(within(panel).queryByTestId('family-alerts-hint')).not.toBeInTheDocument();
-      expect(within(panel).getByTestId('family-alerts-save')).toBeEnabled();
-    });
   });
 
   it('reloads the list when refreshToken is bumped (the Share dialog just sent an invitation)', async () => {

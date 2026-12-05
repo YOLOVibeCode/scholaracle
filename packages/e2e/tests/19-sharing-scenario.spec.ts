@@ -325,6 +325,17 @@ test.describe('@feature Sharing scenario (spec §6)', () => {
     await expect(page.getByTestId('family-member-note')).toBeVisible();
     await expect(page.getByTestId('button-share-student')).toHaveCount(0);
 
+    // "My alerts" opens how she hears about this child: one panel on the child's Alerts tab.
+    await page.getByTestId(`family-my-alerts-${jeanette.email}`).click();
+    await expect(page.getByTestId('tab-alerts')).toHaveAttribute('aria-selected', 'true');
+    const myAlerts = page.getByTestId('family-my-alerts-panel');
+    await expect(myAlerts).toBeVisible({ timeout: 15_000 });
+    await expect(myAlerts.getByTestId('family-alerts-delivery-account')).toBeChecked();
+    await myAlerts.getByTestId('family-alerts-delivery-digest').check();
+    await myAlerts.getByTestId('family-alerts-save').click();
+    await expect(page.getByTestId('my-child-alerts-notice')).toContainText('Saved', { timeout: 15_000 });
+    await expect(page.getByTestId('family-alerts-delivery-digest')).toBeChecked();
+
     await page.getByTestId('tab-overview').click();
     await expect(page.getByTestId('student-overview-readonly')).toBeVisible();
     await expect(page.getByTestId('button-save-student')).toHaveCount(0);
@@ -343,6 +354,11 @@ test.describe('@feature Sharing scenario (spec §6)', () => {
     await expect(ownerPage.getByTestId(`family-remove-${jeanette.email}`)).toBeVisible();
     await expect(ownerPage.getByTestId(`family-resend-${jeanette.email}`)).toContainText('Send sign-in link');
     await expect(ownerPage.getByTestId('family-name-owner')).toContainText('(you)');
+    // The owner has the same panel for herself, on the same tab.
+    await ownerPage.getByTestId('family-my-alerts-owner').click();
+    await expect(ownerPage.getByTestId('family-my-alerts-panel')).toBeVisible({ timeout: 15_000 });
+    await expect(ownerPage.getByTestId('family-alerts-delivery-now')).toBeVisible();
+    await ownerPage.getByTestId('tab-parents').click();
 
     await ownerPage.getByTestId('family-share').click();
     const dialog = ownerPage.getByTestId('share-dialog');
