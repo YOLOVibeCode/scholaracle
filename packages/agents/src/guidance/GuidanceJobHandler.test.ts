@@ -55,6 +55,12 @@ class FakeLog implements IGuidanceSendLog {
   public async releaseStudentSendToday(): Promise<void> {
     return;
   }
+  public async claimParentSendToday(): Promise<boolean> {
+    return true;
+  }
+  public async releaseParentSendToday(): Promise<void> {
+    return;
+  }
 }
 
 function job(step: LadderStep | undefined, overrides?: Partial<IJob['data']>): IJob {
