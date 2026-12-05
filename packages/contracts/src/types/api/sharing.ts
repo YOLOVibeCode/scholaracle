@@ -18,6 +18,13 @@ export type SharingLabel = 'parent' | 'guardian' | 'caregiver';
 /** Alert delivery channels an adult may pick for a student. `push` goes to that adult's own devices. */
 export type SharingAlertChannel = 'email' | 'sms' | 'push';
 
+/**
+ * How one adult hears about one student: `now` = as it happens (quiet hours still hold email
+ * and push), `digest` = kept for their digest and daily text summary, no separate push.
+ * Absent: their account-wide settings decide. A child asking for help always goes at once.
+ */
+export type SharingAlertDelivery = 'now' | 'digest';
+
 export type SharingInviteStatus = 'pending' | 'accepted' | 'declined';
 
 /**
@@ -43,6 +50,8 @@ export interface ISharingPerson {
   readonly alertTypes?: readonly string[];
   /** This adult gets a copy of the student's Sunday weekly review (spec §3.3 Q2; default off). */
   readonly weeklyReviewCopy?: boolean;
+  /** How this person hears about this student; absent = their account decides. */
+  readonly delivery?: SharingAlertDelivery;
   /** Texting consent state for this person on this student (none / invited / opted_in / opted_out). */
   readonly smsStatus?: ContactSmsStatus;
   /** Groups the entries created by one invitation across several students. */
@@ -110,6 +119,8 @@ export interface ISharingMyAlerts {
   readonly alertTypes?: readonly string[];
   /** Copy of the student's weekly review to the caller (spec §3.3 Q2). The server always sets it; off unless true. */
   readonly weeklyReviewCopy?: boolean;
+  /** How the caller hears about this student; absent = their account decides. */
+  readonly delivery?: SharingAlertDelivery;
 }
 
 /** One accessible student from the caller's point of view (`GET /api/sharing/mine`). */
@@ -163,7 +174,7 @@ export interface ISharingResendResult {
 
 /**
  * Request body of `PUT /api/students/:id/contacts/:email`. An owner or admin may send any field;
- * the person themself only `receiveAlerts`, `alertChannels` and `alertTypes` (the server rejects
+ * the person themself only `receiveAlerts`, `alertChannels`, `alertTypes`, `weeklyReviewCopy` and `delivery` (the server rejects
  * anyone else). The route is a patch: an absent field is left unchanged.
  */
 export interface ISharingContactUpdateRequest {
@@ -176,6 +187,8 @@ export interface ISharingContactUpdateRequest {
   readonly alertTypes?: readonly string[] | null;
   /** Copy of the student's Sunday weekly review to this adult (student review §3.3 Q2). */
   readonly weeklyReviewCopy?: boolean;
+  /** `'now'` / `'digest'` = set; `null` = back to the account-wide settings; absent = unchanged. */
+  readonly delivery?: SharingAlertDelivery | null;
 }
 
 /** Response of `PUT /api/students/:id/contacts/:email`. */
@@ -211,6 +224,8 @@ export interface ISharingOwnerAlertPrefsRequest {
   readonly alertTypes?: readonly string[] | null;
   /** Whole-object replace: absent means off (student review §3.3 Q2). */
   readonly weeklyReviewCopy?: boolean;
+  /** Whole-object replace: absent or `null` = the owner's account decides. */
+  readonly delivery?: SharingAlertDelivery | null;
 }
 
 /** Response of `PUT /api/students/:id/owner-alert-prefs`. */

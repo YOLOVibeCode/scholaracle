@@ -5,6 +5,7 @@ export {
   effectiveOwnerAlertPrefs,
   effectiveSharedAlertPrefs,
   ownerTextsOffAfterSave,
+  ALERT_DELIVERIES,
 } from './Student';
 export type {
   IOwnerAccountChannels,
@@ -20,4 +21,5 @@ export type {
   IPersonAlertPrefs,
   IStudentLogin,
   SharedAlertChannel,
+  AlertDelivery,
 } from './Student';

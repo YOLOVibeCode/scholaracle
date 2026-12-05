@@ -36,7 +36,8 @@ async function textableNumber(
  *   for the owner, only when their account has texts on as well (`accountTextsOn`);
  * - `userId` is set for the owner and every accepted adult (they always have one once accepted);
  * - `push` is set when the person chose push, so delivery reaches their own devices;
- * - `alertTypes` is passed through when the person narrowed it (unset or empty = all).
+ * - `alertTypes` is passed through when the person narrowed it (unset or empty = all);
+ * - `delivery` is passed through when the person chose how to hear about this student.
  * A person with `receiveAlerts: false` or no deliverable channel gets nothing.
  */
 export async function resolveAllAlertRecipients(
@@ -74,6 +75,7 @@ export async function resolveAllAlertRecipients(
       ...(userId ? { userId } : {}),
       ...(hasPush && userId ? { push: true } : {}),
       ...(r.alertTypes && r.alertTypes.length > 0 ? { alertTypes: r.alertTypes } : {}),
+      ...(r.delivery !== undefined ? { delivery: r.delivery } : {}),
       recipientType,
     });
   }
