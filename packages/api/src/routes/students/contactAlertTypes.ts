@@ -1,3 +1,4 @@
+import { ValidationError } from '@scholaracle/contracts';
 /**
  * `alertTypes` on a contact row or the owner's prefs is a patch field with three meanings:
  * absent = unchanged, an array = exactly these types, `null` = every type (clears a narrowed
@@ -28,4 +29,30 @@ export function withAlertTypes<T extends { readonly alertTypes?: readonly string
     return copy as T;
   }
   return { ...row, alertTypes: patch };
+}
+
+/**
+ * `delivery` (how one adult hears about one student) is a patch field too: absent = unchanged,
+ * `'now'` or `'digest'` = set, `null` = back to the account-wide settings. Anything else is
+ * refused rather than guessed at.
+ */
+export function parseDeliveryPatch(raw: unknown): 'now' | 'digest' | null | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null) return null;
+  if (raw === 'now' || raw === 'digest') return raw;
+  throw new ValidationError("delivery must be 'now', 'digest' or null");
+}
+
+/** Applies a delivery patch; a cleared choice removes the key, as `withAlertTypes` does. */
+export function withDelivery<T extends { readonly delivery?: 'now' | 'digest' }>(
+  row: T,
+  patch: 'now' | 'digest' | null | undefined
+): T {
+  if (patch === undefined) return row;
+  if (patch === null) {
+    const copy: Record<string, unknown> = { ...row };
+    delete copy['delivery'];
+    return copy as T;
+  }
+  return { ...row, delivery: patch };
 }

@@ -92,7 +92,12 @@ import { createSharingAuditRecorder } from '../../services/sharing/sharingAudit'
 import { getUserEmail, getUserId, requireOwnEmail } from '../../services/sharing/sharingIdentity';
 import { inviterIdFor, inviterNameMap } from '../../services/sharing/inviterNames';
 import { acceptedSharedWith, declinedSharedWith } from '../../services/sharing/sharedWithOps';
-import { parseAlertTypesPatch, withAlertTypes } from './contactAlertTypes';
+import {
+  parseAlertTypesPatch,
+  parseDeliveryPatch,
+  withAlertTypes,
+  withDelivery,
+} from './contactAlertTypes';
 import { toIsoDate } from '../studio/studioTaskClassify';
 import { HELP_FIELDS_UNSET } from '../studio/studentHelpRequests';
 import { listStudentAlerts } from '../../services/alerts/alertInbox';
@@ -802,9 +807,12 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
         alertChannels?: unknown;
         alertTypes?: unknown;
         weeklyReviewCopy?: unknown;
+        delivery?: unknown;
       };
       // Reject unknown channels and deduplicate before anything is stored.
       const alertChannels = parseChannels(body.alertChannels);
+      // How this adult hears about this student: absent = unchanged, null = account decides.
+      const delivery = parseDeliveryPatch(body.delivery);
       // absent = unchanged, array = set, null = every type again (clears a narrowed list).
       const alertTypes = parseAlertTypesPatch(body.alertTypes);
       // Weekly review copy (student review §3.3 Q2): a boolean or absent, never coerced.
@@ -834,8 +842,12 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
           },
           alertTypes
         );
+        updatedShared[idx] = withDelivery(updatedShared[idx]!, delivery);
       } else if (isSelf) {
-        updatedShared[idx] = withAlertTypes({ ...current, ...prefsPatch }, alertTypes);
+        updatedShared[idx] = withDelivery(
+          withAlertTypes({ ...current, ...prefsPatch }, alertTypes),
+          delivery
+        );
       } else {
         throw new ForbiddenError('You can only edit your own contact prefs');
       }
@@ -1199,10 +1211,13 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
         alertChannels?: unknown;
         alertTypes?: unknown;
         weeklyReviewCopy?: unknown;
+        delivery?: unknown;
       };
       if (body.weeklyReviewCopy !== undefined && typeof body.weeklyReviewCopy !== 'boolean') {
         throw new ValidationError('weeklyReviewCopy must be a boolean');
       }
+      // Whole-object replace like the rest of this route: absent or null = the account decides.
+      const delivery = parseDeliveryPatch(body.delivery) ?? undefined;
       // Same validation as the sharing routes: only email | sms | push, deduplicated.
       const chosen = parseChannels(body.alertChannels);
       // alertTypes: an array narrows; null or absent means every type (no key stored).
@@ -1218,6 +1233,7 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
         alertChannels: chosen ?? DEFAULT_OWNER_ALERT_CHANNELS,
         ...(Array.isArray(alertTypes) ? { alertTypes } : {}),
         weeklyReviewCopy: body.weeklyReviewCopy === true,
+        ...(delivery !== undefined ? { delivery } : {}),
         ...(textsOff ? { textsOff: true } : {}),
       };
       await studentRepository.update(student._id!, { ownerAlertPrefs: prefs });

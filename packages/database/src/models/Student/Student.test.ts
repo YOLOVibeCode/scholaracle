@@ -326,6 +326,41 @@ describe('Student', () => {
   });
 
   describe('getAllAlertRecipients', () => {
+    it("carries each person's delivery choice for this student, and none when they never chose", () => {
+      const student = new Student({
+        userId: 'user-123',
+        name: 'Jane Doe',
+        ownerAlertPrefs: { receiveAlerts: true, alertChannels: ['email'], delivery: 'digest' },
+        sharedWith: [
+          {
+            email: 'now@example.com',
+            role: 'parent',
+            status: 'accepted',
+            invitedAt: new Date(),
+            userId: 'adult-1',
+            delivery: 'now',
+          },
+          {
+            email: 'unset@example.com',
+            role: 'parent',
+            status: 'accepted',
+            invitedAt: new Date(),
+            userId: 'adult-2',
+          },
+        ],
+      });
+
+      const out = student.getAllAlertRecipients('owner@example.com');
+
+      expect(out.map((r) => [r.email, r.delivery])).toEqual([
+        ['owner@example.com', 'digest'],
+        ['now@example.com', 'now'],
+        ['unset@example.com', undefined],
+      ]);
+      expect(out[2]).not.toHaveProperty('delivery');
+      expect(student.alertPrefsFor('adult-1')?.delivery).toBe('now');
+    });
+
     it('should return owner when ownerAlertPrefs is absent (default opted in)', () => {
       const student = new Student({
         userId: 'user-123',

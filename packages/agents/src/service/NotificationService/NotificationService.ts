@@ -42,6 +42,12 @@ export interface IResolvedRecipient {
   alertTypes?: readonly string[];
   /** Distinguishes student (alertEmail) from parents (owner + sharedWith) for routing. */
   recipientType?: 'parent' | 'student';
+  /**
+   * How this person chose to hear about this student: `now` sends as it happens (their quiet
+   * hours still hold email and push), `digest` keeps email for their digest and texts for
+   * their text summary and sends no push. Unset: their account-wide settings decide.
+   */
+  delivery?: 'now' | 'digest';
 }
 
 /** Whether a recipient wants alerts of this type (sharing-spec §4.5; unset or empty = all). */
@@ -117,6 +123,11 @@ export interface INotificationServiceEmailDigestOptions {
   readonly getEmailDigestPreference?: (userId: string) => Promise<IEmailDigestPreference | null>;
   readonly enqueueEmailForDigest?: (item: IEmailDigestPendingItem) => Promise<void>;
   readonly dashboardBaseUrl?: string;
+  /**
+   * The end of this person's quiet hours when they are in them, else null. Email and push
+   * that do not have to go at once are held until then.
+   */
+  readonly getEmailPushNotBefore?: (userId: string) => Promise<Date | null>;
 }
 
 export interface IProcessAlertResult {
@@ -425,6 +436,18 @@ export class NotificationService {
 
       const basePayload = this._serializeNotification(notification);
       const mayDefer = !sendsAtOnce(alert);
+      // This person keeps everything about this student for their digest. Only when there is
+      // an emailed digest to keep it for: a push-only person who chose it still gets the push.
+      const keepsForDigest =
+        mayDefer &&
+        recipient.delivery === 'digest' &&
+        Boolean(recipient.userId && recipient.parentEmail) &&
+        this._emailDigestOptions?.enqueueEmailForDigest !== undefined;
+      // Email and push wait out this person's quiet hours (texts have their own check).
+      const notBefore =
+        recipient.userId && !isDefaultSingleRecipient
+          ? await this._emailPushNotBefore(alert, recipient.userId)
+          : null;
 
       for (const channel of notification.channels) {
         if (
@@ -440,11 +463,14 @@ export class NotificationService {
 
         if (
           mayDefer &&
+          recipient.delivery !== 'now' &&
           channel === NotificationChannel.EMAIL &&
           recipient.userId &&
           recipient.parentEmail
         ) {
-          const deferred = await this._tryDeferEmailToDigestEnqueue(alert, recipient, notification);
+          const deferred = keepsForDigest
+            ? await this._deferEmailToDigest(alert, recipient, notification)
+            : await this._tryDeferEmailToDigestEnqueue(alert, recipient, notification);
           if (deferred) continue;
         }
 
@@ -458,7 +484,7 @@ export class NotificationService {
           'deliver',
           'deliver-one',
           { notificationPayload: payload, channel },
-          { maxAttempts: 5 }
+          { maxAttempts: 5, ...(notBefore !== null ? { scheduledFor: notBefore } : {}) }
         );
         deliveryJobIds.push(jobId);
       }
@@ -468,8 +494,11 @@ export class NotificationService {
         if (jobId !== null) deliveryJobIds.push(jobId);
       }
 
-      if (!useStudent && wantsPush(recipient)) {
-        deliveryJobIds.push(await this._enqueuePush(queue, basePayload, recipient.userId));
+      // A person who keeps this student for their digest gets no push: the digest tells them.
+      if (!useStudent && wantsPush(recipient) && !keepsForDigest) {
+        deliveryJobIds.push(
+          await this._enqueuePush(queue, basePayload, recipient.userId, notBefore)
+        );
       }
     }
 
@@ -492,12 +521,15 @@ export class NotificationService {
     basePayload: INotificationPayload,
     recipient: IResolvedRecipient & { parentPhone: string; userId: string }
   ): Promise<string | null> {
-    if (!sendsAtOnce(alert)) {
-      const kept = await this._tryDeferSmsToDigestEnqueue(
-        recipient,
-        basePayload.subject,
-        basePayload.body
-      );
+    if (!sendsAtOnce(alert) && recipient.delivery !== 'now') {
+      const kept =
+        recipient.delivery === 'digest'
+          ? await this._deferSmsToDigest(recipient, basePayload.subject, basePayload.body)
+          : await this._tryDeferSmsToDigestEnqueue(
+              recipient,
+              basePayload.subject,
+              basePayload.body
+            );
       if (kept) return null;
     }
     const notBefore =
@@ -519,15 +551,40 @@ export class NotificationService {
   private async _enqueuePush(
     queue: MongoQueue,
     basePayload: INotificationPayload,
-    userId: string
+    userId: string,
+    notBefore: Date | null = null
   ): Promise<string> {
     const payload: INotificationPayload = { ...basePayload, userId };
     return queue.add(
       'deliver',
       'deliver-one',
       { notificationPayload: payload, channel: NotificationChannel.PUSH },
-      { maxAttempts: 5 }
+      { maxAttempts: 5, ...(notBefore !== null ? { scheduledFor: notBefore } : {}) }
     );
+  }
+
+  /**
+   * When this person's email and push may go: the end of their quiet hours, or null for now.
+   * Quiet hours hold every email and push except an alert that goes at once (a child asking
+   * for help), which goes now as it always has. The critical-alert exception is for texts
+   * only: missing work is not an emergency, so its email and push wait for morning.
+   */
+  private async _emailPushNotBefore(alert: Alert, userId: string): Promise<Date | null> {
+    if (sendsAtOnce(alert)) return null;
+    const lookup = this._emailDigestOptions?.getEmailPushNotBefore;
+    return lookup ? ((await lookup(userId)) ?? null) : null;
+  }
+
+  /** Keeps this text for the person's daily text summary, whatever their account says. */
+  private async _deferSmsToDigest(
+    recipient: IResolvedRecipient,
+    subject: string,
+    body: string
+  ): Promise<boolean> {
+    const enqueue = this._smsDigestOptions?.enqueueSmsForDigest;
+    if (!recipient.userId || !recipient.parentPhone || !enqueue) return false;
+    await enqueue(recipient.userId, recipient.parentPhone, subject, body);
+    return true;
   }
 
   /** Returns true if SMS was deferred to digest; caller should not enqueue deliver job. */
@@ -577,6 +634,26 @@ export class NotificationService {
       if (severity === 'critical') return false;
       if (frequency === 'balanced' && severity !== 'warning' && severity !== 'info') return false;
     }
+    return this._deferEmailToDigest(alert, recipient, notification);
+  }
+
+  /**
+   * Keeps this email for the person's digest, whatever their account-wide settings say: they
+   * chose the digest for this student. False when there is no digest to keep it for.
+   */
+  private async _deferEmailToDigest(
+    alert: Alert,
+    recipient: IResolvedRecipient,
+    notification: Notification
+  ): Promise<boolean> {
+    if (
+      !recipient.userId ||
+      !recipient.parentEmail ||
+      !this._emailDigestOptions?.enqueueEmailForDigest
+    ) {
+      return false;
+    }
+    const severity = alert.severity ?? 'info';
     const relatedData = (alert.relatedData ?? {}) as Record<string, unknown>;
     const dashboardUrl = this._emailDigestOptions.dashboardBaseUrl
       ? `${this._emailDigestOptions.dashboardBaseUrl}/dashboard/students/${notification.studentId}/workflow`
