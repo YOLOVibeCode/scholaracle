@@ -102,14 +102,17 @@ describe('sharing access matrix (spec 4.2)', () => {
     expect(canResend('member', pending, asRobert)).toBe(false);
   });
 
-  it('leave and My alerts belong to an accepted adult on their own row, never the owner', () => {
+  it('leave belongs to an accepted adult on their own row; My alerts to them and the owner on theirs', () => {
     expect(canLeave(robert, asRobert)).toBe(true);
     expect(canLeave(jessica, asJessica)).toBe(true);
     expect(canLeave(robert, asJessica)).toBe(false);
     expect(canLeave(owner, asOwner)).toBe(false);
     expect(canLeave(pending, { userId: 'x', email: 'jennifer@example.com' })).toBe(false);
     expect(canEditOwnAlerts(robert, asRobert)).toBe(true);
-    expect(canEditOwnAlerts(owner, asOwner)).toBe(false);
+    expect(canEditOwnAlerts(owner, asOwner)).toBe(true);
+    expect(canEditOwnAlerts(owner, asRobert)).toBe(false);
+    expect(canEditOwnAlerts(robert, asOwner)).toBe(false);
+    expect(canEditOwnAlerts(pending, { userId: 'x', email: 'jennifer@example.com' })).toBe(false);
   });
 
   it('chip labels', () => {

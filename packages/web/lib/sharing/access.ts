@@ -78,12 +78,13 @@ export function canLeave(person: ISharingPerson, viewer: ISessionUser | null): b
 }
 
 /**
- * "My alerts": an accepted adult edits their own row through PUT /contacts/:email. The owner's
- * preferences live elsewhere (ownerAlertPrefs, the student's Alerts tab), so the owner row has
- * no panel here.
+ * "My alerts": the signed-in adult's own row, for the owner as for an accepted adult. Both edit
+ * how they hear about the student on its Alerts tab: the owner through PUT /owner-alert-prefs,
+ * anyone else through PUT /contacts/:email.
  */
 export function canEditOwnAlerts(person: ISharingPerson, viewer: ISessionUser | null): boolean {
-  return canLeave(person, viewer);
+  if (!isViewerRow(person, viewer)) return false;
+  return person.isOwner || person.status === 'accepted';
 }
 
 /** Owner / Admin / Member chip text for a row. Pending rows show what they will become. */
