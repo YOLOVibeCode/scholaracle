@@ -119,6 +119,7 @@ export async function flushGlanceEmails(
           id: studentId,
           name: student.name,
           rows: await slcRowsOfChildren(database, ownerUserId, [student]),
+          timeZone: tz,
         };
         for (const recipientEmail of recipients) {
           await glanceSender.sendGlanceForStudent(userId, child, recipientEmail);

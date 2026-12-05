@@ -12,6 +12,7 @@ import type {
   INotificationSinkResult,
   LadderStep,
 } from '@scholaracle/interfaces';
+import { effectiveDueAt } from '@scholaracle/contracts';
 import { GuidanceLadder, type ILadderAssignment, type LadderOutcome } from './GuidanceLadder';
 import { LADDER_STEPS, scheduleGuidanceSteps } from './scheduleGuidanceSteps';
 
@@ -709,6 +710,70 @@ describe('GuidanceLadder', () => {
 
       expect(await engine.evaluate(ASSIGNMENT, 't72h')).toEqual(skippedAs('not_missing'));
     });
+  });
+});
+
+describe('GuidanceLadder — a portal date with no time of day', () => {
+  // Skyward says "2026-12-04": Friday, all of Friday. By the shared rule that is 11:59 pm
+  // Friday in Chicago, not midnight UTC (6 pm Thursday, which named Thursday and ended the
+  // last reminder before the deadline on Thursday evening).
+  const FRIDAY = effectiveDueAt('2026-12-04', TZ, 'skyward') as Date;
+  const DATE_ONLY: ILadderAssignment = { ...ASSIGNMENT, dueAt: FRIDAY };
+  /** Friday 4 December 2026, 7 pm in Chicago. */
+  const SEVEN_PM_FRIDAY = new Date('2026-12-05T01:00:00.000Z');
+  /** Saturday 5 December 2026, 00:30 in Chicago. */
+  const HALF_PAST_MIDNIGHT_SATURDAY = new Date('2026-12-05T06:30:00.000Z');
+
+  /** Open work, due when the job says; remembers the zone it was asked to read in. */
+  class ZoneRecordingState implements IAssignmentState {
+    public readonly zones: (string | undefined)[] = [];
+    public async current(
+      _studentId: string,
+      _assignmentExternalId: string,
+      timezone?: string
+    ): Promise<IAssignmentNow | null> {
+      this.zones.push(timezone);
+      return { status: 'open', dueAt: FRIDAY };
+    }
+  }
+
+  function dateOnlyLadder(now: Date): {
+    engine: GuidanceLadder;
+    sink: FakeSink;
+    state: ZoneRecordingState;
+  } {
+    const sink = new FakeSink();
+    const state = new ZoneRecordingState();
+    const engine = new GuidanceLadder({
+      clock: new FakeClock(now),
+      state,
+      sink,
+      log: new FakeLog(),
+    });
+    return { engine, sink, state };
+  }
+
+  it('says "due Friday" on Wednesday at 4 pm', async () => {
+    const queued = scheduleGuidanceSteps(new Date('2026-11-30T18:00:00.000Z'), FRIDAY, TZ);
+    const t48h = queued.find((q) => q.step === 't48h')?.scheduledFor;
+    expect(t48h).toEqual(new Date('2026-12-02T22:00:00.000Z'));
+
+    const { engine, sink, state } = dateOnlyLadder(t48h as Date);
+    expect(await engine.evaluate(DATE_ONLY, 't48h')).toEqual(SENT);
+    expect(sink.sent[0]?.body).toBe(
+      'Cell Division is due Friday. Open the worksheet when you have 15 min.'
+    );
+    // The ladder reads the row in the zone the job was queued in, as the scheduler did.
+    expect(state.zones).toEqual([TZ]);
+  });
+
+  it('is still due, not late, at 7 pm on the day; at 00:30 the next day it is late', async () => {
+    const evening = dateOnlyLadder(SEVEN_PM_FRIDAY);
+    expect(await evening.engine.evaluate(DATE_ONLY, 't18h')).toEqual(SENT);
+
+    const afterMidnight = dateOnlyLadder(HALF_PAST_MIDNIGHT_SATURDAY);
+    expect(await afterMidnight.engine.evaluate(DATE_ONLY, 't18h')).toEqual(skippedAs('too_late'));
+    expect(afterMidnight.sink.sent).toEqual([]);
   });
 });
 

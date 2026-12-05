@@ -35,6 +35,7 @@ const SUBMITTED_WITH_EVIDENCE_ID = 'week-test-submitted-yesterday';
 const GRADED_LONG_AGO_ID = 'week-test-graded-ten-days-ago';
 const STUDENT_DONE_THEN_SUBMITTED_ID = 'week-test-student-done-then-submitted';
 const MIDNIGHT_ID = 'week-test-due-just-after-midnight';
+const DATE_ONLY_ID = 'week-test-skyward-date-no-time';
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 describe('GET /api/studio/week — student session', () => {
@@ -338,6 +339,64 @@ describe('GET /api/studio/week — student session', () => {
     } finally {
       clockOverride = undefined;
       await database.collection('slc_assignments').deleteOne({ externalId: MIDNIGHT_ID });
+    }
+  });
+
+  it('keeps a portal date with no time on Today and in its day until the day ends in the family zone', async () => {
+    const users = database.collection('users');
+    const ids = (view: {
+      days: readonly { items: readonly { assignmentExternalId: string }[] }[];
+    }) => view.days.flatMap((d) => d.items).map((i) => i.assignmentExternalId);
+    const todayIds = async (): Promise<(string | undefined)[]> => {
+      const res = await request(app)
+        .get('/api/studio/today')
+        .set('Authorization', `Bearer ${emmaToken}`);
+      const view = parseTodayView(res.body);
+      return [
+        view.next?.assignmentExternalId,
+        ...view.alsoToday.map((s) => s.assignmentExternalId),
+      ];
+    };
+    try {
+      await users.updateOne(
+        { email: DEMO_STUDENT_USER_EMMA.email },
+        { $set: { timezone: 'America/Chicago' } }
+      );
+      // Skyward stores the date alone: due Friday 4 December 2026.
+      await insertEmmaAssignment(
+        DATE_ONLY_ID,
+        { status: 'not_started', dueAt: '2026-12-04' },
+        { provider: 'skyward', adapterId: 'skyward' }
+      );
+
+      // Friday, 7 pm in Chicago: still due today, not past due.
+      clockOverride = new Date('2026-12-05T01:00:00.000Z');
+      const evening = parseWeekView((await getWeek(emmaToken)).body);
+      expect(evening.days[0]?.date).toBe('2026-12-04');
+      const slot = evening.days[0]?.items.find((i) => i.assignmentExternalId === DATE_ONLY_ID);
+      expect(slot?.humanStatus).toBe('Due soon');
+      // 11:59 pm in Chicago, so a client shows Friday.
+      expect(slot?.dueAt).toBe('2026-12-05T05:59:00.000Z');
+      expect(evening.owed.map((i) => i.assignmentExternalId)).not.toContain(DATE_ONLY_ID);
+      expect(await todayIds()).toContain(DATE_ONLY_ID);
+      // The work page sends the same instant; the page calls it overdue only once it passes.
+      const pack = await request(app)
+        .get(`/api/studio/assignments/${DATE_ONLY_ID}`)
+        .set('Authorization', `Bearer ${emmaToken}`);
+      expect(pack.status).toBe(200);
+      expect(pack.body.dueAt).toBe('2026-12-05T05:59:00.000Z');
+
+      // Saturday, 00:30 in Chicago: the day is over, so it is past due.
+      clockOverride = new Date('2026-12-05T06:30:00.000Z');
+      const afterMidnight = parseWeekView((await getWeek(emmaToken)).body);
+      const owed = afterMidnight.owed.find((i) => i.assignmentExternalId === DATE_ONLY_ID);
+      expect(owed?.humanStatus).toBe(PAST_DUE_LABEL);
+      expect(ids(afterMidnight)).not.toContain(DATE_ONLY_ID);
+      expect(await todayIds()).not.toContain(DATE_ONLY_ID);
+    } finally {
+      clockOverride = undefined;
+      await users.updateOne({ email: DEMO_STUDENT_USER_EMMA.email }, { $unset: { timezone: '' } });
+      await database.collection('slc_assignments').deleteOne({ externalId: DATE_ONLY_ID });
     }
   });
 

@@ -59,6 +59,7 @@ export class GlanceSender {
       aiInsight,
       dashboardUrl,
       recipientType,
+      ...(child.timeZone !== undefined ? { timeZone: child.timeZone } : {}),
     });
 
     const text = `${studentName}'s daily snapshot. ${data.missingAssignments.length} missing assignment(s).`;

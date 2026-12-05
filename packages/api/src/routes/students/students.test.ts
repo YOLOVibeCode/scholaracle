@@ -14,6 +14,8 @@ describe('Students API Routes', () => {
   let authService: AuthService;
   let testToken: string;
   let testHarness: Awaited<ReturnType<typeof createTestApp>>;
+  /** The action board's clock when a test sets one. */
+  let boardClock: Date | undefined;
 
   beforeAll(async () => {
     testHarness = await createTestApp({
@@ -27,7 +29,7 @@ describe('Students API Routes', () => {
           '/api/students',
           authMiddleware(authService),
           requireParent,
-          studentsRouter({ database: db, baseUrl })
+          studentsRouter({ database: db, baseUrl, clock: () => boardClock ?? new Date() })
         );
       },
     });
@@ -284,6 +286,60 @@ describe('Students API Routes', () => {
         .get(`/api/students/${id}/action-board`)
         .set('Authorization', `Bearer ${testToken}`);
       expect(res.status).toBe(404);
+    });
+
+    it('keeps a portal date with no time due soon all that day in the family zone, then overdue', async () => {
+      const createRes = await request(app)
+        .post('/api/students')
+        .set('Authorization', `Bearer ${testToken}`)
+        .send({ name: 'Board Student', grade: 9 });
+      const studentId = createRes.body.id as string;
+      const owner = await database.collection('users').findOne({ email: 'students@example.com' });
+      const userId = owner?._id?.toString() ?? '';
+      await database
+        .collection('users')
+        .updateOne({ email: 'students@example.com' }, { $set: { timezone: 'America/Chicago' } });
+      // Skyward stores the date alone: due Friday 4 December 2026.
+      await database.collection('slc_assignments').insertOne({
+        userId,
+        studentId,
+        provider: 'skyward',
+        adapterId: 'skyward',
+        courseExternalId: 'course-1',
+        externalId: 'a-date-only',
+        deletedAt: null,
+        record: { title: 'Lab sheet', status: 'not_started', dueAt: '2026-12-04' },
+      });
+      const boardAt = async (at: Date): Promise<{ bucket: string; isOverdue: boolean }> => {
+        boardClock = at;
+        const res = await request(app)
+          .get(`/api/students/${studentId}/action-board`)
+          .set('Authorization', `Bearer ${testToken}`);
+        expect(res.status).toBe(200);
+        const buckets = res.body.buckets as Array<{
+          id: string;
+          items: Array<{ assignmentExternalId: string; isOverdue: boolean }>;
+        }>;
+        const bucket = buckets.find((b) =>
+          b.items.some((i) => i.assignmentExternalId === 'a-date-only')
+        );
+        const item = bucket?.items.find((i) => i.assignmentExternalId === 'a-date-only');
+        return { bucket: bucket?.id ?? 'none', isOverdue: item?.isOverdue ?? false };
+      };
+
+      try {
+        // Friday, 7 pm in Chicago.
+        expect(await boardAt(new Date('2026-12-05T01:00:00.000Z'))).toEqual({
+          bucket: 'due_soon',
+          isOverdue: false,
+        });
+        // Saturday, 00:30 in Chicago.
+        const afterMidnight = await boardAt(new Date('2026-12-05T06:30:00.000Z'));
+        expect(afterMidnight.isOverdue).toBe(true);
+        expect(afterMidnight.bucket).not.toBe('due_soon');
+      } finally {
+        boardClock = undefined;
+      }
     });
 
     it('should return action board with buckets and correct bucket assignment', async () => {

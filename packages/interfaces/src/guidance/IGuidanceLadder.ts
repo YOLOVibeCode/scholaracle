@@ -24,9 +24,16 @@ export interface IAssignmentNow {
 export interface IAssignmentState {
   /**
    * The assignment as it stands now, read when a reminder is about to go out. Null when
-   * the portal no longer lists it.
+   * the portal no longer lists it. `timezone` is the zone the reminder was queued in: a due
+   * date with no time of day is read as the end of that day there, the same way the
+   * scheduler read it (`effectiveDueAt` in contracts), so an unchanged date is the same
+   * instant.
    */
-  current(studentId: string, assignmentExternalId: string): Promise<IAssignmentNow | null>;
+  current(
+    studentId: string,
+    assignmentExternalId: string,
+    timezone?: string
+  ): Promise<IAssignmentNow | null>;
 }
 
 /** One reminder or nudge, for one audience of one student. */

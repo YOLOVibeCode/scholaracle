@@ -327,7 +327,13 @@ export class WeeklyReviewSender {
       showGrades: student.studentLogin?.showGrades === true,
     };
     const guide = new WeekGuide(
-      createMongoTodaySource({ database: this._db, student, baseUrl: this._webOrigin, now }),
+      createMongoTodaySource({
+        database: this._db,
+        student,
+        baseUrl: this._webOrigin,
+        now,
+        timeZone,
+      }),
       { timeZone }
     );
     const view = await guide.load(session, now);

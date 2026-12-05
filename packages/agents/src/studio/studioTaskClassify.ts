@@ -19,6 +19,8 @@ export function normalizeStatus(status: unknown): string {
  * Past due but not flagged by the portal is `overdue`; due after the due-soon
  * window is `upcoming` with no horizon cut here — WeekGuide alone decides what
  * falls inside the seven local days. Today ignores `overdue` and `upcoming`.
+ * `dueAt` is when the work is due by the shared rule (`effectiveDueAt`): a portal date
+ * with no time of day is due at the end of that day in the family's zone.
  */
 export function classifyOpenTask(
   status: string,

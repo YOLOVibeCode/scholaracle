@@ -1,6 +1,11 @@
 import type { Db, Document } from 'mongodb';
 import type { Student } from '@scholaracle/database';
-import { STUDENT_STATUSES, type ICourseMaterial, type StudentStatus } from '@scholaracle/contracts';
+import {
+  STUDENT_STATUSES,
+  effectiveDueIso,
+  type ICourseMaterial,
+  type StudentStatus,
+} from '@scholaracle/contracts';
 import type { IDoneTask, IOpenTask, IWeekSource, IWin } from '@scholaracle/interfaces';
 import { deriveTaskNeeds, isHostedMaterial } from '@scholaracle/studio-core';
 import { loadStudentMaterials } from './loadStudentMaterials';
@@ -20,6 +25,12 @@ export interface IMongoTodaySourceConfig {
   readonly jwtSecret?: string;
   /** The request's single clock; the route passes the same instant to the composer. */
   readonly now?: Date;
+  /**
+   * The family's IANA zone (`resolveStudentTimeZone`). A due date with no time of day
+   * (Aeries, Skyward) is due at the end of that day here, not at midnight UTC, which is the
+   * evening before in the Americas (`effectiveDueAt`).
+   */
+  readonly timeZone: string;
 }
 
 interface IAssignmentDocs {
@@ -158,7 +169,7 @@ export function createMongoTodaySource(config: IMongoTodaySourceConfig): IWeekSo
       const tasks: IOpenTask[] = [];
       for (const doc of assignmentDocs) {
         const rec = asRecord(doc['record']);
-        const dueIso = toIsoDate(rec?.['dueAt']);
+        const dueIso = effectiveDueIso(rec?.['dueAt'], config.timeZone, doc['provider']);
         const dueAt = dueIso !== undefined ? new Date(dueIso) : undefined;
         const kind = classifyOpenTask(normalizeStatus(rec?.['status']), dueAt, now);
         if (kind === null) continue;
@@ -195,7 +206,7 @@ export function createMongoTodaySource(config: IMongoTodaySourceConfig): IWeekSo
         const assignmentExternalId = str(doc['externalId']);
         const title = str(rec?.['title']);
         if (doneAt === undefined || assignmentExternalId === '' || title === '') continue;
-        const dueAt = toIsoDate(rec?.['dueAt']);
+        const dueAt = effectiveDueIso(rec?.['dueAt'], config.timeZone, doc['provider']);
         const courseExternalId = str(doc['courseExternalId']);
         finished.push({
           assignmentExternalId,

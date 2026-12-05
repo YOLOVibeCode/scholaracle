@@ -128,7 +128,8 @@ export class GuidanceLadder {
   public async evaluate(assignment: ILadderAssignment, step: LadderStep): Promise<LadderOutcome> {
     const current = await this._state.current(
       assignment.studentId,
-      assignment.assignmentExternalId
+      assignment.assignmentExternalId,
+      assignment.timezone
     );
     if (current === null) {
       return skipped('removed');

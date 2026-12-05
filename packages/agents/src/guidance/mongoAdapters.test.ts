@@ -110,6 +110,32 @@ describe('MongoAssignmentState', () => {
     expect(await state.current(STUDENT, 'bio-lab-2')).toEqual({ status: 'missing', dueAt: null });
   });
 
+  // Aeries and Skyward give a date with no time. The scheduler queued the job for the end of
+  // that day in the family's zone (`effectiveDueAt`); read the same way here, an unchanged
+  // date is the same instant, so the job is not taken for a moved deadline.
+  it.each([
+    ['a bare date', 'skyward', '2026-12-03'],
+    ['the older MM/DD/YYYY text', 'aeries', '12/03/2026'],
+    ['a date stored as midnight UTC', 'skyward', '2026-12-03T00:00:00.000Z'],
+  ])('reads %s from %s as 11:59 pm that day in the zone asked for', async (_l, provider, dueAt) => {
+    await synced({ provider, record: { title: 'Cell Division', status: 'missing', dueAt } });
+
+    expect(await state.current(STUDENT, 'bio-lab-2', 'America/Chicago')).toEqual({
+      status: 'missing',
+      dueAt: DUE,
+    });
+  });
+
+  it('keeps midnight UTC from an LMS as the time it is', async () => {
+    const midnight = '2026-12-03T00:00:00.000Z';
+    await synced({ record: { title: 'Cell Division', status: 'missing', dueAt: midnight } });
+
+    expect(await state.current(STUDENT, 'bio-lab-2', 'America/Chicago')).toEqual({
+      status: 'missing',
+      dueAt: new Date(midnight),
+    });
+  });
+
   it('says the work is gone when the portal no longer lists it', async () => {
     await synced({ deletedAt: new Date('2026-12-01T12:00:00.000Z') });
 

@@ -9,6 +9,7 @@ import type {
   IGuidanceSendLog,
 } from '@scholaracle/interfaces';
 import { StudentRepository } from '@scholaracle/database';
+import { DEFAULT_FAMILY_TIME_ZONE, effectiveDueAt } from '@scholaracle/contracts';
 import { calendarDayKey } from '@scholaracle/studio-core';
 import { slcStudentFilter } from '../studio/slcStudentFilter';
 import { CLOSED_STATUSES, normalizeStatus } from '../studio/studioTaskClassify';
@@ -27,11 +28,13 @@ function ladderStatus(raw: unknown): AssignmentLadderStatus {
   return 'open';
 }
 
-/** A due time as ingest stores it (an ISO string). Null when there is none or it is not a time. */
-function dueTime(raw: unknown): Date | null {
-  if (typeof raw !== 'string' && !(raw instanceof Date)) return null;
-  const at = new Date(raw);
-  return Number.isNaN(at.getTime()) ? null : at;
+/**
+ * A due time as ingest stores it, read by the shared rule (`effectiveDueAt`): an instant as
+ * it is, a date with no time of day as the end of that day in `timezone`. Null when there
+ * is none or it is not a time.
+ */
+function dueTime(raw: unknown, timezone: string, provider: unknown): Date | null {
+  return effectiveDueAt(raw, timezone, provider) ?? null;
 }
 
 /**
@@ -52,7 +55,8 @@ export class MongoAssignmentState implements IAssignmentState {
 
   public async current(
     studentId: string,
-    assignmentExternalId: string
+    assignmentExternalId: string,
+    timezone: string = DEFAULT_FAMILY_TIME_ZONE
   ): Promise<IAssignmentNow | null> {
     if (!ObjectId.isValid(studentId)) return null;
     const student = await this._students.findById(studentId);
@@ -66,7 +70,10 @@ export class MongoAssignmentState implements IAssignmentState {
       );
     if (row === null) return null;
     const record = (row['record'] ?? {}) as { status?: unknown; dueAt?: unknown };
-    return { status: ladderStatus(record.status), dueAt: dueTime(record.dueAt) };
+    return {
+      status: ladderStatus(record.status),
+      dueAt: dueTime(record.dueAt, timezone, row['provider']),
+    };
   }
 }
 

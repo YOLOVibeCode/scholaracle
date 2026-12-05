@@ -26,6 +26,7 @@ import {
 import {
   GradeRiskService,
   resolveLlmConfig,
+  resolveStudentTimeZone,
   slcQueryForChild,
   slcRowsOfChildren,
 } from '@scholaracle/agents';
@@ -50,6 +51,7 @@ import {
   type ITriggerSyncResponse,
   type IStudentMaterialsResponse,
   type ISlcCourse,
+  effectiveDueAt,
   uniqueSourceDisplayNames,
 } from '@scholaracle/contracts';
 import type { IAuthenticatedRequest } from '../../middleware/auth';
@@ -113,6 +115,8 @@ export interface IStudentsRouterConfig {
   readonly nudgeSink?: import('@scholaracle/interfaces').INotificationSink;
   /** Optional sender for magic login links (email + SMS). */
   readonly magicLinkSender?: IMagicLinkSender;
+  /** Request clock for the action board's due-soon and overdue checks. Tests inject it. */
+  readonly clock?: () => Date;
 }
 
 // Action-board wire types live in @scholaracle/contracts (types/api/actionBoard.ts).
@@ -353,15 +357,20 @@ function asksForHelp(item: IActionItem): boolean {
   );
 }
 
+/**
+ * `dueAt` is when the work is due by the shared rule (`effectiveDueAt`), in ms: a portal date
+ * with no time of day is due at the end of that day in the family's zone, so it is due soon,
+ * not past due, all of that day.
+ */
 function determineActionBucket(
   item: IActionItem,
+  dueAt: number | null,
   assignmentDocs: ActionBoardAssignmentDoc[],
   nowMs: number,
   seventyTwoHoursMs: number,
   sevenDaysMs: number,
   termEndDates?: Map<string, string>
 ): BucketId {
-  const dueAt = item.dueAt ? new Date(item.dueAt).getTime() : null;
   const doc = assignmentDocs.find((d) => d.externalId === item.assignmentExternalId) as
     ActionBoardAssignmentDoc | undefined;
   const docGradedAt = (doc?.record as Record<string, unknown> | undefined)?.['gradedAt'] as
@@ -427,6 +436,7 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
   const subscriptionRepository = new SubscriptionRepository(config.database);
   const userRepository = new UserRepository(config.database);
   const webOrigin = config.baseUrl ?? process.env['BASE_URL'] ?? 'http://localhost:2800';
+  const clock = config.clock ?? ((): Date => new Date());
   // One sharing graph for /contacts, /parents and /api/sharing: server.ts builds it and injects
   // it; a router created without it (tests) builds its own from the same inputs.
   const sharing =
@@ -2406,8 +2416,10 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
         materialsByCourse.get(cid)!.push(m);
       }
 
-      const now = new Date();
+      const now = clock();
       const nowMs = now.getTime();
+      // The child's zone, the same answer the student's own Today and Week pages use.
+      const timeZone = await resolveStudentTimeZone(config.database, student);
       const seventyTwoHoursMs = 72 * 60 * 60 * 1000;
       const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
 
@@ -2422,6 +2434,7 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
       };
 
       const items: IActionItem[] = [];
+      const effectiveDueMs = new Map<IActionItem, number | null>();
       for (const doc of assignmentDocs) {
         const record = (doc['record'] ?? {}) as Record<string, unknown>;
         const externalId = (doc['externalId'] as string) ?? '';
@@ -2434,7 +2447,8 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
           typeof record['pointsPossible'] === 'number' ? record['pointsPossible'] : undefined;
         const pointsEarned =
           typeof record['pointsEarned'] === 'number' ? record['pointsEarned'] : undefined;
-        const isOverdue = dueAt ? new Date(dueAt).getTime() < nowMs : false;
+        const dueMs = effectiveDueAt(dueAt, timeZone, doc['provider'])?.getTime() ?? null;
+        const isOverdue = dueMs !== null && dueMs < nowMs;
 
         const courseInfo = courseMap.get(courseExternalId);
         const courseName = courseInfo?.name ?? courseExternalId;
@@ -2477,7 +2491,7 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
         const studentNote =
           asking && typeof noteRaw === 'string' && noteRaw !== '' ? noteRaw : undefined;
 
-        items.push({
+        const item: IActionItem = {
           assignmentExternalId: externalId,
           title,
           dueAt,
@@ -2499,7 +2513,9 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
           ...(lastNudgedAt !== undefined ? { lastNudgedAt } : {}),
           ...(askedForHelpAt !== undefined ? { askedForHelpAt } : {}),
           ...(studentNote !== undefined ? { studentNote } : {}),
-        });
+        };
+        items.push(item);
+        effectiveDueMs.set(item, dueMs);
       }
 
       const bucketOrder: BucketId[] = [
@@ -2514,6 +2530,7 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
       for (const item of items) {
         const bucket = determineActionBucket(
           item,
+          effectiveDueMs.get(item) ?? null,
           assignmentDocs as ActionBoardAssignmentDoc[],
           nowMs,
           seventyTwoHoursMs,

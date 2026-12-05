@@ -1,4 +1,4 @@
-import type { WeekDayLabel } from '@scholaracle/contracts';
+import { dateOnlyDueDay, type WeekDayLabel } from '@scholaracle/contracts';
 import { calendarDayKey, calendarYmd } from './guidance/zonedTime';
 
 /** Rolling horizon: today plus the next six local calendar days. */
@@ -39,9 +39,15 @@ export function buildWeekDays(now: Date, timeZone: string): IWeekDaySlot[] {
   return slots;
 }
 
-/** Local calendar day of an ISO instant, or undefined when it does not parse. */
+/**
+ * Local calendar day of an ISO instant, or undefined when it does not parse. A date with
+ * no time of day ("2026-12-04", "12/04/2026") already is a local calendar day: read as an
+ * instant it is midnight UTC, the day before anywhere west of Greenwich.
+ */
 export function localDayOf(iso: string | undefined, timeZone: string): string | undefined {
   if (iso === undefined || iso === '') return undefined;
+  const dateOnly = dateOnlyDueDay(iso);
+  if (dateOnly !== undefined) return dateOnly;
   const ms = Date.parse(iso);
   if (Number.isNaN(ms)) return undefined;
   return calendarDayKey(new Date(ms), timeZone);
