@@ -1,5 +1,6 @@
 import type { Db } from 'mongodb';
 import type { IGradeBlock } from '@scholaracle/agents';
+import { DEFAULT_FAMILY_TIME_ZONE, effectiveDueAt } from '@scholaracle/contracts';
 import {
   collapseSkywardMissingRows,
   getCurrentSemesterStart,
@@ -12,6 +13,11 @@ export interface IGlanceChild {
   readonly id: string;
   readonly name: string;
   readonly rows: readonly Record<string, unknown>[];
+  /**
+   * The family's IANA zone. A due date with no time of day is due at the end of that day
+   * here (`effectiveDueAt`), so work due today is not missing at 7 am. Absent: New York.
+   */
+  readonly timeZone?: string;
   /** Whose slc_* partition `rows` read: their terms date the current semester. */
   readonly ownerUserId: string;
 }
@@ -41,7 +47,8 @@ export interface IGlanceStudentData {
 export async function fetchGlanceData(
   database: Db,
   child: IGlanceChild,
-  dashboardBaseUrl: string
+  dashboardBaseUrl: string,
+  now: Date = new Date()
 ): Promise<IGlanceStudentData> {
   const { id: studentId, name: studentName } = child;
   if (child.rows.length === 0) {
@@ -67,7 +74,7 @@ export async function fetchGlanceData(
     // continue without course names
   }
 
-  const now = new Date();
+  const timeZone = child.timeZone ?? DEFAULT_FAMILY_TIME_ZONE;
   const sevenDaysFromNow = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
 
   let missingAssignments: IMissingAssignment[] = [];
@@ -84,6 +91,7 @@ export async function fetchGlanceData(
       const doc = a as {
         courseExternalId?: string;
         externalId?: string;
+        provider?: string;
         record?: {
           title?: string;
           dueAt?: string | Date;
@@ -98,7 +106,7 @@ export async function fetchGlanceData(
       const assignmentExtId = doc.externalId ?? '';
       if (!title) continue;
 
-      const dueAt = dueAtRaw ? new Date(dueAtRaw) : null;
+      const dueAt = effectiveDueAt(dueAtRaw, timeZone, doc.provider) ?? null;
       const courseName = courseNameByExtId.get(courseExtId) ?? courseExtId;
 
       const isMissing =

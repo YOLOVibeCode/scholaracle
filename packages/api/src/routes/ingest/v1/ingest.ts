@@ -1,7 +1,7 @@
 import express, { type Request, type Response, type Router } from 'express';
 import { randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
-import type { Db } from 'mongodb';
+import type { Db, Document } from 'mongodb';
 import { AuthService, ConnectorTokenService } from '@scholaracle/auth';
 import {
   SLC_INGEST_SCHEMA_VERSION_V1,
@@ -52,7 +52,13 @@ import {
   AlertRepository,
   getCurrentSemesterStart,
 } from '@scholaracle/database';
-import { AlertType, buildMissingSummaryData } from '@scholaracle/contracts';
+import {
+  AlertType,
+  buildMissingSummaryData,
+  effectiveDueAt,
+  localCalendarDay,
+  localCalendarDaysBetween,
+} from '@scholaracle/contracts';
 import {
   INGEST_PLAN_LIMIT_CODE,
   IngestStudentPlanLimitError,
@@ -358,6 +364,31 @@ async function runAssignmentReconciliation(params: {
   return matches;
 }
 
+/** "12/04/2026": older rows kept the portal's own text, which sorts apart from ISO dates. */
+const SLASH_DATE_DUE = /^\s*\d{1,2}\/\d{1,2}\/\d{4}\s*$/;
+
+/** The UTC calendar day `days` days after `at`, as "YYYY-MM-DD". */
+function utcDayKey(at: Date, days: number): string {
+  return new Date(at.getTime() + days * 86_400_000).toISOString().slice(0, 10);
+}
+
+/**
+ * A `record.dueAt` filter that keeps every row that could be due from the day `from` (a
+ * "YYYY-MM-DD" key) to the instant `to` by the shared rule (`effectiveDueAt`). Due values
+ * are compared as text, and a bare date ("2026-12-04") sorts before the instant it stands
+ * for (11:59 pm local, which can be the next UTC day), so the range runs a day past `to`;
+ * the older "MM/DD/YYYY" text sorts with neither and is fetched by its shape. Callers keep
+ * only rows whose effective due time is in range.
+ */
+function dueBetweenFilter(from: string, to: Date): Record<string, unknown> {
+  return {
+    $or: [
+      { 'record.dueAt': { $gte: from, $lt: utcDayKey(to, 2) } },
+      { 'record.dueAt': { $regex: SLASH_DATE_DUE } },
+    ],
+  };
+}
+
 /**
  * A source's first successful sync. Everything it reads is new to Scholarmancy, not new at
  * school, so its missing work is recorded as alert rows but nobody is messaged about it.
@@ -372,6 +403,8 @@ export async function generateAlertsFromIngestedAssignments(params: {
   readonly database: Db;
   readonly userId: string;
   readonly queue?: MongoQueue;
+  /** The clock. Tests inject it. */
+  readonly now?: Date;
   readonly baseline?: IAlertBaseline;
 }): Promise<void> {
   const userRepo = new UserRepository(params.database);
@@ -424,7 +457,12 @@ export async function generateAlertsFromIngestedAssignments(params: {
   }
 
   const daysBeforeDeadline = user.preferences.alerts?.daysBeforeDeadline ?? 2;
-  const now = new Date();
+  const now = params.now ?? new Date();
+  // A due date with no time of day (Aeries, Skyward) is due at the end of that day in the
+  // family's zone, not at midnight UTC (the evening before in the Americas).
+  const timeZone = user.timezone;
+  const dueOf = (doc: Document): Date | undefined =>
+    effectiveDueAt(doc['record']?.dueAt, timeZone, doc['provider']);
   const windowEnd = new Date(now.getTime() + daysBeforeDeadline * 24 * 60 * 60_000);
   const todayYMD = now.toISOString().slice(0, 10);
 
@@ -442,26 +480,36 @@ export async function generateAlertsFromIngestedAssignments(params: {
 
   const semesterStartYmd = await getCurrentSemesterStart(params.database, params.userId, now);
 
-  // Due soon assignments (ISO string comparison works for UTC ISO format)
-  const dueSoon = await params.database
-    .collection('slc_assignments')
-    .find({
-      userId: params.userId,
-      deletedAt: null,
-      'record.dueAt': { $gte: now.toISOString(), $lte: windowEnd.toISOString() },
-    })
-    .toArray();
+  // Due soon assignments: due between now and the end of the reminder window
+  const dueSoon = (
+    await params.database
+      .collection('slc_assignments')
+      .find({
+        userId: params.userId,
+        deletedAt: null,
+        ...dueBetweenFilter(utcDayKey(now, -1), windowEnd),
+      })
+      .toArray()
+  ).filter((doc) => {
+    const due = dueOf(doc);
+    return due !== undefined && due >= now && due <= windowEnd;
+  });
 
   // Past-due missing assignments (within current semester) — alert even though due date has passed
-  const pastDueMissing = await params.database
-    .collection('slc_assignments')
-    .find({
-      userId: params.userId,
-      deletedAt: null,
-      'record.status': 'missing',
-      'record.dueAt': { $gte: semesterStartYmd, $lt: now.toISOString() },
-    })
-    .toArray();
+  const pastDueMissing = (
+    await params.database
+      .collection('slc_assignments')
+      .find({
+        userId: params.userId,
+        deletedAt: null,
+        'record.status': 'missing',
+        ...dueBetweenFilter(semesterStartYmd, now),
+      })
+      .toArray()
+  ).filter((doc) => {
+    const due = dueOf(doc);
+    return due !== undefined && due < now;
+  });
 
   // Merge: dueSoon + pastDueMissing (deduplicate by externalId)
   const seenExternalIds = new Set(dueSoon.map((d) => d['externalId'] as string));
@@ -525,10 +573,10 @@ export async function generateAlertsFromIngestedAssignments(params: {
       (courseExtId ? courseNameMap.get(courseExtId) : undefined) ?? 'Unknown Course';
     const studentExtId = (doc['studentExternalId'] as string | undefined) ?? 'unknown-student';
     const studentName = studentNameMap.get(studentExtId) ?? 'Student';
-    const daysAgo = Math.max(
-      0,
-      Math.round((now.getTime() - new Date(dueAt).getTime()) / 86_400_000)
-    );
+    const due = dueOf(doc);
+    // Days late on the family's calendar: work due today is not "1 day overdue" tonight.
+    const daysAgo =
+      due === undefined ? 0 : Math.max(0, localCalendarDaysBetween(due, now, timeZone));
 
     const baseFingerprint = `${doc['provider']}|${doc['adapterId']}|${doc['externalId']}|${dueAt}`;
 
@@ -539,7 +587,8 @@ export async function generateAlertsFromIngestedAssignments(params: {
       ] as string | undefined;
       const endDate = termExternalId ? termEndDates.get(termExternalId) : undefined;
       if (termExternalId && endDate && endDate < todayYMD) continue;
-      const assignmentDateYmd = (dueAt ?? (doc['observedAt'] as string | undefined))?.slice(0, 10);
+      const assignmentDateYmd =
+        due !== undefined ? localCalendarDay(due, timeZone) : dueAt.slice(0, 10);
       if (assignmentDateYmd && assignmentDateYmd < semesterStartYmd) continue;
       // Skip MISSING_ASSIGNMENT when LMS assignment (Canvas/Google Classroom) is matched to a Skyward graded/submitted assignment
       const LMS_PROVIDERS = ['canvas', 'google_classroom'];

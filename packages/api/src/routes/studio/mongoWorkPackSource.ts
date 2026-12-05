@@ -1,16 +1,24 @@
 import type { Db } from 'mongodb';
-import { NotFoundError, type IStudentMaterialsResponse } from '@scholaracle/contracts';
+import {
+  NotFoundError,
+  effectiveDueIso,
+  type IStudentMaterialsResponse,
+} from '@scholaracle/contracts';
 import type { Student } from '@scholaracle/database';
 import type { IWorkPackAssignment, IWorkPackSource } from '@scholaracle/interfaces';
 import { loadStudentMaterials } from '../../services/materials/loadStudentMaterials';
 import { slcStudentFilter } from './studioScope';
-import { toIsoDate } from './studioTaskClassify';
 
 export interface IMongoWorkPackSourceConfig {
   readonly database: Db;
   readonly student: Student;
   readonly baseUrl: string;
   readonly jwtSecret?: string;
+  /**
+   * The family's IANA zone. A due date with no time of day is due at the end of that day
+   * here (`effectiveDueAt`), so the page does not call it overdue the evening before.
+   */
+  readonly timeZone: string;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
@@ -51,7 +59,7 @@ export function createMongoWorkPackSource(config: IMongoWorkPackSourceConfig): I
       const descriptionHtml =
         typeof rec?.['description'] === 'string' ? rec['description'] : undefined;
       const lmsUrl = typeof rec?.['url'] === 'string' ? rec['url'] : undefined;
-      const dueAt = toIsoDate(rec?.['dueAt']);
+      const dueAt = effectiveDueIso(rec?.['dueAt'], config.timeZone, doc['provider']);
       return {
         assignmentExternalId,
         title,

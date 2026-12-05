@@ -318,6 +318,37 @@ describe('WeekGuide — rolling 7 days', () => {
   });
 });
 
+describe('WeekGuide — due dates with no time of day', () => {
+  /** Friday 4 December 2026, 7 pm in Chicago (01:00 UTC on the 5th). */
+  const SEVEN_PM_CHICAGO = new Date('2026-12-05T01:00:00.000Z');
+
+  it('files a bare portal date on its own local day, not the evening before', async () => {
+    const view = await load(
+      [
+        task({ assignmentExternalId: 'fri', kind: 'due_soon', dueAt: '2026-12-04' }),
+        task({ assignmentExternalId: 'sat', kind: 'due_soon', dueAt: '12/05/2026' }),
+      ],
+      [],
+      { now: SEVEN_PM_CHICAGO, timeZone: 'America/Chicago' }
+    );
+
+    expect(view.days[0]?.date).toBe('2026-12-04');
+    expect(view.days[0]?.items.map((i) => i.assignmentExternalId)).toEqual(['fri']);
+    expect(view.days[1]?.items.map((i) => i.assignmentExternalId)).toEqual(['sat']);
+  });
+
+  it('files the end-of-day instant the source sends for such a date on the same day', async () => {
+    // effectiveDueAt('2026-12-04', 'America/Chicago'): 11:59 pm CST.
+    const view = await load(
+      [task({ assignmentExternalId: 'fri', kind: 'due_soon', dueAt: '2026-12-05T05:59:00.000Z' })],
+      [],
+      { now: SEVEN_PM_CHICAGO, timeZone: 'America/Chicago' }
+    );
+
+    expect(view.days[0]?.items.map((i) => i.assignmentExternalId)).toEqual(['fri']);
+  });
+});
+
 describe('WeekGuide — done', () => {
   it('a student-marked done item leaves days and joins doneThisWeek, unconfirmed', async () => {
     const view = await load([

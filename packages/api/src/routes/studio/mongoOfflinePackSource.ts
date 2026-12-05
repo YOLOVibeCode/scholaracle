@@ -13,6 +13,7 @@ import type { Db } from 'mongodb';
 import type { Student } from '@scholaracle/database';
 import { NotFoundError } from '@scholaracle/contracts';
 import { WorkPack } from '@scholaracle/studio-core';
+import { resolveStudentTimeZone } from '@scholaracle/agents';
 import { signAssetUrl } from '../../services/assets/signedUrl';
 import { resolveApiBaseUrl } from '../students/attachmentSigning';
 import { slcStudentFilter } from './studioScope';
@@ -113,6 +114,7 @@ export async function buildOfflinePack(
     student,
     baseUrl: resolvedBaseUrl,
     jwtSecret,
+    timeZone: await resolveStudentTimeZone(database, student),
   });
   const workPack = new WorkPack(workPackSource);
   const studentSession = {
