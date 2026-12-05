@@ -32,7 +32,7 @@ Shared extract/transform/validate logic: `@scholaracle/scraper-core`.
 
 Default student visibility is **tasks only** (`showGrades` off). The same JWT works on web, iPad Safari, and the mobile app.
 
-**iPad without typing a password:** on a laptop/phone, parent Settings → Student logins → **iPad sign-in**. Scan the QR with the iPad camera. Safari opens `/login?magic=…`, consumes a 15-minute one-time ticket (`POST /api/auth/student-magic`), and lands in `/studio`. Re-issuing a QR invalidates the previous unused code.
+**iPad without typing a password:** on a laptop/phone, parent Settings → Student logins → **iPad sign-in**. Scan the QR with the iPad camera. Safari opens `/login?magic=…`, consumes a 15-minute one-time ticket (`POST /api/auth/magic`), and lands in `/studio`. **Send login link** emails or texts a one-time link that lasts 24 hours. A newer QR or link replaces the child's previous unused one.
 
 ## Project structure
 

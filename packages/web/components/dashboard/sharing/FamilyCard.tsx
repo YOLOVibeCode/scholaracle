@@ -1,7 +1,11 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ISharingPerson, StudentAccess } from '@scholaracle/contracts';
+import {
+  SENT_SIGN_IN_LINK_LIFETIME_HOURS,
+  type ISharingPerson,
+  type StudentAccess,
+} from '@scholaracle/contracts';
 import {
   Check,
   Clock,
@@ -137,7 +141,8 @@ export function FamilyCard({
 
   /**
    * Pending rows get their invitation again (by group, or re-issued for a row invited before
-   * groups existed); accepted rows get a 24 h sign-in link. Never the other way round.
+   * groups existed); accepted rows get a sign-in link (SENT_SIGN_IN_LINK_LIFETIME_HOURS). Never
+   * the other way round.
    */
   const resend = (key: string, person: ISharingPerson) =>
     run(
@@ -150,7 +155,10 @@ export function FamilyCard({
           return { kind: 'ok', text: 'Invitation re-sent. The link works for 7 days.' };
         }
         await sharingApi.sendLoginLink(studentId, email, 'email');
-        return { kind: 'ok', text: 'Sign-in link sent. It expires in 24 hours.' };
+        return {
+          kind: 'ok',
+          text: `Sign-in link sent. It expires in ${SENT_SIGN_IN_LINK_LIFETIME_HOURS} hours.`,
+        };
       },
       // A legacy row gains its group id on the server; reload so the next click uses it.
       person.status === 'pending' && !person.inviteGroupId

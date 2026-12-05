@@ -11,15 +11,17 @@ import type { IStudentLoginStatus as IProvisionStatus } from '@scholaracle/inter
 import type { IAuthenticatedRequest } from '../../middleware/auth';
 import { asyncHandler } from '../../middleware/asyncHandler';
 import type { StudentProvisioner } from '../../services/provision/StudentProvisioner';
-import type { StudentMagicLink } from '../../services/provision/StudentMagicLink';
 import type { MagicLoginLink } from '../../services/provision/MagicLoginLink';
 import type { IMagicLinkSender } from '../../services/provision/MagicLinkSender';
 
 export interface IStudentLoginRoutesDeps {
   readonly studentRepository: StudentRepository;
   readonly provisioner: StudentProvisioner;
-  readonly magicLinks: StudentMagicLink;
-  readonly magicLoginLink?: MagicLoginLink;
+  /**
+   * Mints the QR code and the sent link alike, into the one store POST /api/auth/magic reads
+   * (the endpoint the web `/login?magic=` page and the app call).
+   */
+  readonly magicLoginLink: MagicLoginLink;
   readonly magicLinkSender?: IMagicLinkSender;
 }
 
@@ -61,7 +63,7 @@ async function requireOwnedStudent(
  * Parent-only student login routes. Mounted on `/api/students` (already requireParent).
  */
 export function registerStudentLoginRoutes(router: Router, deps: IStudentLoginRoutesDeps): void {
-  const { studentRepository, provisioner, magicLinks, magicLoginLink, magicLinkSender } = deps;
+  const { studentRepository, provisioner, magicLoginLink, magicLinkSender } = deps;
 
   router.get(
     '/:id/login',
@@ -94,6 +96,10 @@ export function registerStudentLoginRoutes(router: Router, deps: IStudentLoginRo
     })
   );
 
+  /**
+   * POST /api/students/:id/login/magic-link
+   * Owner only: a QR code for the child's iPad camera. Short-lived; opens /login?magic=.
+   */
   router.post(
     '/:id/login/magic-link',
     asyncHandler(async (req: Request, res: Response) => {
@@ -105,7 +111,10 @@ export function registerStudentLoginRoutes(router: Router, deps: IStudentLoginRo
       if (student.studentLogin === undefined) {
         throw new NotFoundError('Student login not found');
       }
-      const issued = await magicLinks.issue(student._id?.toString() ?? req.params['id'] ?? '');
+      const issued = await magicLoginLink.issueForStudent(
+        student._id?.toString() ?? req.params['id'] ?? '',
+        'qr'
+      );
       res.status(200).json({
         loginUrl: issued.loginUrl,
         expiresAt: issued.expiresAt.toISOString(),
@@ -116,7 +125,8 @@ export function registerStudentLoginRoutes(router: Router, deps: IStudentLoginRo
 
   /**
    * POST /api/students/:id/login/magic-link/send
-   * Owner only: issue a 24h magic link and send it to the student via email or SMS.
+   * Owner only: issue a sent link (SENT_SIGN_IN_LINK_LIFETIME_HOURS, the lifetime the message
+   * states) and send it to the student via email or SMS.
    */
   router.post(
     '/:id/login/magic-link/send',
@@ -129,7 +139,7 @@ export function registerStudentLoginRoutes(router: Router, deps: IStudentLoginRo
       if (student.studentLogin === undefined) {
         throw new NotFoundError('Student login not found');
       }
-      if (!magicLoginLink || !magicLinkSender) {
+      if (!magicLinkSender) {
         throw new NotFoundError('Magic link delivery is not configured');
       }
 
@@ -145,7 +155,8 @@ export function registerStudentLoginRoutes(router: Router, deps: IStudentLoginRo
       }
 
       const issued = await magicLoginLink.issueForStudent(
-        student._id?.toString() ?? req.params['id'] ?? ''
+        student._id?.toString() ?? req.params['id'] ?? '',
+        'sent'
       );
 
       if (channel === 'email') {
