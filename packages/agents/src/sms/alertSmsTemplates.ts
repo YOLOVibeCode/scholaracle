@@ -121,12 +121,19 @@ const TEMPLATES: Readonly<Record<string, ISmsTemplate>> = {
         : `${v['name']}'s ${v['course']} grade dropped.`,
   },
   [AlertType.MISSING_ASSIGNMENT]: {
+    // One sync's missing work for a child comes as one alert; `missingCount` is set when it
+    // covers several (see buildMissingSummaryData), and the text then counts them.
     fields: (d) => ({
       name: field(firstName(d), 4),
       course: field(course(d), 6, 'a class'),
       title: field(title(d, 'assignment', 'title'), 8, 'an assignment'),
+      // Never shortened: a cut number would misstate how much is missing.
+      many: field(count(d['missingCount']), count(d['missingCount']).length),
     }),
-    render: (v) => `${v['name']} has a missing assignment in ${v['course']}: ${v['title']}.`,
+    render: (v) =>
+      v['many'] && Number(v['many']) > 1
+        ? `${v['name']} has ${v['many']} new missing assignments in ${v['course']}.`
+        : `${v['name']} has a missing assignment in ${v['course']}: ${v['title']}.`,
   },
   [AlertType.DEADLINE]: {
     fields: (d) => ({

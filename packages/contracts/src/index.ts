@@ -10,3 +10,12 @@ export {
   maskPiiDeep,
   maskPiiInString,
 } from './utils/maskPii';
+export {
+  buildMissingSummaryData,
+  readMissingSummary,
+  missingSummaryLines,
+  describeCourses,
+  MISSING_SUMMARY_MAX_LISTED,
+  type IMissingSummary,
+  type IMissingSummaryItem,
+} from './alerts/missingAlertSummary';
