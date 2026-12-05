@@ -523,10 +523,39 @@ describe('WeekGuide — no grade leak', () => {
     expect(JSON.stringify(view)).not.toMatch(/points?/i);
   });
 
-  it('refuses to return a view whose copy carries a score', async () => {
+  it('refuses to return a view whose own copy carries a score', async () => {
     await expect(
-      load([task({ assignmentExternalId: 'x', kind: 'missing', title: 'Quiz 3 (91%)' })])
+      load([
+        task({ assignmentExternalId: 'x', kind: 'missing', primaryCtaLabel: 'Open quiz (91%)' }),
+      ])
     ).rejects.toThrow(/grade|percent/i);
+  });
+
+  it('teacher titles that look like grades are listed, not refused', async () => {
+    const titles = ['Quiz 11/20', 'Unit 3 – 85% mastery check', '2 point review'];
+    const view = await load(
+      [
+        task({ assignmentExternalId: 'owed', kind: 'missing', title: titles[0] }),
+        task({
+          assignmentExternalId: 'due',
+          kind: 'due_soon',
+          title: titles[1],
+          dueAt: '2026-01-30T16:00:00.000Z',
+        }),
+      ],
+      [
+        done({
+          assignmentExternalId: 'done',
+          title: titles[2],
+          doneAt: '2026-01-28T16:00:00.000Z',
+        }),
+      ],
+      { wins: [{ ...GRADED, title: 'Quiz 11/20' }] }
+    );
+    expect(view.encouragement).toBe('Nice work on Quiz 11/20.');
+    expect(view.owed.map((i) => i.title)).toEqual([titles[0]]);
+    expect(view.days.flatMap((d) => d.items).map((i) => i.title)).toEqual([titles[1]]);
+    expect(view.doneThisWeek.map((d) => d.title)).toEqual([titles[2]]);
   });
 
   it('does not call a grades API hanging off the source object', async () => {

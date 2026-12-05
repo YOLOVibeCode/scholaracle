@@ -14,6 +14,7 @@ import type { Db } from 'mongodb';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { MongoClient } from 'mongodb';
 import { AuthService } from '@scholaracle/auth';
+import { SENT_SIGN_IN_LINK_LIFETIME_HOURS } from '@scholaracle/contracts';
 import { StudentRepository, UserRepository } from '@scholaracle/database';
 import { seedRouter } from '../seed/seed';
 import { authMiddleware } from '../../middleware/auth';
@@ -27,6 +28,7 @@ import { studioRouter } from '../studio/studio';
 import type { IMagicLinkSender } from '../../services/provision/MagicLinkSender';
 
 const JWT_SECRET = 'magic-link-test-secret';
+const HOUR_MS = 60 * 60 * 1000;
 
 /** Stub sender that captures calls without actually sending anything. */
 function makeSenderStub(): IMagicLinkSender & {
@@ -151,6 +153,10 @@ describe('Magic-link send + consume', () => {
     expect(sender.emails).toHaveLength(1);
     expect(sender.emails[0]!.to).toBe('emma@example.com');
     expect(sender.emails[0]!.loginUrl).toMatch(/\/magic\?token=/);
+    // The email says the link expires in 24 hours; so does the link (it was 15 minutes).
+    const expiresInMs = Date.parse(res.body.expiresAt as string) - Date.now();
+    expect(expiresInMs).toBeGreaterThan((SENT_SIGN_IN_LINK_LIFETIME_HOURS - 1) * HOUR_MS);
+    expect(expiresInMs).toBeLessThanOrEqual(SENT_SIGN_IN_LINK_LIFETIME_HOURS * HOUR_MS);
   });
 
   it('POST .../login/magic-link/send returns 403 without auth', async () => {

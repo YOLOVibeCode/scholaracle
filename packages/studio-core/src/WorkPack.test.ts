@@ -286,6 +286,27 @@ describe('WorkPack', () => {
     expect(() => assertNoGradeLeak(view, false)).not.toThrow();
   });
 
+  it('teacher text that looks like grades renders with Show grades off; the grade fields do not', async () => {
+    const quiz: IWorkPackAssignment = {
+      ...CELL_DIVISION,
+      title: 'Unit 3 – 85% mastery check',
+      courseName: 'Math 7/8',
+      descriptionHtml: '<p>2 point review: Quiz 11/20 covers parts A- and B+.</p>',
+      pointsEarned: 13.5,
+      pointsPossible: 20,
+      letterGrade: 'D-',
+    };
+    const view = await new WorkPack(
+      fakeSource({ ...quiz, assignmentExternalId: 'casey-unit3' }, EMMA_MATERIALS)
+    ).load(SESSION_OFF, 'casey-unit3');
+    expect(view.title).toBe('Unit 3 – 85% mastery check');
+    expect(view.instructionsText).toContain('Quiz 11/20');
+    expect(view).not.toHaveProperty('pointsEarned');
+    expect(view).not.toHaveProperty('letterGrade');
+    expect(JSON.stringify(view)).not.toMatch(/13\.5|D-/);
+    expect(() => assertNoGradeLeak(view, false)).not.toThrow();
+  });
+
   it('showGrades true still omits scores from the pack view until product asks', async () => {
     const view = await new WorkPack(fakeSource(CELL_DIVISION, EMMA_MATERIALS)).load(
       SESSION_ON,

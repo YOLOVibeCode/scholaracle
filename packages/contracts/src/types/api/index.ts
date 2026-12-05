@@ -9,6 +9,7 @@ export * from './ingest';
 export * from './sourceInvite';
 export * from './materials';
 export * from './studio';
+export * from './studioGradeGuard';
 export * from './studentLogin';
 export * from './household';
 export * from './billing';

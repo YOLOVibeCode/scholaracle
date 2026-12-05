@@ -204,6 +204,41 @@ describe('TodayGuide', () => {
   });
 });
 
+describe('TodayGuide — teacher titles that look like grades', () => {
+  const titles = ['Quiz 11/20', 'Unit 3 – 85% mastery check', '2 point review'] as const;
+  const missing: readonly IOpenTask[] = titles.map((title, i) => ({
+    kind: 'missing',
+    assignmentExternalId: `casey-missing-${i}`,
+    title,
+    courseName: 'Math 7/8',
+    dueAt: `2026-11-2${i}T16:00:00.000Z`,
+    primaryCtaLabel: 'Open assignment',
+  }));
+  const quizWin: IWin = { ...GRADED, title: 'Quiz 11/20', courseName: 'Math 7/8' };
+
+  it('Today renders with Show grades off: every missing title listed, the win named', async () => {
+    const view = await new TodayGuide(fakeSource([quizWin], missing)).load(SESSION_OFF);
+    expect(view.encouragement).toBe('Nice work on Quiz 11/20.');
+    expect([view.next?.title, ...view.alsoToday.map((s) => s.title)]).toEqual([...titles]);
+    expect(() => assertNoGradeLeak(view, false)).not.toThrow();
+  });
+
+  it('a percent or points in our own button label still fails Today', async () => {
+    const leaky: IOpenTask = { ...CELL_DIVISION, primaryCtaLabel: 'Open worksheet (9/10 points)' };
+    await expect(new TodayGuide(fakeSource([], [leaky])).load(SESSION_OFF)).rejects.toThrow(
+      /Grade leak: primaryCtaLabel/
+    );
+  });
+
+  it('a grade field on the source task never reaches the view', async () => {
+    const graded = { ...CELL_DIVISION, pointsEarned: 7, letterGrade: 'C-' } as IOpenTask;
+    const view = await new TodayGuide(fakeSource([], [graded])).load(SESSION_OFF);
+    expect(view.next).not.toHaveProperty('pointsEarned');
+    expect(view.next).not.toHaveProperty('letterGrade');
+    expect(JSON.stringify(view)).not.toContain('C-');
+  });
+});
+
 describe('ISP — studio-core stays host-agnostic', () => {
   it('TodayGuide.ts does not import Express, React, or Next', () => {
     const src = readFileSync(join(__dirname, 'TodayGuide.ts'), 'utf8');

@@ -6,8 +6,42 @@ import {
   type GuardedSmsSender,
   type SmsFailureKind,
 } from '@scholaracle/agents';
-import { AppError } from '@scholaracle/contracts';
+import { AppError, SENT_SIGN_IN_LINK_LIFETIME_HOURS } from '@scholaracle/contracts';
 import { MagicLinkSender } from './MagicLinkSender';
+import { SENT_MAGIC_TTL_MS } from './MagicLoginLink';
+
+describe('the lifetime a sent link states', () => {
+  const HOUR_MS = 60 * 60 * 1000;
+  const loginUrl = 'https://scholarmancy.com/magic?token=abc';
+
+  it('is the lifetime the link is minted with, in the email text and html', async () => {
+    const send = jest.fn().mockResolvedValue(undefined);
+    const sender = new MagicLinkSender(
+      { send } as never,
+      { fromEmail: 'noreply@scholarmancy.com', fromName: 'Scholarmancy' },
+      null
+    );
+    await sender.sendEmail({ to: 'casey@example.com', loginUrl, recipientName: 'Casey' });
+    const mail = send.mock.calls[0]![0] as { text: string; html: string };
+    const stated = `expires in ${SENT_SIGN_IN_LINK_LIFETIME_HOURS} hours`;
+    expect(SENT_MAGIC_TTL_MS).toBe(SENT_SIGN_IN_LINK_LIFETIME_HOURS * HOUR_MS);
+    expect(mail.text).toContain(stated);
+    expect(mail.html).toContain(stated);
+  });
+
+  it('is the lifetime the link is minted with, in the text message', async () => {
+    const sendTransactional = jest.fn().mockResolvedValue({ messageId: 'SM1' });
+    const sender = new MagicLinkSender(
+      { send: jest.fn() } as never,
+      { fromEmail: 'noreply@scholarmancy.com', fromName: 'Scholarmancy' },
+      { sendTransactional } as unknown as GuardedSmsSender
+    );
+    await sender.sendSms({ to: '+15125550100', loginUrl });
+    expect(sendTransactional.mock.calls[0]![1]).toContain(
+      `expires in ${SENT_SIGN_IN_LINK_LIFETIME_HOURS}h`
+    );
+  });
+});
 
 describe('MagicLinkSender.sendSms', () => {
   it.each(['https://scholarmancy.com', 'https://web-uat.scholarmancy.com'])(
