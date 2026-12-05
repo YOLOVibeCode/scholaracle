@@ -57,6 +57,19 @@ describe('buildGlanceEmail', () => {
     expect(html).toContain('Essay Draft');
   });
 
+  it("dates the work on the family's calendar, not the server's", () => {
+    // Due Friday 4 December at 11:59 pm in Chicago: already the 5th in UTC.
+    const dueAt = new Date('2026-12-05T05:59:00.000Z');
+    const { html } = buildGlanceEmail({
+      studentName: 'Avery',
+      missingAssignments: [{ title: 'Lab sheet', courseName: 'Science', dueAt }],
+      upcomingDeadlines: [{ title: 'Reading log', courseName: 'English', dueAt }],
+      timeZone: 'America/Chicago',
+    });
+    expect(html.match(/Dec 4/g)).toHaveLength(2);
+    expect(html).not.toContain('Dec 5');
+  });
+
   it('shows all caught up when no missing or upcoming', () => {
     const { html } = buildGlanceEmail({
       studentName: 'Avery',

@@ -11,6 +11,18 @@ export {
   maskPiiInString,
 } from './utils/maskPii';
 export {
+  DATE_ONLY_DUE_HOUR,
+  DATE_ONLY_DUE_MINUTE,
+  DATE_ONLY_DUE_PROVIDERS,
+  DEFAULT_FAMILY_TIME_ZONE,
+  dateOnlyDueDay,
+  effectiveDueAt,
+  effectiveDueIso,
+  isDateOnlyDueProvider,
+  localCalendarDay,
+  localCalendarDaysBetween,
+} from './utils/dueDate';
+export {
   buildMissingSummaryData,
   readMissingSummary,
   missingSummaryLines,

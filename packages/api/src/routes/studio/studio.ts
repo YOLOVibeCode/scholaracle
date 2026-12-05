@@ -129,6 +129,8 @@ export function studioRouter(config: IStudioRouterConfig): Router {
     asyncHandler(async (req: Request, res: Response) => {
       const student = await resolveStudioStudent(req, studentRepository);
       const session = toStudentSession(student);
+      // Work due "today" with no time of day stays on Today until the day ends in this zone.
+      const timeZone = await resolveStudentTimeZone(config.database, student);
       const guide = new TodayGuide(
         createMongoTodaySource({
           database: config.database,
@@ -136,6 +138,7 @@ export function studioRouter(config: IStudioRouterConfig): Router {
           baseUrl,
           jwtSecret: config.jwtSecret,
           now: clock(),
+          timeZone,
         })
       );
       const view = await guide.load(session);
@@ -160,6 +163,7 @@ export function studioRouter(config: IStudioRouterConfig): Router {
           baseUrl,
           jwtSecret: config.jwtSecret,
           now,
+          timeZone,
         }),
         { timeZone }
       );
@@ -183,6 +187,7 @@ export function studioRouter(config: IStudioRouterConfig): Router {
           student,
           baseUrl,
           jwtSecret: config.jwtSecret,
+          timeZone: await resolveStudentTimeZone(config.database, student),
         })
       );
       const view = await pack.load(session, externalId);

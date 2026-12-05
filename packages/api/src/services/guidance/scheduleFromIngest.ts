@@ -2,7 +2,7 @@ import type { Db } from 'mongodb';
 import { ObjectId } from 'mongodb';
 import { enqueueGuidanceJobs } from '@scholaracle/agents';
 import type { MongoQueue } from '@scholaracle/agents';
-import type { ISlcDeltaOp, ISlcAssignment } from '@scholaracle/contracts';
+import { effectiveDueAt, type ISlcDeltaOp, type ISlcAssignment } from '@scholaracle/contracts';
 
 export async function scheduleGuidanceJobsFromOps(params: {
   readonly queue?: MongoQueue;
@@ -22,8 +22,11 @@ export async function scheduleGuidanceJobsFromOps(params: {
     if (studentExt === undefined || studentExt === '') continue;
     const student = await findOwnedStudent(params.database, params.userId, studentExt);
     if (student === null) continue;
-    const dueAt = new Date(record.dueAt);
-    if (Number.isNaN(dueAt.getTime())) continue;
+    // A date with no time of day is due at the end of that day in the family's zone, not at
+    // midnight UTC: otherwise "due Friday" goes out as "due Thursday" and the last reminder
+    // before the deadline comes the evening before. The ladder reads the row the same way.
+    const dueAt = effectiveDueAt(record.dueAt, params.timezone, op.key.provider);
+    if (dueAt === undefined) continue;
     await enqueueGuidanceJobs(
       params.queue,
       {

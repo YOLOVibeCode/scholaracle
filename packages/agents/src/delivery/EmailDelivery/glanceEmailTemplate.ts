@@ -20,6 +20,11 @@ export interface IBuildGlanceEmailOptions {
   readonly aiInsight?: string;
   readonly dashboardUrl?: string;
   readonly recipientType?: 'parent' | 'student';
+  /**
+   * The family's IANA zone, for the due dates. A date with no time is due at 11:59 pm local
+   * (`effectiveDueAt`), which is already the next day in UTC.
+   */
+  readonly timeZone?: string;
 }
 
 const HEADER_BG = '#1a1a1a';
@@ -35,11 +40,18 @@ function escapeHtml(s: string): string {
     .replace(/"/g, '&quot;');
 }
 
-function formatShortDate(d: Date): string {
-  return new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+function formatShortDate(d: Date, timeZone: string | undefined): string {
+  return new Date(d).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    ...(timeZone !== undefined ? { timeZone } : {}),
+  });
 }
 
-function renderMissingAssignments(items: readonly IMissingAssignmentBlock[]): string {
+function renderMissingAssignments(
+  items: readonly IMissingAssignmentBlock[],
+  timeZone: string | undefined
+): string {
   if (items.length === 0) return '';
   const rows = items
     .map(
@@ -47,7 +59,7 @@ function renderMissingAssignments(items: readonly IMissingAssignmentBlock[]): st
         `<tr>
         <td style="padding:6px 8px;border-bottom:1px solid #e5e7eb;font-size:14px;">${escapeHtml(item.title)}</td>
         <td style="padding:6px 8px;border-bottom:1px solid #e5e7eb;font-size:13px;color:#6b7280;">${escapeHtml(item.courseName)}</td>
-        <td style="padding:6px 8px;border-bottom:1px solid #e5e7eb;font-size:13px;color:#ef4444;">${formatShortDate(item.dueAt)}</td>
+        <td style="padding:6px 8px;border-bottom:1px solid #e5e7eb;font-size:13px;color:#ef4444;">${formatShortDate(item.dueAt, timeZone)}</td>
       </tr>`
     )
     .join('');
@@ -67,7 +79,10 @@ function renderMissingAssignments(items: readonly IMissingAssignmentBlock[]): st
     </div>`;
 }
 
-function renderUpcomingDeadlines(items: readonly IUpcomingDeadlineBlock[]): string {
+function renderUpcomingDeadlines(
+  items: readonly IUpcomingDeadlineBlock[],
+  timeZone: string | undefined
+): string {
   if (items.length === 0) return '';
   const rows = items
     .map(
@@ -75,7 +90,7 @@ function renderUpcomingDeadlines(items: readonly IUpcomingDeadlineBlock[]): stri
         `<tr>
         <td style="padding:6px 8px;border-bottom:1px solid #e5e7eb;font-size:14px;">${escapeHtml(item.title)}</td>
         <td style="padding:6px 8px;border-bottom:1px solid #e5e7eb;font-size:13px;color:#6b7280;">${escapeHtml(item.courseName)}</td>
-        <td style="padding:6px 8px;border-bottom:1px solid #e5e7eb;font-size:13px;color:#3b82f6;">${formatShortDate(item.dueAt)}</td>
+        <td style="padding:6px 8px;border-bottom:1px solid #e5e7eb;font-size:13px;color:#3b82f6;">${formatShortDate(item.dueAt, timeZone)}</td>
       </tr>`
     )
     .join('');
@@ -99,13 +114,24 @@ export function buildGlanceEmail(opts: IBuildGlanceEmailOptions): {
   subject: string;
   html: string;
 } {
-  const { studentName, grades, missingAssignments, upcomingDeadlines, aiInsight, dashboardUrl } =
-    opts;
+  const {
+    studentName,
+    grades,
+    missingAssignments,
+    upcomingDeadlines,
+    aiInsight,
+    dashboardUrl,
+    timeZone,
+  } = opts;
 
   const gradeBarBlock = grades && grades.length > 0 ? renderGradeBar(grades) : '';
 
-  const missingBlock = missingAssignments ? renderMissingAssignments(missingAssignments) : '';
-  const upcomingBlock = upcomingDeadlines ? renderUpcomingDeadlines(upcomingDeadlines) : '';
+  const missingBlock = missingAssignments
+    ? renderMissingAssignments(missingAssignments, timeZone)
+    : '';
+  const upcomingBlock = upcomingDeadlines
+    ? renderUpcomingDeadlines(upcomingDeadlines, timeZone)
+    : '';
 
   const missingCount = missingAssignments?.length ?? 0;
   const summaryParts: string[] = [];
