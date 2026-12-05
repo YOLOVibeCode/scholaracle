@@ -1,5 +1,5 @@
 import { MissingAssignmentTemplate } from './MissingAssignmentTemplate';
-import { Alert, AlertType } from '@scholaracle/contracts';
+import { Alert, AlertType, buildMissingSummaryData } from '@scholaracle/contracts';
 import { ITemplateAction } from '../../../StudentNotificationGenerator/templates';
 
 describe('MissingAssignmentTemplate (Parent)', () => {
@@ -159,6 +159,36 @@ describe('MissingAssignmentTemplate (Parent)', () => {
 
       // Assert
       expect(result.body).toContain('5 days overdue');
+    });
+  });
+  describe('several missing assignments from one sync', () => {
+    it('writes one message that lists them, most overdue first', () => {
+      const relatedData = buildMissingSummaryData(
+        [
+          { studentName: 'John Doe', course: 'Math', assignment: 'Homework 5', daysAgo: 1 },
+          { studentName: 'John Doe', course: 'Science', assignment: 'Lab 2', daysAgo: 6 },
+          { studentName: 'John Doe', course: 'Math', assignment: 'Homework 6', daysAgo: 0 },
+        ],
+        'John Doe'
+      );
+      const alert = new Alert({
+        type: AlertType.MISSING_ASSIGNMENT,
+        studentId: 'student-123',
+        severity: 'critical',
+        relatedData,
+      });
+
+      const result = template.generate(alert);
+
+      expect(result.subject).toBe('John Doe — 3 new missing assignments');
+      expect(result.body.split('\n')).toEqual([
+        'John Doe has 3 new missing assignments:',
+        '• Science: "Lab 2" (6 days overdue)',
+        '• Math: "Homework 5" (1 day overdue)',
+        '• Math: "Homework 6"',
+        '',
+        'Open Scholarmancy to see every class.',
+      ]);
     });
   });
 });

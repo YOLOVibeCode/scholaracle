@@ -266,6 +266,22 @@ export class IngestRunRepository implements IIngestRunReader, IIngestRunWriter {
     return new IngestRun(doc, doc._id as unknown as ObjectId);
   }
 
+  /**
+   * Whether the source had a committed run before `runId`. False on a source's first
+   * successful sync, when everything it reads is new to Scholarmancy, not new at school.
+   */
+  async hasCommittedRunBefore(
+    userId: ObjectId | string,
+    sourceId: string,
+    runId: string
+  ): Promise<boolean> {
+    const earlier = await this._collection.findOne(
+      { userId, sourceId, status: 'committed', runId: { $ne: runId } },
+      { projection: { _id: 1 } }
+    );
+    return earlier !== null;
+  }
+
   async findLastCommittedCursor(
     userId: ObjectId | string,
     sourceId: string
