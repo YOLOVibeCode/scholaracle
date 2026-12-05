@@ -94,6 +94,18 @@ describe('shouldTreatAsLoginSuccess', () => {
 });
 
 describe('describeSyncFailure', () => {
+  it('explains an empty read in words instead of the ZERO_ROWS code', () => {
+    const view = describeSyncFailure({
+      phase: 'local',
+      message: 'ZERO_ROWS',
+      provider: 'skyward',
+      loginFormShowing: false,
+    });
+    expect(view.title).toMatch(/^Nothing to read in /);
+    expect(view.message).not.toContain('ZERO_ROWS');
+    expect(view.canSignInAgain).toBe(true);
+  });
+
   it('calls it signed out only when the portal shows a sign-in form', () => {
     const view = describeSyncFailure({
       phase: 'portal',

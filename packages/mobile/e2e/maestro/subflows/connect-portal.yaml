@@ -6,13 +6,18 @@ appId: com.scholarmancy.app
     id: button-provider-${MAESTRO_PORTAL_PROVIDER}
 - tapOn:
     id: input-connect-url
-# The field selects its template URL on focus; erase clears it before typing.
-- eraseText: 300
+# The field selects its template URL on focus; erase clears it before typing. The longest
+# template is under 45 characters; Android erases one key press at a time, so keep it short.
+- eraseText: 45
 - inputText: ${MAESTRO_PORTAL_URL}
 - assertVisible:
     text: ${MAESTRO_PORTAL_URL}
 - tapOn:
     id: button-connect-url-next
+# Builds since #251 ask how you sign in to the portal first.
+- tapOn:
+    text: "Email and password"
+    optional: true
 - tapOn:
     id: input-connect-username
 - inputText:
