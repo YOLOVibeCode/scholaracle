@@ -244,7 +244,7 @@ describe('Settings API Routes', () => {
   });
 
   describe('the daily text summary time', () => {
-    const put = (body: unknown): request.Test =>
+    const put = (body: string | object): request.Test =>
       request(app).put('/api/settings').set('Authorization', `Bearer ${testToken}`).send(body);
     const get = (): request.Test =>
       request(app).get('/api/settings').set('Authorization', `Bearer ${testToken}`);
