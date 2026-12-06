@@ -6,6 +6,8 @@ import Link from 'next/link';
 import type { StudentAccess } from '@scholaracle/contracts';
 import { ArrowLeft, LayoutDashboard, ListTodo, UserPlus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { ActionBoard } from '@/components/dashboard/students/ActionBoard';
 import { studentsApi, type IStudent } from '@/lib/api/students';
 import { getSessionUser, type ISessionUser } from '@/lib/auth/sessionUser';
 import { canEditStudent, canManagePeople, canManageSources } from '@/lib/sharing/access';
@@ -44,6 +46,21 @@ const VALID_TABS: TabId[] = [
   'parents',
   'trends',
 ];
+
+/**
+ * `?board=<bucket>` (reminder texts: `?board=needs_attention#action-board`) opens the tab with
+ * the action board and scrolls to it. The query is what counts: a `#fragment` does not survive a
+ * sign-in, and the board renders after the page has loaded.
+ */
+const BOARD_BUCKETS: readonly string[] = [
+  'needs_attention',
+  'due_soon',
+  'in_progress',
+  'recently_graded',
+  'caught_up',
+];
+const ACTION_BOARD_ELEMENT_ID = 'action-board';
+const ACTION_BOARD_TAB: TabId = 'overview';
 
 /** Tab ids stay stable (`?tab=parents`, `data-testid="tab-parents"`); only the label changed. */
 const TAB_LABELS: Record<TabId, string> = {
@@ -124,17 +141,37 @@ export default function EditStudentPage() {
     void loadStudent();
   }, [loadStudent]);
 
+  const board = searchParams.get('board');
+  const wantsBoard = board !== null && BOARD_BUCKETS.includes(board);
+
   useEffect(() => {
     const tab = searchParams.get('tab');
-    if (tab && (VALID_TABS as readonly string[]).includes(tab)) {
+    if (wantsBoard) {
+      setActiveTab(ACTION_BOARD_TAB);
+    } else if (tab && (VALID_TABS as readonly string[]).includes(tab)) {
       setActiveTab(tab as TabId);
     }
-  }, [searchParams]);
+  }, [searchParams, wantsBoard]);
+
+  // Once the student has loaded and the board's tab is showing, bring the board into view.
+  const scrolledToBoard = useRef(false);
+  useEffect(() => {
+    if (!wantsBoard || isLoading || activeTab !== ACTION_BOARD_TAB || scrolledToBoard.current) {
+      return;
+    }
+    const element = document.getElementById(ACTION_BOARD_ELEMENT_ID);
+    if (element) {
+      scrolledToBoard.current = true;
+      element.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+    }
+  }, [wantsBoard, isLoading, activeTab]);
 
   const setActiveTabWithUrl = (tab: TabId) => {
     setActiveTab(tab);
     const next = new URLSearchParams(searchParams.toString());
     next.set('tab', tab);
+    // The board link has done its job; left in, it would pull the page back to the board's tab.
+    next.delete('board');
     router.replace(`/dashboard/students/${studentId}?${next.toString()}`, { scroll: false });
   };
 
@@ -263,7 +300,25 @@ export default function EditStudentPage() {
       </div>
 
       {activeTab === 'overview' && (
-        <div id="tabpanel-overview" role="tabpanel" aria-labelledby="tab-overview">
+        <div
+          id="tabpanel-overview"
+          role="tabpanel"
+          aria-labelledby="tab-overview"
+          className="space-y-6"
+        >
+          <Card
+            id={ACTION_BOARD_ELEMENT_ID}
+            className="scroll-mt-20"
+            data-testid="student-action-board"
+          >
+            <CardHeader>
+              <CardTitle>Action board</CardTitle>
+              <CardDescription>What needs attention, what is due soon, what is in progress</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <ActionBoard studentId={studentId} />
+            </CardContent>
+          </Card>
           <StudentOverviewTab
             studentId={studentId}
             student={student}

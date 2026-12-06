@@ -17,3 +17,4 @@ export * from './alerts';
 export * from './settings';
 export * from './sharing';
 export * from './messages';
+export * from './shortLinks';

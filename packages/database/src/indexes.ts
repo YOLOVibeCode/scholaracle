@@ -367,6 +367,13 @@ export async function createIndexes(database: Db): Promise<void> {
   await studentMagicTokens.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
   await studentMagicTokens.createIndex({ userId: 1, usedAt: 1 });
 
+  // Short personal links in texts (/s/<code>): looked up by code, removed by the database after
+  // their 30 days, and deleted with the recipient's account.
+  const shortLinks = database.collection('short_links');
+  await shortLinks.createIndex({ code: 1 }, { unique: true });
+  await shortLinks.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+  await shortLinks.createIndex({ recipientUserId: 1 });
+
   // Student "Need help": one student_needs_help alert per assignment per 24 h (student review §3.2)
   const studentHelpRequests = database.collection('student_help_requests');
   await studentHelpRequests.createIndex(

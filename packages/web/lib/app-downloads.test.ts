@@ -30,6 +30,13 @@ describe('detectPhonePlatform', () => {
 });
 
 describe('APP_DOWNLOADS', () => {
+  it('links Android to the Play closed-testing page for this app', () => {
+    expect(APP_DOWNLOADS.android?.url).toBe(
+      'https://play.google.com/apps/testing/com.scholarmancy.app'
+    );
+    expect(APP_DOWNLOADS.android?.hint).toMatch(/tester/);
+  });
+
   it('offers only https links', () => {
     for (const download of Object.values(APP_DOWNLOADS)) {
       if (download) {
