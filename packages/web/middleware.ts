@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { getTokenExp, getTokenRole } from '@/lib/jwt';
 import { destinationForRole } from '@/lib/auth/destinationForRole';
+import { isSafeRelativePath } from '@scholaracle/contracts';
 
 const publicRoutes = [
   '/',
@@ -21,18 +22,41 @@ const publicRoutes = [
   '/sms',
 ];
 
-/** Co-parent SMS opt-in links: /sms/optin/<token>. */
-const publicPrefixes = ['/sms/optin/'];
+/**
+ * Co-parent SMS opt-in links (/sms/optin/<token>) and short links in texts (/s/<code>, which
+ * decide for themselves whether to sign the visitor in or send them to sign in).
+ */
+const publicPrefixes = ['/sms/optin/', '/s/'];
 
 function isPublicPath(pathname: string): boolean {
   return publicRoutes.includes(pathname) || publicPrefixes.some((p) => pathname.startsWith(p));
 }
 
+/** Where a signed-in parent lands anyway; sign-in needs no `redirect` to get there. */
+const DEFAULT_LANDING = '/dashboard';
+
 /**
- * Protected pages reached from a link that carries a one-time code. A visitor who has to
- * sign in first comes back to the page with its query string, not to the dashboard.
+ * Where a visitor sent to sign in comes back to: the page they asked for, with its query string
+ * (a link from a text, a device code), or null for the dashboard. The `#fragment` never reaches
+ * the server, so a page that must scroll somewhere reads it from the query too.
  */
-const returnsAfterSignIn = ['/connector/activate'];
+function returnPathAfterSignIn(request: NextRequest): string | null {
+  const { pathname, search } = request.nextUrl;
+  const path = `${pathname}${search}`;
+  if (path === DEFAULT_LANDING || !isSafeRelativePath(path)) {
+    return null;
+  }
+  return path;
+}
+
+/**
+ * `/login?magic=<token>` signs in whoever the one-time link was sent to, so it is let through
+ * even when this browser is signed in already (as them, or as someone else on a shared device);
+ * otherwise a signed-in parent tapping a link from a text would land on the dashboard instead.
+ */
+function isSignInByLink(request: NextRequest): boolean {
+  return request.nextUrl.pathname === '/login' && request.nextUrl.searchParams.has('magic');
+}
 
 /** If token expires within this many seconds, client may proactively refresh. */
 const PROACTIVE_REFRESH_THRESHOLD_SEC = 2 * 60; // 2 minutes
@@ -55,18 +79,20 @@ export function middleware(request: NextRequest) {
   }
 
   const role = token ? (getTokenRole(token) ?? 'parent') : undefined;
-  const dest = destinationForRole(role, pathname);
+  const dest = isSignInByLink(request) ? null : destinationForRole(role, pathname);
   if (dest) {
     return NextResponse.redirect(new URL(dest, request.url));
   }
 
   const isPublicRoute = isPublicPath(pathname);
 
-  // If user is not authenticated and tries to access protected routes, redirect to login
+  // If user is not authenticated and tries to access protected routes, redirect to login, and
+  // back to the page asked for once signed in.
   if (!token && !isPublicRoute) {
     const login = new URL('/login', request.url);
-    if (returnsAfterSignIn.includes(pathname)) {
-      login.searchParams.set('redirect', `${pathname}${request.nextUrl.search}`);
+    const back = returnPathAfterSignIn(request);
+    if (back !== null) {
+      login.searchParams.set('redirect', back);
     }
     return NextResponse.redirect(login);
   }

@@ -36,12 +36,16 @@ function hashUserId(userId: string): string {
   return createHash('sha256').update(userId, 'utf8').digest('hex');
 }
 
-function userIdMatchFilter(userId: string, asObjectId: boolean): Record<string, unknown> {
+function userIdMatchFilter(
+  userId: string,
+  asObjectId: boolean,
+  field = 'userId'
+): Record<string, unknown> {
   if (!asObjectId) {
-    return { userId };
+    return { [field]: userId };
   }
   const oid = new ObjectId(userId);
-  return { userId: { $in: [userId, oid] } };
+  return { [field]: { $in: [userId, oid] } };
 }
 
 async function deleteJobsAndRuns(db: Db, userId: string): Promise<void> {
@@ -59,7 +63,7 @@ async function purgeCollectionsForUser(db: Db, userId: string): Promise<void> {
     if (target.name === 'slc_runs') {
       continue;
     }
-    const filter = userIdMatchFilter(userId, target.userIdAsObjectId === true);
+    const filter = userIdMatchFilter(userId, target.userIdAsObjectId === true, target.userIdField);
     await db.collection(target.name).deleteMany(filter);
   }
   for (const name of USER_ID_KEYED_DELETION_COLLECTIONS) {
