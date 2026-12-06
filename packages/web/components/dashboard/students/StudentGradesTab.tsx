@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { studentsApi, type IStudentGradesResponse } from '@/lib/api/students';
+import { SyncChangesSummary } from '@/components/dashboard/SyncChangeMark';
 import { CourseGradeCard } from './CourseGradeCard';
 
 export interface StudentGradesTabProps {
@@ -60,14 +61,20 @@ export function StudentGradesTab({ studentId }: StudentGradesTabProps) {
   return (
     <div className="space-y-6" data-testid="grades-tab">
       <div className="flex items-center justify-between">
-        <p className="text-muted-foreground text-sm">
-          Overall GPA: <strong className="text-foreground">{data.overallGPA.toFixed(1)}</strong>
-          {data.atRiskCourses > 0 && (
-            <span className="ml-2 text-amber-600 dark:text-amber-400">
-              · {data.atRiskCourses} course(s) at risk
-            </span>
-          )}
-        </p>
+        <div className="space-y-1">
+          <p className="text-muted-foreground text-sm">
+            Overall GPA: <strong className="text-foreground">{data.overallGPA.toFixed(1)}</strong>
+            {data.atRiskCourses > 0 && (
+              <span className="ml-2 text-amber-600 dark:text-amber-400">
+                · {data.atRiskCourses} course(s) at risk
+              </span>
+            )}
+          </p>
+          <SyncChangesSummary
+            count={data.changesSinceLastSync}
+            data-testid="grades-changes-summary"
+          />
+        </div>
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" asChild>
             <Link href={`/dashboard/students/${studentId}?tab=trends`}>View trends</Link>

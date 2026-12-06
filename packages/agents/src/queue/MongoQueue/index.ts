@@ -6,4 +6,7 @@ export type {
   IQueueStats,
   ITypedQueueStats,
   IGetNextJobOptions,
+  IResetStalledJobsOptions,
+  IDebouncedJobParams,
+  IDebouncedJobResult,
 } from './MongoQueue';

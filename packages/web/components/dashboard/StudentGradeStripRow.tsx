@@ -12,6 +12,7 @@ import {
   formatCourseGradeAria,
   formatCourseGradePrimary,
 } from '@/lib/grade-display';
+import { SyncChangeMark } from '@/components/dashboard/SyncChangeMark';
 
 /** Min height per row in rem (~6.25rem). Responsive. */
 const ROW_MIN_HEIGHT_REM = 6.25;
@@ -58,6 +59,11 @@ function CompactCourseGrade({
         >
           {label}
         </span>
+        <SyncChangeMark
+          mark={course}
+          variant="compact"
+          data-testid={`strip-row-sync-change-${course.courseExternalId}`}
+        />
         <div className="h-1.5 w-12 overflow-hidden rounded-full bg-muted">
           <div
             className={cn('h-full rounded-full', gradeBarColor(numeric))}

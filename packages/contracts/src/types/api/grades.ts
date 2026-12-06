@@ -6,6 +6,8 @@
  * — update it manually if this changes.
  */
 
+import type { ICourseGradeChangeMark, ISyncChangeMark } from './syncChange';
+
 export type GradeSource = 'sis' | 'lms' | 'computed' | 'none';
 export type GradeTrend = 'improving' | 'stable' | 'declining';
 export type CourseRiskLevel = 'none' | 'low' | 'medium' | 'high' | 'critical';
@@ -30,7 +32,7 @@ export interface ICourseGradeAttachment {
   readonly downloadUrl?: string;
 }
 
-export interface ICourseGradeAssignment {
+export interface ICourseGradeAssignment extends ISyncChangeMark {
   readonly externalId: string;
   readonly title: string;
   readonly dueAt?: string;
@@ -56,7 +58,7 @@ export interface ICourseGradeAssignment {
   readonly observedAt?: string;
 }
 
-export interface ICourseGrade {
+export interface ICourseGrade extends ICourseGradeChangeMark {
   readonly courseExternalId: string;
   readonly courseName: string;
   readonly officialGrade: number | null;
@@ -100,4 +102,6 @@ export interface IStudentGradesResponse {
   readonly courseGrades: readonly ICourseGrade[];
   readonly atRiskCourses: number;
   readonly aiOverview?: string;
+  /** Course grades and assignments the latest sync of their source changed (each once). */
+  readonly changesSinceLastSync?: number;
 }

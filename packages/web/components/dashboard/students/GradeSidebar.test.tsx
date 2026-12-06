@@ -61,4 +61,23 @@ describe('GradeSidebar', () => {
     screen.getByTestId('grade-sidebar-course-c-2').click();
     expect(onSelect).toHaveBeenCalledWith('c-2');
   });
+
+  it('puts a quiet arrow by a course whose grade the latest sync moved, without moving it', () => {
+    const moved = {
+      ...course('c-2', 'Algebra II'),
+      changedSinceLastSync: true,
+      changeKind: 'grade',
+      changeDirection: 'up',
+    } as ICourseGrade;
+    render(<GradeSidebar courseGrades={[COURSES[0] as ICourseGrade, moved]} />);
+
+    const mark = screen.getByTestId('grade-sidebar-sync-change-c-2');
+    expect(mark.textContent).toContain('↑');
+    expect(mark.textContent).toContain('Changed in the latest sync: Grade updated, went up');
+    expect(screen.queryByTestId('grade-sidebar-sync-change-c-1')).toBeNull();
+    const order = screen
+      .getAllByTestId(/^grade-sidebar-course-/)
+      .map((el) => el.getAttribute('data-testid'));
+    expect(order).toEqual(['grade-sidebar-course-c-1', 'grade-sidebar-course-c-2']);
+  });
 });

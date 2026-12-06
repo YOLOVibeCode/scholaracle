@@ -23,6 +23,7 @@ import {
   isValidTimeZone,
   localDayOf,
 } from './weekDays';
+import { carrySyncChangeMark } from './syncChangeMark';
 
 /** Shown on an owed item the student marked done while the portal still says missing. */
 export const MARKED_DONE_WARNING = 'Marked done, but the school shows not turned in';
@@ -144,11 +145,20 @@ export class WeekGuide implements IWeekGuide {
       primaryCtaLabel: task.primaryCtaLabel,
       ...(task.dueAt !== undefined ? { dueAt: task.dueAt } : {}),
       ...(markedDoneButMissing ? { warning: MARKED_DONE_WARNING } : {}),
+      ...carrySyncChangeMark(task),
     };
   }
 
   private _toDone(
-    task: Pick<IOpenTask, 'assignmentExternalId' | 'title' | 'courseName' | 'dueAt'>,
+    task: Pick<
+      IOpenTask,
+      | 'assignmentExternalId'
+      | 'title'
+      | 'courseName'
+      | 'dueAt'
+      | 'changedSinceLastSync'
+      | 'changeKind'
+    >,
     confirmedBySchool: boolean
   ): IWeekDone {
     return {
@@ -157,6 +167,7 @@ export class WeekGuide implements IWeekGuide {
       courseName: task.courseName,
       confirmedBySchool,
       ...(task.dueAt !== undefined ? { dueAt: task.dueAt } : {}),
+      ...carrySyncChangeMark(task),
     };
   }
 }

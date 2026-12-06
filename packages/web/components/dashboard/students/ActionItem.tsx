@@ -10,6 +10,7 @@ import {
   FileIcon,
 } from 'lucide-react';
 import type { IActionItem, IActionAsset } from '@/lib/api/students';
+import { SyncChangeMark } from '@/components/dashboard/SyncChangeMark';
 
 export interface ActionItemProps {
   readonly item: IActionItem;
@@ -149,7 +150,11 @@ export function ActionItem({
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
-          <p className="font-medium">{item.title}</p>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <p className="font-medium">{item.title}</p>
+            {/* Secondary to the status badge: a quiet "changed in the latest sync" chip. */}
+            <SyncChangeMark mark={item} data-testid="action-item-sync-change" />
+          </div>
           <p className="text-sm text-muted-foreground">{formatDueDate(item.dueAt)}</p>
         </div>
         <span
@@ -171,6 +176,11 @@ export function ActionItem({
         >
           {gradeLabel}
         </span>
+        <SyncChangeMark
+          mark={item.course.gradeChange}
+          variant="compact"
+          data-testid="action-item-course-grade-change"
+        />
       </div>
       {allAssets.length > 0 && (
         <div className="flex flex-wrap gap-1.5" data-testid="action-item-assets">

@@ -10,6 +10,7 @@
  */
 
 import { ValidationError } from '../../errors';
+import { SYNC_CHANGE_KINDS, type ISyncChangeMark } from './syncChange';
 
 export const STUDENT_SESSION_KEYS = ['studentId', 'displayName', 'showGrades'] as const;
 
@@ -105,6 +106,12 @@ export function parseStudentStatusUpdateResponse(input: unknown): IStudentStatus
   };
 }
 
+/**
+ * The latest-sync mark (`ISyncChangeMark`) an item may carry. The studio routes send it only
+ * to a client that asks (`?marks=1`): app builds whose parser predates it reject unknown keys.
+ */
+export const SYNC_MARK_KEYS = ['changedSinceLastSync', 'changeKind'] as const;
+
 export const NEXT_STEP_KEYS = [
   'assignmentExternalId',
   'title',
@@ -112,6 +119,7 @@ export const NEXT_STEP_KEYS = [
   'courseExternalId',
   'dueAt',
   'primaryCtaLabel',
+  ...SYNC_MARK_KEYS,
 ] as const;
 
 export const TODAY_VIEW_KEYS = ['encouragement', 'next', 'alsoToday'] as const;
@@ -152,9 +160,10 @@ export const WEEK_ITEM_KEYS = [
   'needs',
   'primaryCtaLabel',
   'warning',
+  ...SYNC_MARK_KEYS,
 ] as const;
 
-export const WEEK_ITEM_OPTIONAL_KEYS = ['dueAt', 'warning'] as const;
+export const WEEK_ITEM_OPTIONAL_KEYS = ['dueAt', 'warning', ...SYNC_MARK_KEYS] as const;
 
 export const WEEK_DAY_KEYS = ['date', 'label', 'items'] as const;
 
@@ -164,9 +173,10 @@ export const WEEK_DONE_KEYS = [
   'courseName',
   'dueAt',
   'confirmedBySchool',
+  ...SYNC_MARK_KEYS,
 ] as const;
 
-export const WEEK_DONE_OPTIONAL_KEYS = ['dueAt'] as const;
+export const WEEK_DONE_OPTIONAL_KEYS = ['dueAt', ...SYNC_MARK_KEYS] as const;
 
 export const WEEK_COUNT_KEYS = ['owed', 'due', 'done'] as const;
 
@@ -203,7 +213,7 @@ export interface IStudentSession {
 }
 
 /** Exactly one primary action on Today. */
-export interface INextStep {
+export interface INextStep extends ISyncChangeMark {
   readonly assignmentExternalId: string;
   readonly title: string;
   readonly courseName: string;
@@ -219,7 +229,7 @@ export interface ITodayView {
 }
 
 /** One open assignment on This week. No score, no gradebook. */
-export interface IWeekItem {
+export interface IWeekItem extends ISyncChangeMark {
   readonly assignmentExternalId: string;
   readonly title: string;
   readonly courseName: string;
@@ -241,7 +251,7 @@ export interface IWeekDay {
 }
 
 /** Finished this week: the student marked it done, or the portal says turned in / graded. */
-export interface IWeekDone {
+export interface IWeekDone extends ISyncChangeMark {
   readonly assignmentExternalId: string;
   readonly title: string;
   readonly courseName: string;
@@ -349,6 +359,20 @@ function parseOptionalString(value: unknown, label: string): string | undefined 
   return parseString(value, label);
 }
 
+/** The optional latest-sync mark of a studio item. */
+function parseSyncMark(value: Record<string, unknown>, label: string): ISyncChangeMark {
+  const changed = value['changedSinceLastSync'];
+  if (changed !== undefined && typeof changed !== 'boolean') {
+    throw new ValidationError(`Invalid ${label}.changedSinceLastSync: expected boolean`);
+  }
+  return {
+    ...(changed !== undefined ? { changedSinceLastSync: changed } : {}),
+    ...(value['changeKind'] !== undefined
+      ? { changeKind: parseOneOf(value['changeKind'], SYNC_CHANGE_KINDS, `${label}.changeKind`) }
+      : {}),
+  };
+}
+
 function parseNextStep(value: unknown, label: string): INextStep {
   if (!isRecord(value)) {
     throw new ValidationError(`Invalid ${label}: expected object`);
@@ -356,7 +380,7 @@ function parseNextStep(value: unknown, label: string): INextStep {
   unexpectedOrMissing(
     value,
     ['assignmentExternalId', 'title', 'courseName', 'primaryCtaLabel'],
-    ['dueAt', 'courseExternalId'],
+    ['dueAt', 'courseExternalId', ...SYNC_MARK_KEYS],
     label
   );
   return {
@@ -378,6 +402,7 @@ function parseNextStep(value: unknown, label: string): INextStep {
           ),
         }
       : {}),
+    ...parseSyncMark(value, label),
   };
 }
 
@@ -584,6 +609,7 @@ function parseWeekItem(value: unknown, label: string): IWeekItem {
     ...(value['warning'] !== undefined
       ? { warning: parseString(value['warning'], `${label}.warning`) }
       : {}),
+    ...parseSyncMark(value, label),
   };
 }
 
@@ -625,6 +651,7 @@ function parseWeekDone(value: unknown, label: string): IWeekDone {
     ...(value['dueAt'] !== undefined
       ? { dueAt: parseString(value['dueAt'], `${label}.dueAt`) }
       : {}),
+    ...parseSyncMark(value, label),
   };
 }
 

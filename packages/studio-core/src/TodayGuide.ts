@@ -7,6 +7,7 @@ import {
 import type { IOpenTask, ITodayGuide, ITodaySource, IWin } from '@scholaracle/interfaces';
 import { sortByDueAsc } from './dueOrder';
 import { encouragementLine } from './encouragement';
+import { carrySyncChangeMark } from './syncChangeMark';
 
 /**
  * Pure Today composer. One encouragement line + exactly one next step.
@@ -59,6 +60,7 @@ export class TodayGuide implements ITodayGuide {
       primaryCtaLabel: task.primaryCtaLabel,
       ...(task.dueAt !== undefined ? { dueAt: task.dueAt } : {}),
       ...(task.courseExternalId !== undefined ? { courseExternalId: task.courseExternalId } : {}),
+      ...carrySyncChangeMark(task),
     };
   }
 

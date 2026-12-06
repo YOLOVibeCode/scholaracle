@@ -3,6 +3,8 @@ import {
   collapseSkywardMissingRows,
   getCurrentSemesterStart,
   isPastTermSkywardWork,
+  latestCommittedRunIds,
+  syncChangeMarkOf,
   type Student,
 } from '@scholaracle/database';
 import {
@@ -36,6 +38,11 @@ export interface IMongoTodaySourceConfig {
    * evening before in the Americas (`effectiveDueAt`).
    */
   readonly timeZone: string;
+  /**
+   * Put each task's latest-sync mark (`changedSinceLastSync`, `changeKind`) on it. Off unless
+   * the client asked: installed app builds reject view keys their parser does not know.
+   */
+  readonly includeSyncMarks?: boolean;
 }
 
 interface IAssignmentDocs {
@@ -43,6 +50,21 @@ interface IAssignmentDocs {
   readonly courseNames: ReadonlyMap<string, string>;
   /** `YYYY-MM-DD`; Skyward missing work due before it is a past term's (no term data). */
   readonly semesterStartYmd: string;
+  /** Each source's latest committed sync (marks asked for), else null: no marks. */
+  readonly latestRuns: ReadonlySet<string> | null;
+}
+
+/** A row's latest-sync mark, as a task carries it (no grade direction for the student). */
+function markOf(
+  doc: Document,
+  latestRuns: ReadonlySet<string> | null
+): Pick<IOpenTask, 'changedSinceLastSync' | 'changeKind'> {
+  if (latestRuns === null) return {};
+  const mark = syncChangeMarkOf(doc, latestRuns);
+  return {
+    changedSinceLastSync: mark.changedSinceLastSync,
+    ...(mark.changeKind !== undefined ? { changeKind: mark.changeKind } : {}),
+  };
 }
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
@@ -130,8 +152,18 @@ export function createMongoTodaySource(config: IMongoTodaySourceConfig): IWeekSo
               .collection('slc_courses')
               .find({ userId: ownerUserId, deletedAt: null, externalId: { $in: courseIds } })
               .toArray();
-      const semesterStartYmd = await getCurrentSemesterStart(config.database, ownerUserId, now);
-      return { assignmentDocs, courseNames: courseNameMap(courseDocs), semesterStartYmd };
+      const [semesterStartYmd, latestRuns] = await Promise.all([
+        getCurrentSemesterStart(config.database, ownerUserId, now),
+        config.includeSyncMarks === true
+          ? latestCommittedRunIds(config.database, ownerUserId)
+          : Promise.resolve(null),
+      ]);
+      return {
+        assignmentDocs,
+        courseNames: courseNameMap(courseDocs),
+        semesterStartYmd,
+        latestRuns,
+      };
     })();
     return docsPromise;
   };
@@ -164,18 +196,19 @@ export function createMongoTodaySource(config: IMongoTodaySourceConfig): IWeekSo
     },
 
     openTasks: async (): Promise<readonly IOpenTask[]> => {
-      const [{ assignmentDocs, courseNames, semesterStartYmd }, materials] = await Promise.all([
-        loadDocs(),
-        loadStudentMaterials({
-          database: config.database,
-          ownerUserId,
-          studentDbId,
-          studentExternalId,
-          studentName: student.name,
-          baseUrl: config.baseUrl,
-          jwtSecret: config.jwtSecret,
-        }),
-      ]);
+      const [{ assignmentDocs, courseNames, semesterStartYmd, latestRuns }, materials] =
+        await Promise.all([
+          loadDocs(),
+          loadStudentMaterials({
+            database: config.database,
+            ownerUserId,
+            studentDbId,
+            studentExternalId,
+            studentName: student.name,
+            baseUrl: config.baseUrl,
+            jwtSecret: config.jwtSecret,
+          }),
+        ]);
       const linked = materialsByAssignment(materials);
       const tasks: IOpenTask[] = [];
       for (const doc of assignmentDocs) {
@@ -208,13 +241,14 @@ export function createMongoTodaySource(config: IMongoTodaySourceConfig): IWeekSo
           needs: deriveTaskNeeds(forAssignment, lmsUrl !== '' ? lmsUrl : undefined),
           ...(dueIso !== undefined ? { dueAt: dueIso } : {}),
           ...(studentStatus !== undefined ? { studentStatus } : {}),
+          ...markOf(doc, latestRuns),
         });
       }
       return tasks;
     },
 
     doneThisWeek: async (): Promise<readonly IDoneTask[]> => {
-      const { assignmentDocs, courseNames } = await loadDocs();
+      const { assignmentDocs, courseNames, latestRuns } = await loadDocs();
       const finished: IDoneTask[] = [];
       for (const doc of assignmentDocs) {
         const rec = asRecord(doc['record']);
@@ -231,6 +265,7 @@ export function createMongoTodaySource(config: IMongoTodaySourceConfig): IWeekSo
           courseName: courseNames.get(courseExternalId) ?? courseExternalId,
           doneAt,
           ...(dueAt !== undefined ? { dueAt } : {}),
+          ...markOf(doc, latestRuns),
         });
       }
       return finished;

@@ -3,6 +3,7 @@
 import type { ICourseGrade, RiskLevel } from '@/lib/api/students';
 import { gradeColorClass as _gradeColorClass } from '@/lib/grade-colors';
 import { SourceTag } from '@/components/dashboard/SourceTag';
+import { SyncChangeMark } from '@/components/dashboard/SyncChangeMark';
 import {
   courseNumericGrade,
   formatCourseGradePrimary,
@@ -82,7 +83,14 @@ export function GradeSidebar({
             >
               {course.courseName}
             </div>
-            <div className={`text-xl font-bold tabular-nums ${colorClass}`}>{primary}</div>
+            <div className="flex items-center gap-1">
+              <div className={`text-xl font-bold tabular-nums ${colorClass}`}>{primary}</div>
+              <SyncChangeMark
+                mark={course}
+                variant="compact"
+                data-testid={`grade-sidebar-sync-change-${course.courseExternalId}`}
+              />
+            </div>
             {secondary ? (
               <div className={`text-xs font-medium ${colorClass}`}>{secondary}</div>
             ) : null}

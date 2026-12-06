@@ -8,6 +8,7 @@ import {
   formatCourseGradePrimary,
   formatCourseGradeSecondary,
 } from '@/lib/grade-display';
+import { SyncChangeMark } from '@/components/dashboard/SyncChangeMark';
 
 export interface CourseGradeCardProps {
   studentId: string;
@@ -36,11 +37,16 @@ export function CourseGradeCard({ studentId, course }: CourseGradeCardProps) {
             <div className={`text-sm font-medium ${colorClass}`}>{secondary}</div>
           ) : null}
         </div>
-        {isAtRisk && (
-          <span className="shrink-0 rounded bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-900/50 dark:text-amber-200">
-            At risk
-          </span>
-        )}
+        {isAtRisk || course.changedSinceLastSync ? (
+          <div className="flex shrink-0 flex-col items-end gap-1">
+            {isAtRisk && (
+              <span className="shrink-0 rounded bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-900/50 dark:text-amber-200">
+                At risk
+              </span>
+            )}
+            <SyncChangeMark mark={course} data-testid="course-grade-card-sync-change" />
+          </div>
+        ) : null}
       </div>
       {course.riskExplanation && (
         <p className="mt-2 line-clamp-2 text-xs text-muted-foreground">{course.riskExplanation}</p>

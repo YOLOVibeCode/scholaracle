@@ -483,12 +483,16 @@ test.describe('@integration Layer 5: Integration Workflows', () => {
       )
       .toBe(true);
 
-    // 6) Alerts page shows a generated alert from ingestion
-    await page.goto('/dashboard/alerts');
-    await expect(
-      page.locator('[data-testid="alerts-list"], [data-testid="empty-state"]')
-    ).toBeVisible();
-    await expect(page.locator('text=Missing assignment')).toBeVisible({ timeout: 10000 });
+    // 6) Alerts page shows a generated alert from ingestion. The account reacts once the
+    //    sync's runs have stopped landing (INGEST_REACT_QUIET_MS, 1 s here), so reload until
+    //    the alert is there.
+    await expect(async () => {
+      await page.goto('/dashboard/alerts');
+      await expect(
+        page.locator('[data-testid="alerts-list"], [data-testid="empty-state"]')
+      ).toBeVisible();
+      await expect(page.locator('text=Missing assignment')).toBeVisible({ timeout: 3000 });
+    }).toPass({ timeout: 30_000 });
   });
 
   test('INT-004: Alert Flow', async ({ page }) => {

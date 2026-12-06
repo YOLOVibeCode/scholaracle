@@ -11,6 +11,8 @@ export async function scheduleGuidanceJobsFromOps(params: {
   readonly timezone: string;
   readonly ops: readonly ISlcDeltaOp[];
   readonly now?: Date;
+  /** No reminder runs before this (the sync is still landing; see `enqueueGuidanceJobs`). */
+  readonly notBefore?: Date;
 }): Promise<void> {
   if (params.queue === undefined) return;
   const now = params.now ?? new Date();
@@ -36,7 +38,8 @@ export async function scheduleGuidanceJobsFromOps(params: {
         dueAt,
         timezone: params.timezone,
       },
-      now
+      now,
+      params.notBefore
     );
   }
 }

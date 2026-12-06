@@ -99,7 +99,7 @@ import {
   AppleTokenRevoker,
   appleRevocationConfigFromEnv,
 } from './services/apple/appleTokenRevocation';
-import { ingestV1Router } from './routes/ingest/v1';
+import { IngestReactRunner, ingestV1Router } from './routes/ingest/v1';
 import { createGoogleOAuthRouter } from './routes/oauth/google';
 import { createAssetUploadRouter, createAssetServeRouter } from './routes/assets/assets';
 import { createAssetStore } from './services/assets/createAssetStore';
@@ -865,6 +865,20 @@ export async function startServer(config: IServerConfig = {}): Promise<void> {
     logger.info({ port }, 'server running');
   });
 
+  // The account reacts to a sync (join/AI step, then missing-work alerts and messages) once its
+  // runs have stopped landing: `/complete` queues the react job, this drains it. Every API
+  // instance drains; a job is claimed by one. INGEST_REACT_RUNNER=off leaves it to others.
+  const reactRunner =
+    process.env['INGEST_REACT_RUNNER'] === 'off'
+      ? undefined
+      : new IngestReactRunner({
+          database,
+          queue: new MongoQueue(database),
+          assetStore: createAssetStore(),
+          pollIntervalMs: Number(process.env['INGEST_REACT_POLL_MS']) || undefined,
+        });
+  reactRunner?.start();
+
   // One-time data migration, opt-in via REKEY_ADAPTER_IDS (dry-run | apply). Runs after
   // listen so health checks pass while it works; failures are logged, never fatal.
   void rekeyAdapterIdsOnBoot(database, logger).catch((err: unknown) => {
@@ -888,6 +902,8 @@ export async function startServer(config: IServerConfig = {}): Promise<void> {
   // SIGTERM on redeploys; in-flight requests get a chance to finish.
   const shutdown = (signal: string): void => {
     logger.info({ signal }, 'shutting down');
+    // A react cut short here is taken back by another instance (or this one after restart).
+    void reactRunner?.stop();
     server.close(() => {
       process.exit(0);
     });

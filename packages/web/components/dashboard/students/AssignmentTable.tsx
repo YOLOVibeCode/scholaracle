@@ -7,6 +7,7 @@ import { DataTable } from '@/components/ui/data-table';
 import { Paperclip } from 'lucide-react';
 import { AttachmentPreviewDialog } from './AttachmentPreviewDialog';
 import { SourceTag } from '@/components/dashboard/SourceTag';
+import { SyncChangeMark } from '@/components/dashboard/SyncChangeMark';
 
 export interface AssignmentTableProps {
   assignments: readonly ICourseAssignment[];
@@ -95,6 +96,10 @@ export function AssignmentTable({ assignments, courseName, onAssignmentClick }: 
           <span className="inline-flex flex-wrap items-center gap-2">
             <span className="font-medium">{row.original.title}</span>
             <SourceTag provider={row.original.provider} />
+            <SyncChangeMark
+              mark={row.original}
+              data-testid={`assignment-sync-change-${row.original.externalId}`}
+            />
           </span>
         ),
       },

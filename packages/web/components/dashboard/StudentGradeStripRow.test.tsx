@@ -101,3 +101,32 @@ describe('StudentGradeStripRow missing percents', () => {
     expect(cell).not.toHaveTextContent('%');
   });
 });
+
+describe('StudentGradeStripRow latest-sync marks', () => {
+  it('marks only the course the latest sync changed and keeps the course order', () => {
+    render(
+      <StudentGradeStripRow
+        student={base}
+        grades={grades([
+          course({ courseExternalId: 'c-bio', courseName: 'Biology', letterGrade: 'B' }),
+          course({
+            courseExternalId: 'c-art',
+            courseName: 'Art',
+            letterGrade: 'A',
+            changedSinceLastSync: true,
+            changeKind: 'grade',
+            changeDirection: 'up',
+          }),
+        ])}
+      />
+    );
+    const mark = screen.getByTestId('strip-row-sync-change-c-art');
+    expect(mark).toHaveTextContent('↑');
+    expect(mark).toHaveTextContent('Changed in the latest sync: Grade updated, went up');
+    expect(screen.queryByTestId('strip-row-sync-change-c-bio')).toBeNull();
+    const order = screen
+      .getAllByTestId(/^strip-row-grade-/)
+      .map((el) => el.getAttribute('data-testid'));
+    expect(order).toEqual(['strip-row-grade-c-bio', 'strip-row-grade-c-art']);
+  });
+});

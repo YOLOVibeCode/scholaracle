@@ -6,6 +6,7 @@ import { studentsApi, type IActionItem } from '@/lib/api/students';
 import { useAsyncData } from '@/lib/hooks';
 import { LoadingSkeleton } from '@/components/common';
 import { ErrorDisplay } from '@/components/common/ErrorDisplay';
+import { SyncChangesSummary } from '@/components/dashboard/SyncChangeMark';
 import { ActionBucket, type INudgeError } from './ActionBucket';
 import { AssignmentDetailDrawer } from './AssignmentDetailDrawer';
 
@@ -99,17 +100,30 @@ export function ActionBoard({ studentId, compact = false }: ActionBoardProps) {
       });
   }
 
+  // "3 changes since the last sync" for this child. Buckets keep their order; changed items
+  // only carry a mark.
+  const changesSummary = (
+    <SyncChangesSummary
+      count={data.changesSinceLastSync}
+      data-testid="action-board-changes-summary"
+    />
+  );
+
   if (buckets.length === 0) {
     return (
-      <p className="text-sm text-muted-foreground" data-testid="action-board-empty">
-        No items to show.
-      </p>
+      <div className="space-y-2">
+        {changesSummary}
+        <p className="text-sm text-muted-foreground" data-testid="action-board-empty">
+          No items to show.
+        </p>
+      </div>
     );
   }
 
   return (
     <>
       <div className="space-y-4" data-testid="action-board">
+        {changesSummary}
         {buckets.map((bucket) => (
           <ActionBucket
             key={bucket.id}
