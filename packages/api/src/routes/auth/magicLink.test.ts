@@ -32,16 +32,22 @@ const HOUR_MS = 60 * 60 * 1000;
 
 /** Stub sender that captures calls without actually sending anything. */
 function makeSenderStub(): IMagicLinkSender & {
-  emails: { to: string; loginUrl: string }[];
+  emails: { to: string; loginUrl: string; textsSettingsUrl?: string }[];
   smss: { to: string; loginUrl: string }[];
 } {
-  const emails: { to: string; loginUrl: string }[] = [];
+  const emails: { to: string; loginUrl: string; textsSettingsUrl?: string }[] = [];
   const smss: { to: string; loginUrl: string }[] = [];
   return {
     emails,
     smss,
     async sendEmail(params) {
-      emails.push({ to: params.to, loginUrl: params.loginUrl });
+      emails.push({
+        to: params.to,
+        loginUrl: params.loginUrl,
+        ...(params.textsSettingsUrl !== undefined
+          ? { textsSettingsUrl: params.textsSettingsUrl }
+          : {}),
+      });
     },
     async sendSms(params) {
       smss.push({ to: params.to, loginUrl: params.loginUrl });
@@ -153,6 +159,8 @@ describe('Magic-link send + consume', () => {
     expect(sender.emails).toHaveLength(1);
     expect(sender.emails[0]!.to).toBe('emma@example.com');
     expect(sender.emails[0]!.loginUrl).toMatch(/\/magic\?token=/);
+    // A child's sign-in link never asks for a parent's mobile number.
+    expect(sender.emails[0]!.textsSettingsUrl).toBeUndefined();
     // The email says the link expires in 24 hours; so does the link (it was 15 minutes).
     const expiresInMs = Date.parse(res.body.expiresAt as string) - Date.now();
     expect(expiresInMs).toBeGreaterThan((SENT_SIGN_IN_LINK_LIFETIME_HOURS - 1) * HOUR_MS);
@@ -309,6 +317,80 @@ describe('Magic-link send + consume', () => {
     // Double-check: the student JWT also cannot see another student's data
     // (the studio endpoint scopes by studentId claim embedded in the JWT)
     expect(guardRes.status).toBe(403);
+  });
+
+  // ── contacts: the texts paragraph ────────────────────────────────────────
+
+  describe('the texts paragraph in a contact sign-in email', () => {
+    const SETTINGS = 'http://test.example/dashboard/settings#phone';
+
+    /** Adds an accepted (with account) or pending contact to the seeded child. */
+    async function addContact(
+      email: string,
+      account?: { readonly phone?: string; readonly smsConsent?: boolean }
+    ): Promise<void> {
+      const users = new UserRepository(database);
+      let userId: string | undefined;
+      if (account) {
+        const created = await users.create({
+          email,
+          passwordHash: await UserRepository.hashPassword('ContactPass123!'),
+          name: 'Sam Contact',
+          role: 'parent',
+          ...account,
+        });
+        userId = created._id!.toString();
+      }
+      const students = new StudentRepository(database);
+      const student = await students.findById(emmaId);
+      await students.update(student!._id!, {
+        sharedWith: [
+          ...(student?.sharedWith ?? []),
+          {
+            ...(userId ? { userId } : {}),
+            email,
+            name: 'Sam',
+            role: 'parent' as const,
+            status: userId ? ('accepted' as const) : ('pending' as const),
+            invitedAt: new Date(),
+            ...(userId ? { acceptedAt: new Date() } : {}),
+          },
+        ],
+      });
+    }
+
+    async function sendTo(email: string): Promise<{ textsSettingsUrl?: string }> {
+      await request(app)
+        .post(`/api/students/${emmaId}/contacts/${encodeURIComponent(email)}/magic-link/send`)
+        .set('Authorization', `Bearer ${parentToken}`)
+        .send({ channel: 'email' })
+        .expect(200);
+      expect(sender.emails).toHaveLength(1);
+      return sender.emails[0]!;
+    }
+
+    it('asks an adult with an account but no mobile number', async () => {
+      await addContact('nonumber.texts@example.com', {});
+      expect((await sendTo('nonumber.texts@example.com')).textsSettingsUrl).toBe(SETTINGS);
+    });
+
+    it('asks an adult who has a number but never opted in to texts', async () => {
+      await addContact('noconsent.texts@example.com', { phone: '+15125550101' });
+      expect((await sendTo('noconsent.texts@example.com')).textsSettingsUrl).toBe(SETTINGS);
+    });
+
+    it('asks an invited adult who has no account yet', async () => {
+      await addContact('pending.texts@example.com');
+      expect((await sendTo('pending.texts@example.com')).textsSettingsUrl).toBe(SETTINGS);
+    });
+
+    it('says nothing about texts to an adult whose texts are on', async () => {
+      await addContact('textson.texts@example.com', {
+        phone: '+15125550102',
+        smsConsent: true,
+      });
+      expect((await sendTo('textson.texts@example.com')).textsSettingsUrl).toBeUndefined();
+    });
   });
 
   it('POST .../contacts/:email/magic-link/send returns 403 for non-admin contact', async () => {

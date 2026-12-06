@@ -5,9 +5,12 @@ export {
   effectiveOwnerAlertPrefs,
   effectiveSharedAlertPrefs,
   ownerTextsOffAfterSave,
+  sharedTextNumber,
+  sharedTextsOffAfterSave,
   ALERT_DELIVERIES,
 } from './Student';
 export type {
+  IAccountTexts,
   IOwnerAccountChannels,
   IStudentData,
   IDataSource,

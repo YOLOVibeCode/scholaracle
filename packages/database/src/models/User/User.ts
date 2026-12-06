@@ -69,6 +69,8 @@ export interface IUserPreferences {
   /** Dashboard UI preferences (e.g. grade display mode). Synced across devices when user logs in elsewhere. */
   readonly dashboard?: {
     readonly gradeDisplay?: 'letter' | 'score';
+    /** ISO time of the last "Not now" on the dashboard's "Get a text each school day" card. */
+    readonly textsPromptDismissedAt?: string;
   };
 }
 
@@ -276,4 +278,21 @@ export function accountTextsOn(
   return (
     hasNumber && account.smsConsent === true && account.preferences?.notifications?.sms === true
   );
+}
+
+/**
+ * What this account says about texts, as the alert rules read it for the owner and for an
+ * adult a student is shared with (`IAccountTexts` on the Student model): whether texts are on
+ * (`accountTextsOn`), and the account's number when it has one.
+ *
+ * @param account - The account as the model reads it, or nothing when there is none
+ */
+export function accountTexts(
+  account: Pick<User, 'phone' | 'smsConsent' | 'preferences'> | null | undefined
+): { readonly texts: boolean; readonly phone?: string } {
+  const phone = account?.phone?.trim();
+  return {
+    texts: accountTextsOn(account),
+    ...(phone !== undefined && phone !== '' ? { phone } : {}),
+  };
 }

@@ -2560,6 +2560,137 @@ describe('Students API Routes', () => {
     });
   });
 
+  // An adult a student is shared with: their texts follow their own account, as the owner's do.
+  describe("a shared adult's texts follow their own account", () => {
+    const ADULT = 'texts-adult@example.com';
+    let adultToken: string;
+    let adultUserId: string;
+
+    beforeEach(async () => {
+      await database.collection('users').deleteMany({ email: ADULT });
+      const adult = await authService.register(ADULT, 'password123', 'Texts Adult');
+      if (!adult.token || !adult.user) {
+        throw new Error('Failed to register the shared adult');
+      }
+      adultToken = adult.token;
+      adultUserId = adult.user.id;
+    });
+
+    async function sharedStudent(row: Record<string, unknown> = {}): Promise<string> {
+      const createRes = await request(app)
+        .post('/api/students')
+        .set('Authorization', `Bearer ${testToken}`)
+        .send({ name: 'Texts Student', grade: 8 });
+      const studentId = createRes.body.id as string;
+      await database.collection('students').updateOne(
+        { _id: new ObjectId(studentId) },
+        {
+          $set: {
+            sharedWith: [
+              {
+                userId: adultUserId,
+                email: ADULT,
+                role: 'parent',
+                status: 'accepted',
+                invitedAt: new Date(),
+                acceptedAt: new Date(),
+                // What accepting an invitation writes when the inviter chose nothing.
+                alertChannels: ['email', 'push'],
+                ...row,
+              },
+            ],
+          },
+        }
+      );
+      return studentId;
+    }
+
+    async function adultTexts(on: boolean): Promise<void> {
+      await database.collection('users').updateOne(
+        { email: ADULT },
+        {
+          $set: {
+            phone: '+15125550190',
+            smsConsent: on,
+            'preferences.notifications.sms': on,
+          },
+        }
+      );
+    }
+
+    async function shownChannels(studentId: string, token: string): Promise<unknown> {
+      const res = await request(app)
+        .get(`/api/students/${studentId}/contacts`)
+        .set('Authorization', `Bearer ${token}`);
+      expect(res.status).toBe(200);
+      return (res.body as { email?: string; alertChannels?: unknown }[]).find(
+        (c) => c.email === ADULT
+      )?.alertChannels;
+    }
+
+    async function storedRow(studentId: string): Promise<Record<string, unknown>> {
+      const doc = await database.collection('students').findOne({ _id: new ObjectId(studentId) });
+      return (doc?.['sharedWith'] as Record<string, unknown>[])[0]!;
+    }
+
+    function saveOwn(studentId: string, alertChannels: readonly string[]): request.Test {
+      return request(app)
+        .put(`/api/students/${studentId}/contacts/${encodeURIComponent(ADULT)}`)
+        .set('Authorization', `Bearer ${adultToken}`)
+        .send({ receiveAlerts: true, alertChannels });
+    }
+
+    it('shows Text on, to them and to the owner, when their account has texts on', async () => {
+      const studentId = await sharedStudent();
+      await adultTexts(true);
+
+      expect(await shownChannels(studentId, adultToken)).toEqual(['email', 'push', 'sms']);
+      expect(await shownChannels(studentId, testToken)).toEqual(['email', 'push', 'sms']);
+
+      await adultTexts(false);
+      expect(await shownChannels(studentId, adultToken)).toEqual(['email', 'push']);
+    });
+
+    it('leaving Text out turns texts off for this student only; ticking it again turns them back on', async () => {
+      const first = await sharedStudent();
+      const second = await sharedStudent();
+      await adultTexts(true);
+
+      expect((await saveOwn(first, ['email', 'push'])).status).toBe(200);
+
+      expect(await storedRow(first)).toMatchObject({ textsOff: true });
+      expect(await shownChannels(first, adultToken)).toEqual(['email', 'push']);
+      expect(await storedRow(second)).not.toHaveProperty('textsOff');
+      expect(await shownChannels(second, adultToken)).toEqual(['email', 'push', 'sms']);
+
+      expect((await saveOwn(first, ['email', 'push', 'sms'])).status).toBe(200);
+      expect(await storedRow(first)).not.toHaveProperty('textsOff');
+      expect(await shownChannels(first, adultToken)).toEqual(['email', 'push', 'sms']);
+    });
+
+    it('a save while their account has texts off does not turn texts off for the student', async () => {
+      const studentId = await sharedStudent();
+      await adultTexts(false);
+
+      expect((await saveOwn(studentId, ['email', 'push'])).status).toBe(200);
+      expect(await storedRow(studentId)).not.toHaveProperty('textsOff');
+
+      await adultTexts(true);
+      expect(await shownChannels(studentId, adultToken)).toEqual(['email', 'push', 'sms']);
+    });
+
+    it('silence keeps what they said about texts, and alerts back on brings texts back', async () => {
+      const studentId = await sharedStudent();
+      await adultTexts(true);
+
+      expect((await saveOwn(studentId, [])).status).toBe(200);
+      expect(await storedRow(studentId)).not.toHaveProperty('textsOff');
+      expect((await saveOwn(studentId, ['email', 'push'])).status).toBe(200);
+      expect(await storedRow(studentId)).not.toHaveProperty('textsOff');
+      expect(await shownChannels(studentId, adultToken)).toEqual(['email', 'push', 'sms']);
+    });
+  });
+
   describe('PUT /api/students/:id/contacts/:email weeklyReviewCopy', () => {
     it('an admin sets the copy toggle on a shared adult; the contact list shows it', async () => {
       const createRes = await request(app)

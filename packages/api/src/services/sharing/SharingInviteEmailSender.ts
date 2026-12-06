@@ -2,6 +2,7 @@ import { MessageRecorder, maskedContact } from '@scholaracle/agents';
 import type { IEmailTransport, IMessageLogWriter } from '@scholaracle/agents';
 import type { MessageKind } from '@scholaracle/contracts';
 import { buildBrandedEmail } from '../emailTemplate';
+import { textsPromptHtml, textsPromptText } from '../textsPrompt';
 
 export interface ISharingEmailFrom {
   readonly fromEmail: string;
@@ -23,6 +24,11 @@ export interface ISharingInviteEmail {
   readonly studentIds?: readonly string[];
   /** Who invited: the row is kept under them while the invitee has no account. */
   readonly senderUserId?: string;
+  /**
+   * Settings at the mobile number and text opt-in. When set, the email asks the invitee to add
+   * a number and turn texts on (`textsPromptUrlFor`): no account yet, or texts not on.
+   */
+  readonly textsSettingsUrl?: string;
 }
 
 export interface ISharingLeftEmail {
@@ -96,6 +102,7 @@ export function renderSharingInviteEmail(opts: ISharingInviteEmail): IRenderedEm
       <ul>${listHtml}</ul>
       <p><a href="${escapeHtml(opts.inviteUrl)}" style="display:inline-block;padding:12px 24px;background:#4f46e5;color:#fff;border-radius:6px;text-decoration:none;font-weight:600;">Accept invitation</a></p>
       <p style="color:#6b7280;font-size:12px;">This link works once and expires in ${opts.expiresInDays} days. Or sign in at <a href="${escapeHtml(siteUrl)}">${escapeHtml(siteUrl)}</a> and open Invites.</p>
+      ${opts.textsSettingsUrl ? textsPromptHtml(opts.textsSettingsUrl) : ''}
       <p style="color:#6b7280;font-size:12px;">If you did not expect this email, you can ignore it.</p>
     `.trim();
   const html = buildBrandedEmail({ title: `Invitation: ${names}`, bodyHtml });
@@ -110,6 +117,7 @@ export function renderSharingInviteEmail(opts: ISharingInviteEmail): IRenderedEm
     '',
     `Or sign in at ${siteUrl} and open Invites.`,
     '',
+    ...(opts.textsSettingsUrl ? [...textsPromptText(opts.textsSettingsUrl), ''] : []),
     'If you did not expect this email, you can ignore it.',
   ].join('\n');
   return { subject, text, html };

@@ -69,13 +69,16 @@ const DANA: ISharingPerson = {
 const asOwner = { userId: 'u-owner', email: 'owner@example.com' };
 const asDana = { userId: 'u-dana', email: 'dana@example.com' };
 
-/** What GET /settings returns for an account whose text switches are these. */
-function account(texts: boolean): Awaited<ReturnType<typeof settingsApi.load>> {
+/**
+ * What GET /settings returns for an account whose text switches are these. `number` gives the
+ * account a number even with texts off (a number without the opt-in).
+ */
+function account(texts: boolean, number = texts): Awaited<ReturnType<typeof settingsApi.load>> {
   return {
     profile: {
-      name: 'An Owner',
-      email: 'owner@example.com',
-      phone: texts ? '+15125550100' : '',
+      name: 'An Adult',
+      email: 'adult@example.com',
+      phone: number ? '+15125550100' : '',
       smsConsent: texts,
       oauthProviders: [],
     },
@@ -177,11 +180,11 @@ describe('MyChildAlertsCard', () => {
     const panel = await openAs('owner');
 
     await waitFor(() => expect(channel(panel, 'sms')).toBeDisabled());
-    const note = within(panel).getByTestId('family-alerts-owner-texts');
+    const note = within(panel).getByTestId('family-alerts-texts-settings');
     expect(note).toHaveTextContent(
       'Texts need your mobile number, the text opt-in and SMS turned on'
     );
-    expect(within(note).getByRole('link')).toHaveAttribute('href', '/dashboard/settings');
+    expect(within(note).getByRole('link')).toHaveAttribute('href', '/dashboard/settings#phone');
   });
 
   it('owner: with texts on in Settings, Text can be ticked', async () => {
@@ -189,7 +192,7 @@ describe('MyChildAlertsCard', () => {
 
     await waitFor(() => expect(settings.load).toHaveBeenCalled());
     expect(channel(panel, 'sms')).toBeEnabled();
-    expect(within(panel).queryByTestId('family-alerts-owner-texts')).not.toBeInTheDocument();
+    expect(within(panel).queryByTestId('family-alerts-texts-settings')).not.toBeInTheDocument();
   });
 
   it('owner: Silence keeps what was saved and turns every channel off, through the owner route', async () => {
@@ -215,7 +218,6 @@ describe('MyChildAlertsCard', () => {
 
   it('shared adult: saves their own row as a patch, every type sent as null', async () => {
     const panel = await openAs('member');
-    expect(settings.load).not.toHaveBeenCalled();
     expect(channel(panel, 'email')).toBeChecked();
     expect(channel(panel, 'push')).toBeChecked();
     expect(channel(panel, 'sms')).not.toBeChecked();
@@ -275,14 +277,57 @@ describe('MyChildAlertsCard', () => {
     expect(await screen.findByTestId('my-child-alerts-notice')).toHaveTextContent(/silenced/i);
   });
 
-  it('shared adult: Text before opting in says when texts start', async () => {
-    const panel = await openAs('member');
+  // A shared adult's texts follow their own account, as the owner's do.
+  describe('shared adult: texts follow their own account', () => {
+    it('with texts on in Settings, Text is shown as the server reads it and can be turned off', async () => {
+      const panel = await openAs('member', [
+        OWNER,
+        { ...DANA, alertChannels: ['email', 'push', 'sms'] },
+      ]);
 
-    fireEvent.click(channel(panel, 'sms'));
+      await waitFor(() => expect(settings.load).toHaveBeenCalled());
+      expect(channel(panel, 'sms')).toBeChecked();
+      expect(channel(panel, 'sms')).toBeEnabled();
+      expect(within(panel).queryByTestId('family-alerts-texts-settings')).not.toBeInTheDocument();
+      expect(panel).not.toHaveTextContent('opt in from the link');
 
-    expect(panel).toHaveTextContent(
-      'Texts start after you opt in from the link the inviter shared.'
-    );
+      fireEvent.click(channel(panel, 'sms'));
+      fireEvent.click(within(panel).getByTestId('family-alerts-save'));
+
+      await waitFor(() =>
+        expect(api.updatePerson).toHaveBeenCalledWith(
+          's-maya',
+          'dana@example.com',
+          expect.objectContaining({ alertChannels: ['email', 'push'] })
+        )
+      );
+    });
+
+    it('with a number but texts off in Settings, Text cannot be ticked and the page says why', async () => {
+      settings.load.mockResolvedValue(account(false, true));
+      const panel = await openAs('member');
+
+      await waitFor(() => expect(channel(panel, 'sms')).toBeDisabled());
+      const note = within(panel).getByTestId('family-alerts-texts-settings');
+      expect(within(note).getByRole('link')).toHaveAttribute('href', '/dashboard/settings#phone');
+    });
+
+    it('with no number in Settings and no opt-in on the row, it points to Settings', async () => {
+      settings.load.mockResolvedValue(account(false));
+      const panel = await openAs('member', [OWNER, { ...DANA, smsStatus: 'invited' }]);
+
+      await waitFor(() => expect(channel(panel, 'sms')).toBeDisabled());
+      expect(within(panel).getByTestId('family-alerts-texts-settings')).toBeInTheDocument();
+    });
+
+    it('with no number in Settings, an opt-in from the inviter\'s link still lets Text be ticked', async () => {
+      settings.load.mockResolvedValue(account(false));
+      const panel = await openAs('member', [OWNER, { ...DANA, smsStatus: 'opted_in' }]);
+
+      await waitFor(() => expect(settings.load).toHaveBeenCalled());
+      expect(channel(panel, 'sms')).toBeEnabled();
+      expect(within(panel).queryByTestId('family-alerts-texts-settings')).not.toBeInTheDocument();
+    });
   });
 
   it('digest with email off says push still comes, since there is no digest to wait for', async () => {

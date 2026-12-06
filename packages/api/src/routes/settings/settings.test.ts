@@ -279,6 +279,63 @@ describe('Settings API Routes', () => {
     );
   });
 
+  describe('"Not now" on the dashboard\'s texts card (dashboard.textsPromptDismissedAt)', () => {
+    const put = (body: string | object): request.Test =>
+      request(app).put('/api/settings').set('Authorization', `Bearer ${testToken}`).send(body);
+    const get = (): request.Test =>
+      request(app).get('/api/settings').set('Authorization', `Bearer ${testToken}`);
+    const AT = '2026-12-01T15:30:00.000Z';
+
+    it('is absent until the person says "Not now"', async () => {
+      const response = await get();
+      expect(response.status).toBe(200);
+      expect(response.body.dashboard).toEqual({ gradeDisplay: 'letter' });
+    });
+
+    it('keeps the time of "Not now", through other saves of the dashboard and the rest', async () => {
+      const saved = await put({ dashboard: { textsPromptDismissedAt: AT } });
+      expect(saved.status).toBe(200);
+      expect(saved.body.dashboard.textsPromptDismissedAt).toBe(AT);
+
+      await put({ dashboard: { gradeDisplay: 'score' } });
+      await put({ notifications: { sms: false } });
+
+      const after = (await get()).body.dashboard;
+      expect(after).toEqual({ gradeDisplay: 'score', textsPromptDismissedAt: AT });
+    });
+
+    it('keeps a time still to come as now', async () => {
+      const before = Date.now();
+      const saved = await put({
+        dashboard: { textsPromptDismissedAt: '2099-01-01T00:00:00.000Z' },
+      });
+      expect(saved.status).toBe(200);
+      const kept = Date.parse(saved.body.dashboard.textsPromptDismissedAt as string);
+      expect(kept).toBeGreaterThanOrEqual(before);
+      expect(kept).toBeLessThanOrEqual(Date.now());
+    });
+
+    it('is cleared by null', async () => {
+      await put({ dashboard: { textsPromptDismissedAt: AT } });
+      const cleared = await put({ dashboard: { textsPromptDismissedAt: null } });
+      expect(cleared.status).toBe(200);
+      expect((await get()).body.dashboard).toEqual({ gradeDisplay: 'letter' });
+    });
+
+    it.each(['yesterday', '', 1733000000000, true])(
+      'refuses %p, and saves nothing',
+      async (bad) => {
+        await put({ dashboard: { textsPromptDismissedAt: AT } });
+
+        const response = await put({ dashboard: { textsPromptDismissedAt: bad } });
+
+        expect(response.status).toBe(400);
+        expect(response.body.code).toBe('VALIDATION_ERROR');
+        expect((await get()).body.dashboard.textsPromptDismissedAt).toBe(AT);
+      }
+    );
+  });
+
   describe('PUT /api/settings/notifications', () => {
     it('should update only notification preferences', async () => {
       const updateData = {

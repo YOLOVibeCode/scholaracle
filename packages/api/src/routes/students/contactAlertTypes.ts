@@ -56,3 +56,14 @@ export function withDelivery<T extends { readonly delivery?: 'now' | 'digest' }>
   }
   return { ...row, delivery: patch };
 }
+
+/**
+ * `textsOff` on an adult's row (they left text out for this student while their account had
+ * texts on), as `sharedTextsOffAfterSave` decided it: kept as true, or not stored at all.
+ */
+export function withTextsOff<T extends { readonly textsOff?: boolean }>(row: T, off: boolean): T {
+  if (off) return { ...row, textsOff: true };
+  const copy: Record<string, unknown> = { ...row };
+  delete copy['textsOff'];
+  return copy as T;
+}

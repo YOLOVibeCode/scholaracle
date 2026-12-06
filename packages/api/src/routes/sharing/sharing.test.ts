@@ -642,6 +642,53 @@ describe('/api/sharing (S1)', () => {
     });
   });
 
+  describe('the texts paragraph in the invitation email', () => {
+    const SETTINGS = `${BASE_URL}/dashboard/settings#phone`;
+
+    it('asks an invitee who has no account yet', async () => {
+      const child = await createStudent('Casey');
+      expect((await invite({ email: NEWBIE, label: 'parent', studentIds: [child] })).status).toBe(
+        201
+      );
+      expect(mail.invites[0]!.textsSettingsUrl).toBe(SETTINGS);
+    });
+
+    it('asks an invitee whose account has no mobile number, and asks again on resend', async () => {
+      const child = await createStudent('Casey');
+      const inv = await invite({ email: STRANGER, label: 'parent', studentIds: [child] });
+      expect(mail.invites[0]!.textsSettingsUrl).toBe(SETTINGS);
+
+      await request(app)
+        .post(`/api/sharing/invites/${inv.body.inviteGroupId as string}/resend`)
+        .set('Authorization', `Bearer ${owner.token}`)
+        .expect(200);
+      expect(mail.invites).toHaveLength(2);
+      expect(mail.invites[1]!.textsSettingsUrl).toBe(SETTINGS);
+    });
+
+    it('says nothing about texts to an invitee whose texts are on', async () => {
+      await database.collection('users').updateOne(
+        { email: STRANGER },
+        {
+          $set: {
+            phone: '+15125550103',
+            smsConsent: true,
+            'preferences.notifications.sms': true,
+          },
+        }
+      );
+      const child = await createStudent('Casey');
+      const inv = await invite({ email: STRANGER, label: 'parent', studentIds: [child] });
+      expect(mail.invites[0]!.textsSettingsUrl).toBeUndefined();
+
+      await request(app)
+        .post(`/api/sharing/invites/${inv.body.inviteGroupId as string}/resend`)
+        .set('Authorization', `Bearer ${owner.token}`)
+        .expect(200);
+      expect(mail.invites[1]!.textsSettingsUrl).toBeUndefined();
+    });
+  });
+
   describe('POST /invites/resend-contact', () => {
     it('mints a single-student group for a legacy pending row, then behaves like resend; admin only', async () => {
       const ava = await createStudent('Ava');
@@ -954,7 +1001,7 @@ describe('/api/sharing (S1)', () => {
       });
     });
 
-    it('shows an owner text among their channels when their account has texts on, and only the owner', async () => {
+    it("shows text among each adult's channels when their own account has texts on", async () => {
       const ava = await createStudent('Ava');
       const christian = await createStudent('Christian');
       const inv = await invite({ email: JESSICA, label: 'parent', studentIds: [ava] });
@@ -996,8 +1043,9 @@ describe('/api/sharing (S1)', () => {
         Ava: ['email', 'sms'],
         Christian: ['push', 'sms'],
       });
-      // Another adult's channels are the ones on their row, whatever their account says.
-      expect(await channelsFor(jessica)).toEqual({ Ava: ['email', 'push'] });
+      // Another adult's texts follow their own account the same way: the accept-time email +
+      // push on their row does not turn texts off.
+      expect(await channelsFor(jessica)).toEqual({ Ava: ['email', 'push', 'sms'] });
 
       // Leaving text out now, with texts on, turns texts off for Christian alone.
       await request(app)

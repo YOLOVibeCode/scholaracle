@@ -5,7 +5,10 @@ import type { ISharingPerson, StudentAccess } from '@scholaracle/contracts';
 import { BellRing } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { ErrorDisplay } from '@/components/common';
-import { MyAlertsPanel } from '@/components/dashboard/sharing/MyAlertsPanel';
+import {
+  MyAlertsPanel,
+  type IAccountTextsView,
+} from '@/components/dashboard/sharing/MyAlertsPanel';
 import { sharingApi } from '@/lib/api/sharing';
 import { settingsApi } from '@/lib/api/settings';
 import type { ISessionUser } from '@/lib/auth/sessionUser';
@@ -44,12 +47,18 @@ function myRow(
   return people.find((p) => !p.isOwner && canEditOwnAlerts(p, viewer));
 }
 
-/** Whether the account sends texts now: what the owner's texts follow (the API's accountTextsOn). */
-async function loadOwnerTextsOn(): Promise<boolean | undefined> {
+/**
+ * Whether the signed-in account sends texts now (the API's accountTextsOn), and whether it has
+ * a number: the owner's texts and every other adult's follow their own account.
+ */
+async function loadMyTexts(): Promise<IAccountTextsView | undefined> {
   try {
     const s = await settingsApi.load();
     const phone = s.profile?.phone?.trim() ?? '';
-    return phone !== '' && s.profile?.smsConsent === true && s.notifications.sms === true;
+    return {
+      on: phone !== '' && s.profile?.smsConsent === true && s.notifications.sms === true,
+      hasNumber: phone !== '',
+    };
   } catch {
     return undefined;
   }
@@ -70,19 +79,17 @@ export function MyChildAlertsCard({
   const { data: people, isLoading, error, retry } = useAsyncData(fetchPeople, { retryCount: 1 });
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<INotice | null>(null);
-  const [ownerTextsOn, setOwnerTextsOn] = useState<boolean | undefined>(undefined);
-  const isOwner = access === 'owner';
+  const [myTexts, setMyTexts] = useState<IAccountTextsView | undefined>(undefined);
 
   useEffect(() => {
-    if (!isOwner) return;
     let isCurrent = true;
-    void loadOwnerTextsOn().then((on) => {
-      if (isCurrent) setOwnerTextsOn(on);
+    void loadMyTexts().then((texts) => {
+      if (isCurrent) setMyTexts(texts);
     });
     return () => {
       isCurrent = false;
     };
-  }, [isOwner]);
+  }, []);
 
   const me = myRow(people, access, viewer);
 
@@ -176,7 +183,7 @@ export function MyChildAlertsCard({
             key={JSON.stringify(draftFromPerson(me))}
             studentName={studentName}
             person={me}
-            ownerTextsOn={me.isOwner ? ownerTextsOn : undefined}
+            accountTexts={myTexts}
             saving={saving}
             onSave={(draft) => void save(draft)}
             onSilence={() => void silence()}
