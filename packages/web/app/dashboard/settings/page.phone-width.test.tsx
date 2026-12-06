@@ -62,7 +62,6 @@ describe('Settings on a narrow phone', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     (settingsApi.load as jest.Mock).mockResolvedValue(ACCOUNT);
-    (settingsApi.getNotificationHistory as jest.Mock).mockResolvedValue([]);
     (consentsApi.get as jest.Mock).mockResolvedValue({ serverAi: false });
   });
 

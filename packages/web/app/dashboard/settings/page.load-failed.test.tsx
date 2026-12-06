@@ -76,7 +76,6 @@ describe('Settings that could not be loaded', () => {
     jest.clearAllMocks();
     (settingsApi.load as jest.Mock).mockResolvedValue(SAVED);
     (settingsApi.update as jest.Mock).mockResolvedValue(true);
-    (settingsApi.getNotificationHistory as jest.Mock).mockResolvedValue([]);
     (consentsApi.get as jest.Mock).mockResolvedValue({ serverAi: true });
     (consentsApi.setServerAi as jest.Mock).mockResolvedValue({ serverAi: true });
   });

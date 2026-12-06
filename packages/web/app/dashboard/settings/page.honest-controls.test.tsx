@@ -85,7 +85,6 @@ describe('Settings: only controls that do something', () => {
     jest.clearAllMocks();
     (settingsApi.load as jest.Mock).mockResolvedValue(ACCOUNT);
     (settingsApi.update as jest.Mock).mockResolvedValue(true);
-    (settingsApi.getNotificationHistory as jest.Mock).mockResolvedValue([]);
     (consentsApi.get as jest.Mock).mockResolvedValue({ serverAi: false });
     (consentsApi.setServerAi as jest.Mock).mockResolvedValue({ serverAi: false });
   });
