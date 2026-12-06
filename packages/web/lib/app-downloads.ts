@@ -31,7 +31,13 @@ export const APP_DOWNLOADS: Readonly<Record<PhonePlatform, IAppDownload | null>>
     label: 'Get the iPhone app (beta)',
     hint: 'The iPhone and iPad app is in beta. The link opens TestFlight, Apple’s app for beta versions.',
   },
-  android: null,
+  android: {
+    // Play closed testing (alpha track, production API build). Google lets a phone join
+    // only when its Google account is on the testers list the account owner keeps.
+    url: 'https://play.google.com/apps/testing/com.scholarmancy.app',
+    label: 'Get the Android app (beta)',
+    hint: 'The Android app is in a closed beta on Google Play. The link works once the Google account on your phone has been added as a tester. Ask the family member who set up Scholarmancy.',
+  },
 };
 
 /** What to say where a platform has no download. */
