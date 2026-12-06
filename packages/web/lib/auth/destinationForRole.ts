@@ -1,3 +1,5 @@
+import { isSafeRelativePath } from '@scholaracle/contracts';
+
 export type AuthRole = 'parent' | 'student';
 
 const AUTH_ROUTES = ['/login', '/register', '/forgot-password', '/reset-password'];
@@ -8,10 +10,6 @@ function isStudioPath(pathname: string): boolean {
 
 function isDashboardPath(pathname: string): boolean {
   return pathname === '/dashboard' || pathname.startsWith('/dashboard/');
-}
-
-function isSafeInternalPath(path: string): boolean {
-  return path.startsWith('/') && !path.startsWith('//') && !path.startsWith('/\\');
 }
 
 /**
@@ -37,20 +35,24 @@ export function destinationForRole(role: AuthRole | undefined, pathname: string)
   return null;
 }
 
-/** Post-login navigation: honor safe redirects that match the user's role. */
+/**
+ * Post-login navigation: honor safe redirects that match the user's role. A redirect is used only
+ * when it is a path on this site (`isSafeRelativePath`: no other host, scheme, backslash, control
+ * character or dot segment); anything else lands on the role's home.
+ */
 export function postLoginDestination(
   role: AuthRole | undefined,
   redirectTo: string | null
 ): string {
   if (role === 'student') {
-    if (redirectTo && isSafeInternalPath(redirectTo) && isStudioPath(redirectTo)) {
+    if (redirectTo && isSafeRelativePath(redirectTo) && isStudioPath(redirectTo)) {
       return redirectTo;
     }
     return '/studio';
   }
   if (
     redirectTo &&
-    isSafeInternalPath(redirectTo) &&
+    isSafeRelativePath(redirectTo) &&
     !isStudioPath(redirectTo) &&
     !AUTH_ROUTES.includes(redirectTo)
   ) {

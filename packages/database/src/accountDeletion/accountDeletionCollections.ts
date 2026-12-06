@@ -13,9 +13,14 @@ export const ACCOUNT_DELETION_AUDIT_COLLECTION = 'account_deletion_audits';
 export type UserScopedDeletionTarget = {
   readonly name: string;
   readonly userIdAsObjectId?: boolean;
+  /** The field that holds the user id, when it is not `userId`. */
+  readonly userIdField?: string;
 };
 
-/** Hard-deleted by `{ userId }` (string or ObjectId when userIdAsObjectId). */
+/**
+ * Hard-deleted by `{ userId }` (string or ObjectId when userIdAsObjectId), or by the field
+ * `userIdField` names.
+ */
 export const USER_SCOPED_DELETION_TARGETS: readonly UserScopedDeletionTarget[] = [
   { name: 'slc_assignments' },
   { name: 'slc_courses' },
@@ -69,6 +74,9 @@ export const USER_SCOPED_DELETION_TARGETS: readonly UserScopedDeletionTarget[] =
   { name: 'password_reset_tokens', userIdAsObjectId: true },
   { name: 'email_transfer_confirmations' },
   { name: 'magic_login_tokens', userIdAsObjectId: true },
+  // Short links in texts sent to this person. Links sent to others about the same children
+  // go with those people's accounts, or expire after 30 days.
+  { name: 'short_links', userIdAsObjectId: true, userIdField: 'recipientUserId' },
 ] as const;
 
 /** Hard-deleted by `{ studentId }` (the student's Mongo id, as a string or an ObjectId). */
