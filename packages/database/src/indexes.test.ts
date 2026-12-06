@@ -52,6 +52,13 @@ describe('createIndexes', () => {
     expect(ttl?.expireAfterSeconds).toBe(60 * 60);
   });
 
+  it('gives short links a unique code, a TTL on expiresAt and a recipient index', async () => {
+    const indexes = await indexesOf('short_links');
+    expect(indexes.find((i) => i.key['code'] === 1)?.unique).toBe(true);
+    expect(indexes.find((i) => i.key['expiresAt'] === 1)?.expireAfterSeconds).toBe(0);
+    expect(indexes.find((i) => i.key['recipientUserId'] === 1)).toBeDefined();
+  });
+
   it('is idempotent', async () => {
     await expect(createIndexes(database)).resolves.toBeUndefined();
   });

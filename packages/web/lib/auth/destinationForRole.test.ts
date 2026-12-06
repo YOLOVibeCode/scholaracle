@@ -57,4 +57,22 @@ describe('postLoginDestination', () => {
   it('rejects protocol-relative redirects', () => {
     expect(postLoginDestination('parent', '//evil.example')).toBe('/dashboard');
   });
+
+  it.each([
+    ['an absolute URL', 'https://evil.example/dashboard'],
+    ['javascript:', 'javascript:alert(1)'],
+    ['a leading backslash', '/\\evil.example'],
+    ['a backslash later on', '/dashboard\\..\\evil'],
+    ['a tab browsers would drop', '/\t/evil.example'],
+    ['a newline browsers would drop', '/\n/evil.example'],
+    ['a dot-dot segment', '/dashboard/../admin'],
+  ])('rejects a redirect that is %s', (_label, redirect) => {
+    expect(postLoginDestination('parent', redirect)).toBe('/dashboard');
+    expect(postLoginDestination('student', redirect)).toBe('/studio');
+  });
+
+  it('keeps the query and fragment of a link from a text', () => {
+    const target = '/dashboard/students/abc?board=needs_attention#action-board';
+    expect(postLoginDestination('parent', target)).toBe(target);
+  });
 });

@@ -86,6 +86,7 @@ import { communicationsWebhooksRouter } from './routes/webhooks/communications';
 import { noctusoftWebhookRouter } from './routes/webhooks/noctusoft';
 import { twilioWebhookRouter } from './routes/webhooks/twilio';
 import { smsOptInRouter } from './routes/sms/smsOptIn';
+import { shortLinksRouter } from './routes/shortLinks/shortLinks';
 import { billingRouter } from './routes/billing';
 import {
   NoctusoftStoreClient,
@@ -536,6 +537,8 @@ export function createApp(config: IServerConfig = {}, database?: Db): Express {
     );
     // Public: a co-parent opts in to texts themselves from a link the inviting parent shares.
     app.use('/api/sms/optin', smsOptInRouter({ database, guardedSmsSender }));
+    // Public, rate-limited: where a tap on a short link in a text goes (the web's /s/<code>).
+    app.use('/api/short-links', shortLinksRouter({ database, baseUrl }));
     app.use(
       '/api/studio',
       authMiddleware(authService),

@@ -27,3 +27,29 @@ describe('rateLimitMiddleware', () => {
     expect(String(res.body.error ?? '')).toMatch(/rate limit/i);
   });
 });
+
+describe('MemoryRateLimiter', () => {
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('drops ended windows once it holds many keys, so made-up addresses cannot grow it forever', () => {
+    jest.useFakeTimers();
+    const limiter = new MemoryRateLimiter();
+    for (let i = 0; i <= 10_000; i += 1) {
+      limiter.consume(`ip-${i}`, 1_000, 5);
+    }
+    expect(limiter.size).toBe(10_001);
+
+    jest.advanceTimersByTime(1_001);
+    limiter.consume('ip-new', 1_000, 5);
+    expect(limiter.size).toBe(1);
+  });
+
+  it('keeps counting a key whose window has not ended', () => {
+    const limiter = new MemoryRateLimiter();
+    expect(limiter.consume('ip', 60_000, 2).allowed).toBe(true);
+    expect(limiter.consume('ip', 60_000, 2).allowed).toBe(true);
+    expect(limiter.consume('ip', 60_000, 2).allowed).toBe(false);
+  });
+});

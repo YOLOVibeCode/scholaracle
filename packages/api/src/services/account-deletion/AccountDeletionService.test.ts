@@ -159,10 +159,11 @@ async function seedHouseholdRow(db: Db, userId: string, studentId: string): Prom
   const now = new Date();
 
   for (const target of USER_SCOPED_DELETION_TARGETS) {
+    const field = target.userIdField ?? 'userId';
     const base =
       target.userIdAsObjectId === true
-        ? { userId: userOid, createdAt: now }
-        : { userId, createdAt: now };
+        ? { [field]: userOid, createdAt: now }
+        : { [field]: userId, createdAt: now };
     await db.collection(target.name).insertOne({ ...base, kind: `seed-${target.name}` });
   }
 
@@ -258,12 +259,13 @@ describe('AccountDeletionService', () => {
     await service.deleteParentAccount(userId);
 
     for (const target of USER_SCOPED_DELETION_TARGETS) {
+      const field = target.userIdField ?? 'userId';
       const filter =
         target.userIdAsObjectId === true
-          ? { userId: { $in: [userId, new ObjectId(userId)] } }
-          : { userId };
+          ? { [field]: { $in: [userId, new ObjectId(userId)] } }
+          : { [field]: userId };
       const count = await database.collection(target.name).countDocuments(filter);
-      expect(count).toBe(0);
+      expect({ name: target.name, count }).toEqual({ name: target.name, count: 0 });
     }
 
     const jobCount = await database.collection(EXTRA_USER_SCOPED_JOB_FILTER).countDocuments({
