@@ -102,3 +102,15 @@ describe('Sidebar — Send feedback', () => {
     await waitFor(() => expect(screen.queryByTestId('sidebar-send-feedback')).toBeNull());
   });
 });
+
+describe('Sidebar — Messages', () => {
+  it('has Messages where Email History was, and no Email History', () => {
+    setWidth(1280);
+    renderSidebar();
+
+    expect(screen.getByTestId('sidebar-messages')).toHaveAttribute('href', '/dashboard/messages');
+    expect(screen.getByTestId('sidebar-messages')).toHaveTextContent('Messages');
+    expect(screen.queryByTestId('sidebar-email-history')).not.toBeInTheDocument();
+    expect(screen.queryByText('Email History')).not.toBeInTheDocument();
+  });
+});

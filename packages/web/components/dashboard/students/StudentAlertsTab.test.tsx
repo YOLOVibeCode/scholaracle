@@ -17,6 +17,13 @@ jest.mock('./MyChildAlertsCard', () => ({
     </div>
   ),
 }));
+jest.mock('./RecentMessagesCard', () => ({
+  RecentMessagesCard: ({ studentId, studentName }: { studentId: string; studentName: string }) => (
+    <div data-testid="recent-messages-card">
+      {studentName} · {studentId}
+    </div>
+  ),
+}));
 
 describe('StudentAlertsTab', () => {
   beforeEach(() => {
@@ -38,6 +45,24 @@ describe('StudentAlertsTab', () => {
     expect(screen.queryByTestId('alert-overrides-card')).not.toBeInTheDocument();
     expect(screen.queryByText(/custom settings/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/threshold/i)).not.toBeInTheDocument();
+  });
+
+  it('puts the messages about the child sent to the viewer under "How you hear", above the alerts', async () => {
+    render(
+      <StudentAlertsTab
+        studentId="s-maya"
+        studentName="Maya"
+        access="viewer"
+        viewer={{ userId: 'u-1', email: 'a@example.com' }}
+      />
+    );
+
+    const howYouHear = screen.getByTestId('my-child-alerts-card');
+    const messages = screen.getByTestId('recent-messages-card');
+    const alerts = await screen.findByTestId('empty-alerts');
+    expect(messages).toHaveTextContent('Maya · s-maya');
+    expect(howYouHear.compareDocumentPosition(messages) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(messages.compareDocumentPosition(alerts) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('waits for the viewer’s access before showing their alert settings', async () => {

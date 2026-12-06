@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { ScholarmancyLogo } from '@/components/brand/ScholarmancyLogo';
 import { usePathname } from 'next/navigation';
-import { Home, BookOpen, Bell, Settings, GraduationCap, Calendar, CreditCard, LayoutDashboard, Plug, UserCircle, ListTodo, Mail, CheckSquare, MessageSquare } from 'lucide-react';
+import { Home, BookOpen, Bell, Settings, GraduationCap, Calendar, CreditCard, LayoutDashboard, Plug, UserCircle, ListTodo, Mail, CheckSquare, MessageSquare, Inbox } from 'lucide-react';
 import { useStudentView } from '@/lib/contexts/StudentViewContext';
 import { openFeedback } from '@/lib/feedback/feedback';
 import { useFeedbackInMenu } from '@/lib/feedback/useFeedbackInMenu';
@@ -30,7 +30,7 @@ const parentMenuItems = [
   { title: 'Sources', url: '/dashboard/sources', icon: Plug },
   { title: 'Billing', url: '/dashboard/billing', icon: CreditCard },
   { title: 'Account', url: '/dashboard/account', icon: UserCircle },
-  { title: 'Email History', url: '/dashboard/email-history', icon: Mail },
+  { title: 'Messages', url: '/dashboard/messages', icon: Inbox },
   { title: 'Settings', url: '/dashboard/settings', icon: Settings },
 ];
 

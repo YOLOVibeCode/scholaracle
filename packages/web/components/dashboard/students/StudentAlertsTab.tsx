@@ -9,6 +9,7 @@ import { studentsApi, type IStudentAlert } from '@/lib/api/students';
 import type { ISessionUser } from '@/lib/auth/sessionUser';
 import { Badge } from '@/components/ui/badge';
 import { MyChildAlertsCard } from './MyChildAlertsCard';
+import { RecentMessagesCard } from './RecentMessagesCard';
 
 const severityColors: Record<string, string> = {
   critical: 'bg-red-100 text-red-800 dark:bg-red-900/20 dark:text-red-200',
@@ -28,7 +29,8 @@ export interface StudentAlertsTabProps {
 
 /**
  * A child's Alerts tab: how the signed-in adult hears about this child (their own settings,
- * owner or shared adult alike), then the child's recent alerts.
+ * owner or shared adult alike), the latest messages about the child sent to them, then the
+ * child's recent alerts.
  */
 export function StudentAlertsTab({ studentId, studentName, access, viewer }: StudentAlertsTabProps) {
   const [alerts, setAlerts] = useState<readonly IStudentAlert[]>([]);
@@ -61,6 +63,8 @@ export function StudentAlertsTab({ studentId, studentName, access, viewer }: Stu
           viewer={viewer}
         />
       )}
+
+      <RecentMessagesCard studentId={studentId} studentName={studentName} />
 
       <div>
         <h3 className="text-lg font-semibold mb-2">Recent alerts</h3>

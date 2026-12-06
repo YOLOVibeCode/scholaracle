@@ -116,21 +116,6 @@ export interface IHolidaySuggestion {
   readonly suggestion: string;
 }
 
-export interface INotificationHistoryItem {
-  readonly id: string;
-  readonly channel: string;
-  readonly type: string;
-  readonly subject?: string;
-  readonly status: string;
-  readonly recipientEmail?: string;
-  readonly recipientPhone?: string;
-  readonly sentAt?: string;
-  readonly failedAt?: string;
-  readonly failureReason?: string;
-  readonly templateName?: string;
-  readonly createdAt: string;
-}
-
 export interface IUserSettingsResponse extends IUserSettings {
   readonly profile?: {
     readonly name: string;
@@ -242,20 +227,6 @@ export const settingsApi = {
       return res ?? null;
     } catch {
       return null;
-    }
-  },
-
-  /**
-   * Fetch the user's notification/communication history (most recent 50).
-   */
-  async getNotificationHistory(): Promise<INotificationHistoryItem[]> {
-    try {
-      const res = await apiClient.get<{ success: boolean; data: INotificationHistoryItem[] }>(
-        '/settings/notification-history'
-      );
-      return res.data ?? [];
-    } catch {
-      return [];
     }
   },
 
