@@ -53,6 +53,11 @@ export interface IAlertThresholds {
 /** Dashboard UI preferences (synced across devices). */
 export interface IDashboardSettings {
   readonly gradeDisplay?: 'letter' | 'score';
+  /**
+   * ISO time of the last "Not now" on the "Get a text each school day" card. A PUT with null
+   * clears it.
+   */
+  readonly textsPromptDismissedAt?: string | null;
 }
 
 export interface IUserSettings {

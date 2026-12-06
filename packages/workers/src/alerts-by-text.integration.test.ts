@@ -44,6 +44,8 @@ const OWNER_PHONE = '+15125550100';
 /** The history keeps a number only in this form. */
 const OWNER_PHONE_MASKED = '+1***0100';
 const COPARENT_PHONE = '+15125550111';
+/** The number on the other adult's own account, when the test gives it one. */
+const COPARENT_ACCOUNT_PHONE = '+15125550112';
 const WEB = 'https://scholarmancy.com';
 const TAIL = `Details: ${WEB}/alerts Reply STOP to opt out.`;
 /**
@@ -86,8 +88,16 @@ interface IHouseholdOptions {
   /** Consent for the owner's number: on record (default), never given, or withdrawn (STOP). */
   readonly consent?: 'given' | 'none' | 'withdrawn';
   readonly quietHours?: { readonly start: string; readonly end: string };
-  /** A second adult who follows the student, with their own number and channels. */
-  readonly coparent?: { readonly channels: readonly string[] };
+  /**
+   * A second adult who follows the student: the channels on their row (which holds their
+   * number, opted in through the inviter's link), and their own account. By default the
+   * account has no number, as for an adult who joined by an invitation link; `account` gives
+   * it COPARENT_ACCOUNT_PHONE and these switches.
+   */
+  readonly coparent?: {
+    readonly channels: readonly string[];
+    readonly account?: { readonly optIn: boolean; readonly textSwitch: boolean };
+  };
   /** How many assignments the student's portal lists as missing. Default: two. */
   readonly missing?: number;
 }
@@ -224,9 +234,13 @@ describe('alerts by text', () => {
       .collection('users')
       .insertOne(account(ownerId, `owner-${ownerId.toString()}@example.com`, OWNER_PHONE, options));
     if (options.coparent !== undefined) {
-      await db
-        .collection('users')
-        .insertOne(account(coparentId, coparentEmail, COPARENT_PHONE, options));
+      const own = options.coparent.account;
+      await db.collection('users').insertOne(
+        account(coparentId, coparentEmail, own === undefined ? '' : COPARENT_ACCOUNT_PHONE, {
+          ...options,
+          ...(own !== undefined ? { account: own } : {}),
+        })
+      );
     }
     await db.collection('students').insertOne({
       _id: studentId,
@@ -288,6 +302,8 @@ describe('alerts by text', () => {
       await consents.recordOptOut(OWNER_PHONE, SCHOLARMANCY_SMS_PURPOSE);
     }
     if (options.coparent !== undefined) await optIn(COPARENT_PHONE);
+    // What Settings records when the other adult ticks the opt-in for their own number.
+    if (options.coparent?.account?.optIn === true) await optIn(COPARENT_ACCOUNT_PHONE);
     return {
       ownerId: ownerId.toString(),
       studentId: studentId.toString(),
@@ -664,8 +680,8 @@ describe('alerts by text', () => {
     );
 
     it('texts each adult who chose text on their own number, under their own account', async () => {
-      // The owner has texts off. The other adult opted in through their link and chose text
-      // on their row: that is what counts for them, not a switch on anybody's account.
+      // The owner has texts off. The other adult, with no number on their own account, opted
+      // in through their link and chose text on their row: that is what counts for them.
       const home = await household({
         dailyDigest: false,
         account: { textSwitch: false },
@@ -682,6 +698,38 @@ describe('alerts by text', () => {
       await service.deliverOne(jobs[0]!.payload, NotificationChannel.SMS);
       expect(relayRequests.map((request) => request.to)).toEqual([COPARENT_PHONE]);
       expect((await history()).map((row) => row['userId'])).toEqual([home.coparentId]);
+    });
+
+    // The other adult's texts follow their own account, the same rule as the owner's.
+    it("texts the other adult at their own account's number when their account has texts on, though their row never chose text", async () => {
+      const home = await household({
+        dailyDigest: false,
+        account: { textSwitch: false },
+        coparent: { channels: ['email', 'push'], account: { optIn: true, textSwitch: true } },
+      });
+      const { service } = serviceWithKey();
+
+      await raise(service, gradeDrop(home.studentId));
+
+      const jobs = await textJobs();
+      expect(jobs.map((job) => [job.payload.userId, job.payload.recipientUserId])).toEqual([
+        [COPARENT_ACCOUNT_PHONE, home.coparentId],
+      ]);
+      await service.deliverOne(jobs[0]!.payload, NotificationChannel.SMS);
+      expect(relayRequests.map((request) => request.to)).toEqual([COPARENT_ACCOUNT_PHONE]);
+    });
+
+    it('does not text the other adult when their account has a number with texts off, whatever the row says', async () => {
+      const home = await household({
+        dailyDigest: false,
+        account: { textSwitch: false },
+        coparent: { channels: ['sms'], account: { optIn: true, textSwitch: false } },
+      });
+      const { service } = serviceWithKey();
+
+      await raise(service, gradeDrop(home.studentId));
+
+      expect(await textJobs()).toEqual([]);
     });
 
     it('tells the relay "dev" anywhere but production, and logs what the relay kept as a preview', async () => {

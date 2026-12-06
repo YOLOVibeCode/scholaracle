@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { X, Plus, GraduationCap, Plug, UserPlus } from 'lucide-react';
 import { dashboardApi, type IDashboardStats } from '@/lib/api/dashboard';
 import { studentsApi } from '@/lib/api/students';
-import { settingsApi } from '@/lib/api/settings';
+import { settingsApi, type IUserSettingsResponse } from '@/lib/api/settings';
 import { canManagePeople } from '@/lib/sharing/access';
 import { useAsyncData } from '@/lib/hooks';
 import { ErrorDisplay, LoadingSkeleton } from '@/components/common';
@@ -15,6 +15,7 @@ import { HouseholdActionBoards } from '@/components/dashboard/HouseholdActionBoa
 import { AddStudentWizard } from '@/components/dashboard/AddStudentWizard';
 import { SetPasswordBanner } from '@/components/dashboard/SetPasswordBanner';
 import { PendingInvitesBanner } from '@/components/dashboard/sharing/PendingInvitesBanner';
+import { TextsPromptCard } from '@/components/dashboard/TextsPromptCard';
 import { ShareDialog } from '@/components/dashboard/sharing/ShareDialog';
 import type { GradeDisplayMode } from '@/components/dashboard/StudentGradePanel';
 
@@ -23,10 +24,13 @@ export default function DashboardPage() {
   const [gradeDisplayMode, setGradeDisplayMode] = useState<GradeDisplayMode>('letter');
   const [wizardOpen, setWizardOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  // The account's settings: the grade display, and whether to ask for a mobile number.
+  const [settings, setSettings] = useState<IUserSettingsResponse | null>(null);
 
   useEffect(() => {
-    void settingsApi.get().then((settings) => {
-      const mode = settings.dashboard?.gradeDisplay ?? 'letter';
+    void settingsApi.get().then((loaded) => {
+      setSettings(loaded);
+      const mode = loaded.dashboard?.gradeDisplay ?? 'letter';
       setGradeDisplayMode(mode as GradeDisplayMode);
     });
   }, []);
@@ -78,6 +82,10 @@ export default function DashboardPage() {
 
       <SetPasswordBanner />
       <PendingInvitesBanner />
+      <TextsPromptCard
+        settings={settings}
+        followsChildren={(studentsAndGrades?.students.length ?? 0) > 0}
+      />
 
       {showOnboardingBanner && (
         <Card

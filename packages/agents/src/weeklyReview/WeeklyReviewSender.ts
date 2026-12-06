@@ -12,8 +12,11 @@ import {
 import {
   Student,
   UserRepository,
+  accountTexts,
   accountTextsOn,
   effectiveOwnerAlertPrefs,
+  effectiveSharedAlertPrefs,
+  sharedTextNumber,
   type IStudentData,
 } from '@scholaracle/database';
 import { WeekGuide } from '@scholaracle/studio-core';
@@ -434,11 +437,20 @@ export class WeeklyReviewSender {
     }
     for (const adult of student.sharedWith) {
       if (adult.status !== 'accepted' || adult.weeklyReviewCopy !== true) continue;
+      // Their texts follow their own account, as the owner's do (`effectiveSharedAlertPrefs`).
+      const user =
+        adult.userId !== undefined && adult.userId !== ''
+          ? await users.findById(adult.userId).catch(() => null)
+          : null;
+      const account = user === null ? undefined : accountTexts(user);
       adults.push({
         email: adult.email,
-        phone: adult.phone,
+        phone: sharedTextNumber(adult, account),
         userId: adult.userId,
-        channels: adult.alertChannels ?? ['email'],
+        channels: effectiveSharedAlertPrefs(
+          { ...adult, alertChannels: adult.alertChannels ?? ['email'] },
+          account
+        ).alertChannels,
       });
     }
     const copy = buildParentWeeklyReviewCopy(ctx);

@@ -8,12 +8,17 @@ import type { ReactNode } from 'react';
 import { render, screen } from '@testing-library/react';
 import DashboardLayout from './layout';
 
+const mockPush = jest.fn();
+const mockSession: { token: string | null; pathname: string } = {
+  token: 'signed-in',
+  pathname: '/dashboard',
+};
 jest.mock('next/navigation', () => ({
-  useRouter: () => ({ push: jest.fn() }),
-  usePathname: () => '/dashboard',
+  useRouter: () => ({ push: mockPush }),
+  usePathname: () => mockSession.pathname,
 }));
 jest.mock('@/lib/api/auth', () => ({
-  authApi: { initialize: jest.fn(), getToken: () => 'signed-in', logout: jest.fn() },
+  authApi: { initialize: jest.fn(), getToken: () => mockSession.token, logout: jest.fn() },
 }));
 jest.mock('@/components/ui/sidebar', () => ({
   SidebarProvider: ({ children }: { children: ReactNode }) => <div>{children}</div>,
@@ -45,5 +50,48 @@ describe('DashboardLayout', () => {
     expect(column.contains(screen.getByTestId('button-logout'))).toBe(true);
     expect(column.contains(screen.getByTestId('page'))).toBe(true);
     expect(column.contains(screen.getByTestId('sidebar'))).toBe(false);
+  });
+
+  describe('signed out', () => {
+    afterEach(() => {
+      mockSession.token = 'signed-in';
+      mockSession.pathname = '/dashboard';
+      mockPush.mockClear();
+      window.history.replaceState(null, '', '/');
+    });
+
+    // An email links to /dashboard/settings#phone. Signed out, the person signs in first and
+    // then lands on the number and the opt-in, not at the top of Settings.
+    it('sends them to sign in and back to the same section of the page', () => {
+      mockSession.token = null;
+      mockSession.pathname = '/dashboard/settings';
+      window.history.replaceState(null, '', '/dashboard/settings#phone');
+
+      render(
+        <DashboardLayout>
+          <p>page</p>
+        </DashboardLayout>
+      );
+
+      expect(mockPush).toHaveBeenCalledWith(
+        `/login?redirect=${encodeURIComponent('/dashboard/settings#phone')}`
+      );
+    });
+
+    it('keeps the query too', () => {
+      mockSession.token = null;
+      mockSession.pathname = '/dashboard/messages';
+      window.history.replaceState(null, '', '/dashboard/messages?channel=sms');
+
+      render(
+        <DashboardLayout>
+          <p>page</p>
+        </DashboardLayout>
+      );
+
+      expect(mockPush).toHaveBeenCalledWith(
+        `/login?redirect=${encodeURIComponent('/dashboard/messages?channel=sms')}`
+      );
+    });
   });
 });

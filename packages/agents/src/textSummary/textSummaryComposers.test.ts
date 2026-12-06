@@ -134,8 +134,9 @@ describe('texted summaries', () => {
     };
     await db.collection('users').insertMany([
       account(ownerId, OWNER_PHONE, true),
-      // The other adult's own account has texts off: their row for the child decides.
-      account(adultId, ADULT_PHONE, false),
+      // The other adult's own account has no number: their row for the child decides (they
+      // opted in from the inviter's link, on the row's number).
+      account(adultId, '', false),
       account(strangerId, '+15125550122', true),
     ]);
     const now = new Date();
@@ -299,6 +300,99 @@ describe('texted summaries', () => {
       expect(summary.phone).toBe(ADULT_PHONE);
       expect(summary.studentIds).toEqual([family.kit]);
       expect(summary.text.body).toBe(`Scholarmancy: Kit 3 missing. ${TAIL}`);
+    });
+
+    // An adult a child is shared with: texts follow their own account, as the owner's do.
+    describe("the other adult's texts follow their own account", () => {
+      const ACCOUNT_PHONE = '+15125550133';
+
+      /** The other adult's account gets a number, the opt-in and the SMS switch. */
+      async function adultTurnsTextsOn(): Promise<void> {
+        await db.collection('users').updateOne(
+          { _id: new ObjectId(family.adult) },
+          {
+            $set: {
+              phone: ACCOUNT_PHONE,
+              smsConsent: true,
+              'preferences.notifications.sms': true,
+            },
+          }
+        );
+        await new SmsConsentRepository(db).recordOptIn({
+          phoneE164: ACCOUNT_PHONE,
+          purpose: SCHOLARMANCY_SMS_PURPOSE,
+          consentTextVersion: 'test',
+          source: '/dashboard/settings',
+        });
+      }
+
+      /** Shares Lou with the other adult too, as accepting an invitation writes the row. */
+      async function shareLou(fields: Record<string, unknown> = {}): Promise<void> {
+        const now = new Date();
+        await db.collection('students').updateOne(
+          { _id: new ObjectId(family.lou) },
+          {
+            $set: {
+              sharedWith: [
+                {
+                  userId: family.adult,
+                  email: `${family.adult}@example.com`,
+                  role: 'parent',
+                  status: 'accepted',
+                  invitedAt: now,
+                  acceptedAt: now,
+                  receiveAlerts: true,
+                  alertChannels: ['email', 'push'],
+                  ...fields,
+                },
+              ],
+            },
+          }
+        );
+      }
+
+      it('includes every child shared with them, at their account number, though the row never chose text', async () => {
+        await adultTurnsTextsOn();
+        await shareLou();
+
+        const summary = await composer().compose(family.adult, SINCE, NOW);
+
+        if (summary.outcome !== 'ready') throw new Error('no summary');
+        expect(summary.phone).toBe(ACCOUNT_PHONE);
+        expect(summary.studentIds).toEqual([family.kit, family.lou]);
+        expect(summary.text.body).toBe(`Scholarmancy: Kit 3 missing, Lou 1. ${TAIL}`);
+      });
+
+      it('leaves out only the child they turned texts off for', async () => {
+        await adultTurnsTextsOn();
+        await shareLou({ textsOff: true });
+
+        const children = await textSummaryChildrenOf(db, family.adult);
+
+        expect(children.map((c) => [c.student._id?.toHexString(), c.phone])).toEqual([
+          [family.kit, ACCOUNT_PHONE],
+        ]);
+      });
+
+      it('has nothing for them when their account has a number with texts off, even with an old row number', async () => {
+        await db
+          .collection('users')
+          .updateOne({ _id: new ObjectId(family.adult) }, { $set: { phone: ACCOUNT_PHONE } });
+        await shareLou({ phone: '+15125550134', alertChannels: ['email', 'sms'] });
+
+        expect(await composer().compose(family.adult, SINCE, NOW)).toEqual({ outcome: 'no_texts' });
+      });
+
+      it("leaves the owner's summary as it was", async () => {
+        await adultTurnsTextsOn();
+        await shareLou();
+
+        const summary = await composer().compose(family.owner, SINCE, NOW);
+
+        if (summary.outcome !== 'ready') throw new Error('no summary');
+        expect(summary.phone).toBe(OWNER_PHONE);
+        expect(summary.studentIds).toEqual([family.kit, family.lou]);
+      });
     });
 
     it('leaves out a child whose missing work the person does not want', async () => {

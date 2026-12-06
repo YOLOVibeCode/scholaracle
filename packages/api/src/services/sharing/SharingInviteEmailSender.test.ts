@@ -5,6 +5,7 @@ import {
   renderSharingInviteEmail,
   renderSharingLeftEmail,
 } from './SharingInviteEmailSender';
+import { TEXTS_PROMPT_SENTENCE, textsPromptHtml } from '../textsPrompt';
 
 const RAW_TOKEN = 'tok_3f9a-SECRET-base64url';
 const INVITE = {
@@ -65,6 +66,36 @@ describe('renderSharingInviteEmail', () => {
     expect(joinNames(['Amy', 'Cornelius'])).toBe('Amy and Cornelius');
     expect(joinNames(['Amy', 'Cornelius', 'Graham'])).toBe('Amy, Cornelius and Graham');
     expect(joinNames([])).toBe('a student');
+  });
+});
+
+describe('renderSharingInviteEmail: the texts paragraph', () => {
+  const INVITEE = {
+    to: 'sam@example.com',
+    recipientName: 'Sam',
+    inviterName: 'Pat Example',
+    studentNames: ['Casey', 'Riley'],
+    inviteUrl: `https://scholarmancy.com/magic?token=${RAW_TOKEN}`,
+    baseUrl: 'https://scholarmancy.com',
+    expiresInDays: 7,
+  };
+  const SETTINGS = 'https://scholarmancy.com/dashboard/settings#phone';
+
+  it('asks an invitee without texts on to add a number, linking to Settings at the phone', () => {
+    const { html, text } = renderSharingInviteEmail({ ...INVITEE, textsSettingsUrl: SETTINGS });
+    expect(html).toContain(textsPromptHtml(SETTINGS));
+    expect(text).toContain(`${TEXTS_PROMPT_SENTENCE}\n${SETTINGS}\n`);
+    // One accept button still, and no app-store promises.
+    expect(html.match(/Accept invitation/g)).toHaveLength(1);
+    expect(html).not.toMatch(/App Store|Google Play|apps\.apple|play\.google/i);
+    expect(html.indexOf('turn on texts')).toBeLessThan(html.indexOf('you can ignore it'));
+    expect(text.indexOf('turn on texts')).toBeLessThan(text.indexOf('you can ignore it'));
+  });
+
+  it('says nothing about texts when they are already on (no link given)', () => {
+    const { html, text } = renderSharingInviteEmail(INVITEE);
+    expect(html).not.toMatch(/text each school day|mobile number|settings#phone/);
+    expect(text).not.toMatch(/text each school day|mobile number|settings#phone/);
   });
 });
 
