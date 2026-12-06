@@ -98,11 +98,14 @@ describe('MagicPage', () => {
     );
   });
 
-  it('on an Android phone without the app, offers the web sign-in and no download', () => {
+  it('on an Android phone without the app, offers the Play beta and the web sign-in', () => {
     setUserAgent(ANDROID);
     renderAndWaitForFallback();
 
-    expect(screen.queryByTestId('link-magic-get-app')).not.toBeInTheDocument();
+    expect(screen.getByTestId('link-magic-get-app')).toHaveAttribute(
+      'href',
+      APP_DOWNLOADS.android?.url
+    );
     expect(screen.getByTestId('link-magic-continue-web')).toHaveAttribute(
       'href',
       '/login?magic=tok-123'
