@@ -5,7 +5,11 @@ import {
   effectiveOwnerAlertPrefs,
   effectiveSharedAlertPrefs,
   ownerTextsOffAfterSave,
+  sharedTextNumber,
+  sharedTextsOffAfterSave,
+  type IAccountTexts,
   type IOwnerAlertPrefs,
+  type ISharedParent,
   type SharedAlertChannel,
 } from './Student';
 import type { ObjectId } from 'mongodb';
@@ -866,7 +870,13 @@ describe('Student', () => {
       expect(student.alertPrefsFor('owner-1', { texts: false })?.alertChannels).toEqual(['email']);
       // Another adult has their own row: the account of the owner says nothing about them.
       expect(withTexts[1]).toMatchObject({ isPrimary: false, channels: ['email', 'push'] });
-      expect(student.alertPrefsFor('m', { texts: true })?.alertChannels).toEqual(['email', 'push']);
+      // Their own account does, as the owner's does for the owner.
+      expect(student.alertPrefsFor('m', { texts: true })?.alertChannels).toEqual([
+        'email',
+        'push',
+        'sms',
+      ]);
+      expect(student.alertPrefsFor('m')?.alertChannels).toEqual(['email', 'push']);
     });
 
     it('leaves out an owner who turned alerts off for the student, texts or not', () => {
@@ -879,6 +889,203 @@ describe('Student', () => {
       expect(
         student.getAllAlertRecipients('o@example.com', '+15125550100', { texts: true })
       ).toEqual([]);
+    });
+  });
+
+  // A shared adult's texts follow their own account, the same rule as the owner's.
+  describe("an adult the student is shared with: texts follow the adult's own account", () => {
+    const ACCOUNT_PHONE = '+15125550160';
+    const ROW_PHONE = '+15125550161';
+    const TEXTS_ON: IAccountTexts = { texts: true, phone: ACCOUNT_PHONE };
+    /** A number on the account, but texts not on (no opt-in, or the SMS switch off). */
+    const NUMBER_TEXTS_OFF: IAccountTexts = { texts: false, phone: ACCOUNT_PHONE };
+    const NO_NUMBER: IAccountTexts = { texts: false };
+
+    const row = (fields: Partial<ISharedParent> = {}): ISharedParent => ({
+      userId: 'adult-1',
+      email: 'adult@example.com',
+      role: 'parent',
+      status: 'accepted',
+      invitedAt: new Date('2026-11-01T00:00:00Z'),
+      acceptedAt: new Date('2026-11-02T00:00:00Z'),
+      // What accepting an invitation writes when the inviter chose nothing.
+      alertChannels: ['email', 'push'],
+      ...fields,
+    });
+    const channels = (r: ISharedParent, account?: IAccountTexts): readonly SharedAlertChannel[] =>
+      effectiveSharedAlertPrefs(r, account).alertChannels;
+
+    describe('effectiveSharedAlertPrefs', () => {
+      it('with texts on for the account, text is on for the student: the old email + push default is not a refusal', () => {
+        expect(channels(row(), TEXTS_ON)).toEqual(['email', 'push', 'sms']);
+        expect(channels(row({ alertChannels: undefined }), TEXTS_ON)).toEqual([
+          'email',
+          'push',
+          'sms',
+        ]);
+        expect(channels(row({ alertChannels: ['sms', 'email'] }), TEXTS_ON)).toEqual([
+          'sms',
+          'email',
+        ]);
+      });
+
+      it('an adult who turned texts off for the student gets none there, whatever was saved', () => {
+        expect(channels(row({ textsOff: true }), TEXTS_ON)).toEqual(['email', 'push']);
+        expect(
+          channels(row({ textsOff: true, alertChannels: ['email', 'sms'] }), TEXTS_ON)
+        ).toEqual(['email']);
+      });
+
+      it('an adult who silenced the student stays silenced', () => {
+        expect(channels(row({ receiveAlerts: false, alertChannels: [] }), TEXTS_ON)).toEqual([]);
+      });
+
+      it('with a number on the account and texts off there, no student has text', () => {
+        expect(channels(row({ alertChannels: ['email', 'sms'] }), NUMBER_TEXTS_OFF)).toEqual([
+          'email',
+        ]);
+      });
+
+      it('with no number on the account, the row decides (an opt-in from the inviter link)', () => {
+        expect(channels(row({ alertChannels: ['email', 'sms'] }), NO_NUMBER)).toEqual([
+          'email',
+          'sms',
+        ]);
+        expect(channels(row(), NO_NUMBER)).toEqual(['email', 'push']);
+      });
+
+      it('says nothing new to a caller that does not know the account: the channels on the row', () => {
+        expect(channels(row())).toEqual(['email', 'push']);
+        expect(channels(row({ alertChannels: ['email', 'sms'], textsOff: true }))).toEqual([
+          'email',
+          'sms',
+        ]);
+      });
+    });
+
+    describe('sharedTextNumber', () => {
+      it('is the account number when the account has texts on, whatever the row holds', () => {
+        expect(sharedTextNumber(row({ phone: ROW_PHONE }), TEXTS_ON)).toBe(ACCOUNT_PHONE);
+        expect(sharedTextNumber(row(), TEXTS_ON)).toBe(ACCOUNT_PHONE);
+      });
+
+      it('is none when the account has a number with texts off, even with a number on the row', () => {
+        expect(sharedTextNumber(row({ phone: ROW_PHONE }), NUMBER_TEXTS_OFF)).toBeUndefined();
+      });
+
+      it('is the row number when the account has none, and when the account is not known', () => {
+        expect(sharedTextNumber(row({ phone: ROW_PHONE }), NO_NUMBER)).toBe(ROW_PHONE);
+        expect(sharedTextNumber(row({ phone: ROW_PHONE }), undefined)).toBe(ROW_PHONE);
+        expect(sharedTextNumber(row(), NO_NUMBER)).toBeUndefined();
+      });
+    });
+
+    describe("sharedTextsOffAfterSave: the owner's rule, against the adult's account", () => {
+      it('leaving text out while it was on turns texts off for this student', () => {
+        expect(sharedTextsOffAfterSave(row(), ['email', 'push'], TEXTS_ON)).toBe(true);
+      });
+
+      it('choosing text turns it back on; silence and a save without channels keep what was said', () => {
+        expect(sharedTextsOffAfterSave(row({ textsOff: true }), ['email', 'sms'], TEXTS_ON)).toBe(
+          false
+        );
+        expect(sharedTextsOffAfterSave(row({ textsOff: true }), [], TEXTS_ON)).toBe(true);
+        expect(sharedTextsOffAfterSave(row(), [], TEXTS_ON)).toBe(false);
+        expect(sharedTextsOffAfterSave(row({ textsOff: true }), undefined, TEXTS_ON)).toBe(true);
+      });
+
+      it('says nothing while the account has texts off: text was not on offer', () => {
+        expect(sharedTextsOffAfterSave(row(), ['email'], NUMBER_TEXTS_OFF)).toBe(false);
+      });
+
+      it('coming back from silence with email and push is not a refusal', () => {
+        expect(
+          sharedTextsOffAfterSave(
+            row({ receiveAlerts: false, alertChannels: [] }),
+            ['email', 'push'],
+            TEXTS_ON
+          )
+        ).toBe(false);
+      });
+    });
+
+    describe('getAllAlertRecipients and alertPrefsFor', () => {
+      const student = (rows: readonly ISharedParent[]): Student =>
+        new Student({ userId: 'owner-1', name: 'Sam Example', sharedWith: rows });
+
+      it('texts an adult with texts on at their account number, for every student but one they turned off', () => {
+        const accounts = new Map([['adult-1', TEXTS_ON]]);
+        const on = student([row({ phone: ROW_PHONE })]).getAllAlertRecipients(
+          'owner@example.com',
+          undefined,
+          { texts: false },
+          accounts
+        );
+        expect(on[1]).toMatchObject({
+          email: 'adult@example.com',
+          phone: ACCOUNT_PHONE,
+          userId: 'adult-1',
+          channels: ['email', 'push', 'sms'],
+        });
+
+        const off = student([row({ textsOff: true })]).getAllAlertRecipients(
+          'owner@example.com',
+          undefined,
+          { texts: false },
+          accounts
+        );
+        expect(off[1]?.channels).toEqual(['email', 'push']);
+      });
+
+      it('gives no text to an adult whose account has texts off, even with an old row number', () => {
+        const out = student([
+          row({ phone: ROW_PHONE, alertChannels: ['email', 'sms'] }),
+        ]).getAllAlertRecipients(
+          'owner@example.com',
+          undefined,
+          { texts: false },
+          new Map([['adult-1', NUMBER_TEXTS_OFF]])
+        );
+        expect(out[1]?.channels).toEqual(['email']);
+        expect(out[1]?.phone).toBeUndefined();
+      });
+
+      it('reads an adult missing from the accounts from their row alone, as before', () => {
+        const out = student([
+          row({ phone: ROW_PHONE, alertChannels: ['email', 'sms'] }),
+        ]).getAllAlertRecipients('owner@example.com', undefined, { texts: false }, new Map());
+        expect(out[1]).toMatchObject({ phone: ROW_PHONE, channels: ['email', 'sms'] });
+      });
+
+      it('shows the adult their own channels as delivery reads them', () => {
+        const s = student([row()]);
+        expect(s.alertPrefsFor('adult-1', TEXTS_ON)?.alertChannels).toEqual([
+          'email',
+          'push',
+          'sms',
+        ]);
+        expect(s.alertPrefsFor('adult-1', NUMBER_TEXTS_OFF)?.alertChannels).toEqual([
+          'email',
+          'push',
+        ]);
+      });
+
+      it("leaves the owner's texts as they were", () => {
+        const s = student([row()]);
+        const out = s.getAllAlertRecipients(
+          'owner@example.com',
+          '+15125550100',
+          { texts: true },
+          new Map([['adult-1', NO_NUMBER]])
+        );
+        expect(out[0]).toMatchObject({
+          email: 'owner@example.com',
+          phone: '+15125550100',
+          channels: ['email', 'sms'],
+          isPrimary: true,
+        });
+        expect(s.alertPrefsFor('owner-1', { texts: false })?.alertChannels).toEqual(['email']);
+      });
     });
   });
 });

@@ -219,6 +219,26 @@ function defaultEnabledTypes(): Record<string, { enabled: boolean; severity: str
 
 const VALID_GRADE_DISPLAY = ['letter', 'score'] as const;
 
+/**
+ * `dashboard.textsPromptDismissedAt` from a PUT body: undefined when absent, null to clear, or
+ * the ISO time of the "Not now" (a time still to come is kept as now, so a wrong clock on the
+ * person's device cannot hide the card for longer than two weeks from today).
+ *
+ * @throws {ValidationError} when it is neither null nor a time
+ */
+function parseTextsPromptDismissedAt(
+  raw: unknown,
+  now: Date = new Date()
+): string | null | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null) return null;
+  const at = typeof raw === 'string' ? Date.parse(raw) : Number.NaN;
+  if (Number.isNaN(at)) {
+    throw new ValidationError('dashboard.textsPromptDismissedAt must be an ISO time or null');
+  }
+  return new Date(Math.min(at, now.getTime())).toISOString();
+}
+
 const DEFAULT_WEEKDAY_SLOTS = [
   { time: '09:00', label: 'Morning', enabled: true },
   { time: '15:00', label: 'Afternoon', enabled: true },
@@ -262,6 +282,9 @@ function buildSettingsResponse(prefs: IUserPreferences): Record<string, unknown>
   return {
     dashboard: {
       gradeDisplay: dashboard.gradeDisplay ?? 'letter',
+      ...(dashboard.textsPromptDismissedAt !== undefined
+        ? { textsPromptDismissedAt: dashboard.textsPromptDismissedAt }
+        : {}),
     },
     notifications: {
       push: notif.push ?? true,
@@ -398,7 +421,7 @@ async function handleUpdateSettings(
   } = req.body as {
     notifications?: INotificationSettings;
     alerts?: IAlertThresholds;
-    dashboard?: { gradeDisplay?: 'letter' | 'score' };
+    dashboard?: { gradeDisplay?: 'letter' | 'score'; textsPromptDismissedAt?: unknown };
     timezone?: string;
     profile?: { phone?: string; smsConsent?: boolean };
   };
@@ -449,6 +472,7 @@ async function handleUpdateSettings(
   ) {
     throw new ValidationError('dashboard.gradeDisplay must be letter or score');
   }
+  const textsPromptDismissedAt = parseTextsPromptDismissedAt(dashboardBody?.textsPromptDismissedAt);
   if (timezone !== undefined) {
     try {
       Intl.DateTimeFormat(undefined, { timeZone: timezone });
@@ -473,7 +497,12 @@ async function handleUpdateSettings(
   }
 
   const notif = user.preferences.notifications;
-  const existingDashboard = user.preferences.dashboard ?? { gradeDisplay: 'letter' as const };
+  const existingDashboard = user.preferences.dashboard;
+  // Absent keeps the last "Not now"; null clears it.
+  const dismissedAt =
+    textsPromptDismissedAt === undefined
+      ? existingDashboard?.textsPromptDismissedAt
+      : (textsPromptDismissedAt ?? undefined);
   const updatedPreferences: IUserPreferences = {
     notifications: {
       push: notifications?.push ?? notif.push ?? true,
@@ -546,7 +575,8 @@ async function handleUpdateSettings(
         alerts?.enabledTypes ?? user.preferences.alerts?.enabledTypes ?? defaultEnabledTypes(),
     },
     dashboard: {
-      gradeDisplay: dashboardBody?.gradeDisplay ?? existingDashboard.gradeDisplay ?? 'letter',
+      gradeDisplay: dashboardBody?.gradeDisplay ?? existingDashboard?.gradeDisplay ?? 'letter',
+      ...(dismissedAt !== undefined ? { textsPromptDismissedAt: dismissedAt } : {}),
     },
   };
 

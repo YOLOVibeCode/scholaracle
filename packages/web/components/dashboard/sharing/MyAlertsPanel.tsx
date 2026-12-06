@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import type { ISharingPerson } from '@scholaracle/contracts';
+import { TEXTS_SETTINGS_PATH, type ISharingPerson } from '@scholaracle/contracts';
 import { BellOff } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
@@ -19,15 +19,37 @@ import {
   type IMyAlertsDraft,
 } from '@/lib/sharing/myAlerts';
 
+/** What the signed-in adult's own account says about texts (Settings). */
+export interface IAccountTextsView {
+  /** A number, the opt-in and the SMS switch: texts go out (the API's accountTextsOn). */
+  readonly on: boolean;
+  /** The account has a mobile number. */
+  readonly hasNumber: boolean;
+}
+
+/**
+ * Whether Text cannot be ticked for this child because of the person's own account. Texts
+ * follow the account, for the owner and every other adult alike; an adult whose account has no
+ * number but who opted in from the inviter's link (on the row's number) still gets them there.
+ */
+export function textsBlockedByAccount(
+  person: Pick<ISharingPerson, 'isOwner' | 'smsStatus'>,
+  account: IAccountTextsView | undefined
+): boolean {
+  if (account === undefined || account.on) return false;
+  if (person.isOwner || account.hasNumber) return true;
+  return person.smsStatus !== 'opted_in';
+}
+
 export interface MyAlertsPanelProps {
   readonly studentName: string;
   /** The signed-in adult's own row from GET /students/:id/contacts (the owner row included). */
   readonly person: ISharingPerson;
   /**
-   * The owner only: whether their account sends texts now (a number, the opt-in and the SMS
-   * switch in Settings). Their texts follow the account; undefined while that is not known.
+   * What the signed-in adult's own account says about texts (a number, the opt-in and the SMS
+   * switch in Settings). Their texts follow it; undefined while that is not known.
    */
-  readonly ownerTextsOn?: boolean;
+  readonly accountTexts?: IAccountTextsView;
   readonly saving: boolean;
   readonly onSave: (draft: IMyAlertsDraft) => void;
   readonly onSilence: () => void;
@@ -43,7 +65,7 @@ const SECTION_LEGEND = 'text-xs font-medium uppercase tracking-wide text-muted-f
 export function MyAlertsPanel({
   studentName,
   person,
-  ownerTextsOn,
+  accountTexts,
   saving,
   onSave,
   onSilence,
@@ -51,8 +73,8 @@ export function MyAlertsPanel({
   const [draft, setDraft] = useState<IMyAlertsDraft>(() => draftFromPerson(person));
   const off = saving || !draft.receiveAlerts;
   const missingChannel = needsChannel(draft);
-  // The owner's texts follow their account: with texts off there, ticking Text here does nothing.
-  const ownerTextsBlocked = person.isOwner && ownerTextsOn === false;
+  // Texts follow the person's own account: with texts off there, ticking Text here does nothing.
+  const textsBlocked = textsBlockedByAccount(person, accountTexts);
   const delivery = deliveryOptions(studentName);
 
   return (
@@ -77,25 +99,20 @@ export function MyAlertsPanel({
                 className="h-4 w-4"
                 checked={draft.channels.includes(c.value)}
                 onChange={() => setDraft((d) => toggleChannel(d, c.value))}
-                disabled={off || (c.value === 'sms' && ownerTextsBlocked)}
+                disabled={off || (c.value === 'sms' && textsBlocked)}
                 data-testid={`family-alerts-channel-${c.value}`}
               />
               {c.label}
             </label>
           ))}
         </div>
-        {ownerTextsBlocked && (
-          <p className="text-xs text-muted-foreground" data-testid="family-alerts-owner-texts">
+        {textsBlocked && (
+          <p className="text-xs text-muted-foreground" data-testid="family-alerts-texts-settings">
             Texts need your mobile number, the text opt-in and SMS turned on in{' '}
-            <Link href="/dashboard/settings" className="underline">
+            <Link href={TEXTS_SETTINGS_PATH} className="underline">
               Settings
             </Link>
             .
-          </p>
-        )}
-        {!person.isOwner && draft.channels.includes('sms') && person.smsStatus !== 'opted_in' && (
-          <p className="text-xs text-muted-foreground">
-            Texts start after you opt in from the link the inviter shared.
           </p>
         )}
         {draft.channels.includes('push') && (

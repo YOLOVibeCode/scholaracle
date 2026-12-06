@@ -20,10 +20,13 @@ import {
   isPastTermSkywardWork,
   stillCountsAsMissing,
   DEFAULT_OWNER_ALERT_CHANNELS,
+  accountTexts,
   accountTextsOn,
   effectiveOwnerAlertPrefs,
   ownerTextsOffAfterSave,
   effectiveSharedAlertPrefs,
+  sharedTextsOffAfterSave,
+  type IAccountTexts,
   type IDataSource,
   type IDataSourceCredentials,
   type IStudentData,
@@ -103,10 +106,12 @@ import {
   parseDeliveryPatch,
   withAlertTypes,
   withDelivery,
+  withTextsOff,
 } from './contactAlertTypes';
 import { toIsoDate } from '../studio/studioTaskClassify';
 import { HELP_FIELDS_UNSET } from '../studio/studentHelpRequests';
 import { listStudentAlerts } from '../../services/alerts/alertInbox';
+import { textsPromptUrlFor } from '../../services/textsPrompt';
 
 export interface IStudentsRouterConfig {
   readonly database: Db;
@@ -576,12 +581,20 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
     if (!student || !student.hasAccess(userId)) {
       throw new NotFoundError('Student not found');
     }
-    const [smsStatuses, owner] = await Promise.all([
+    const [smsStatuses, owner, accounts] = await Promise.all([
       Promise.all(
         student.sharedWith.map((sp) => contactSmsOptIn.statusFor(student._id!.toString(), sp))
       ),
       // The owner has no sharedWith row: their name and email come from the account.
       userRepository.findById(student.userId.toString()).catch(() => null),
+      // An accepted adult's texts follow their own account, as the owner's do.
+      Promise.all(
+        student.sharedWith.map(async (sp): Promise<IAccountTexts | undefined> => {
+          if (sp.status !== 'accepted' || !sp.userId) return undefined;
+          const user = await userRepository.findById(sp.userId).catch(() => null);
+          return user === null ? undefined : accountTexts(user);
+        })
+      ),
     ]);
     // Defaults come from the Student model so what people see is what delivery uses.
     const contacts: ISharingPerson[] = [
@@ -607,7 +620,8 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
         invitedAt: sp.invitedAt?.toISOString?.(),
         acceptedAt: sp.acceptedAt?.toISOString?.(),
         isOwner: false,
-        ...effectiveSharedAlertPrefs(sp),
+        // Shown as delivery reads them: text follows their own account (`effectiveSharedAlertPrefs`).
+        ...effectiveSharedAlertPrefs(sp, accounts[i]),
         smsStatus: smsStatuses[i],
         inviteGroupId: sp.inviteGroupId,
         invitedByUserId: sp.invitedByUserId,
@@ -820,15 +834,26 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
       const weeklyReviewCopy = body.weeklyReviewCopy;
       const updatedShared = [...student.sharedWith];
       const current = updatedShared[idx]!;
+      // Their texts follow their own account, as the owner's do: leaving text out while it was
+      // shown on turns texts off for this student (`textsOff`), the same rule as the owner's.
+      const textsOff =
+        alertChannels !== undefined && current.status === 'accepted' && current.userId
+          ? sharedTextsOffAfterSave(
+              current,
+              alertChannels,
+              accountTexts(await userRepository.findById(current.userId).catch(() => null))
+            )
+          : current.textsOff === true;
       const prefsPatch = {
         ...(body.receiveAlerts !== undefined && { receiveAlerts: body.receiveAlerts }),
         ...(alertChannels !== undefined && { alertChannels }),
         ...(weeklyReviewCopy !== undefined && { weeklyReviewCopy }),
       };
+      const base = withTextsOff(current, textsOff);
       if (isOwnerOrAdmin) {
         updatedShared[idx] = withAlertTypes(
           {
-            ...current,
+            ...base,
             ...(body.name !== undefined && { name: body.name?.trim() }),
             ...(body.phone !== undefined && { phone: body.phone?.trim() }),
             ...(body.role !== undefined && {
@@ -843,7 +868,7 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
         updatedShared[idx] = withDelivery(updatedShared[idx]!, delivery);
       } else if (isSelf) {
         updatedShared[idx] = withDelivery(
-          withAlertTypes({ ...current, ...prefsPatch }, alertTypes),
+          withAlertTypes({ ...base, ...prefsPatch }, alertTypes),
           delivery
         );
       } else {
@@ -928,11 +953,19 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
         studentIds: [student._id!.toString()],
       };
       if (channel === 'email') {
+        // The contact's account (or the one with their address): without texts on, the email
+        // asks them to add a number and turn texts on.
+        const textsSettingsUrl = await textsPromptUrlFor(
+          userRepository,
+          { userId: contact.userId, email: contact.email },
+          webOrigin
+        );
         await config.magicLinkSender.sendEmail({
           to,
           loginUrl: issued.loginUrl,
           recipientName: contact.name,
           ...history,
+          ...(textsSettingsUrl !== undefined ? { textsSettingsUrl } : {}),
         });
       } else {
         await config.magicLinkSender.sendSms({ to, loginUrl: issued.loginUrl, ...history });

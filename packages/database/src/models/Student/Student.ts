@@ -86,6 +86,12 @@ export interface ISharedParent {
   readonly weeklyReviewCopy?: boolean;
   /** How this adult hears about this student (`AlertDelivery`). Unset: their account decides. */
   readonly delivery?: AlertDelivery;
+  /**
+   * This adult left text out for this student while their own account had texts on: the same
+   * marker as the owner's (`IOwnerAlertPrefs.textsOff`). A channel list that merely lacks text
+   * (the accept-time default is email + push) does not turn their texts off.
+   */
+  readonly textsOff?: boolean;
   /** Groups the entries one invitation created across several students (sharing-spec §4.3). */
   readonly inviteGroupId?: string;
   /** The owner or admin who sent the invitation. */
@@ -169,6 +175,19 @@ export interface IOwnerAccountChannels {
 }
 
 /**
+ * What an adult's own account says about their texts (`accountTexts`): whether texts are on,
+ * and the account's number. Read for the owner and for every adult a student is shared with.
+ */
+export interface IAccountTexts extends IOwnerAccountChannels {
+  /** The account's mobile number, when it has one. */
+  readonly phone?: string;
+}
+
+function accountHasNumber(account: IAccountTexts): boolean {
+  return typeof account.phone === 'string' && account.phone.trim() !== '';
+}
+
+/**
  * A shared adult's channels when the invitation chose none (sharing-spec §8 Q4). Written at
  * accept time and used as the read-time default, so storage, delivery and display agree.
  */
@@ -184,11 +203,25 @@ function ownerGetsTexts(
   prefs: IOwnerAlertPrefs | undefined,
   account: IOwnerAccountChannels
 ): boolean {
+  return accountGetsTexts(prefs, account);
+}
+
+/** The per-student choices that can turn an account's texts off for one student. */
+type TextsChoice = Pick<IOwnerAlertPrefs, 'textsOff'> & {
+  readonly alertChannels?: readonly SharedAlertChannel[];
+};
+
+/**
+ * The one rule for an adult whose texts follow their account (the owner, or an adult the
+ * student is shared with): texts for this student while the account has them on, unless they
+ * turned every channel off for it or left text out while texts were on (`textsOff`).
+ */
+function accountGetsTexts(prefs: TextsChoice | undefined, account: IOwnerAccountChannels): boolean {
   const silenced = prefs?.alertChannels !== undefined && prefs.alertChannels.length === 0;
   return account.texts && prefs?.textsOff !== true && !silenced;
 }
 
-/** The saved channels, with text put in or taken out as the owner's account decides. */
+/** The saved channels, with text put in or taken out as the person's account decides. */
 function withOwnerTexts(
   saved: readonly SharedAlertChannel[],
   texts: boolean
@@ -240,29 +273,90 @@ export function ownerTextsOffAfterSave(
   chosen: readonly SharedAlertChannel[] | undefined,
   account: IOwnerAccountChannels
 ): boolean {
+  return textsOffAfterSave(before, chosen, account);
+}
+
+/**
+ * Whether an adult the student is shared with has turned texts off for this student, once
+ * the channels on their row are saved: the owner's rule (`ownerTextsOffAfterSave`), read
+ * against the adult's own account.
+ *
+ * @param before - Their row as saved so far
+ * @param chosen - The channels in this save; undefined when it says nothing about channels
+ * @param account - What the adult's own account says at the time of the save
+ */
+export function sharedTextsOffAfterSave(
+  before: Pick<ISharedParent, 'alertChannels' | 'textsOff'>,
+  chosen: readonly SharedAlertChannel[] | undefined,
+  account: IOwnerAccountChannels
+): boolean {
+  return textsOffAfterSave(before, chosen, account);
+}
+
+function textsOffAfterSave(
+  before: TextsChoice | undefined,
+  chosen: readonly SharedAlertChannel[] | undefined,
+  account: IOwnerAccountChannels
+): boolean {
   const saidBefore = before?.textsOff === true;
   // Nothing said about channels, or every channel turned off ("Silence"): neither is about text.
   if (chosen === undefined || chosen.length === 0) return saidBefore;
   if (chosen.includes('sms')) return false;
-  // Text left out. That turns it off only for an owner who had it. One whose account has texts
+  // Text left out. That turns it off only for someone who had it. One whose account has texts
   // off, or who comes back from silence, was not shown text as on.
-  return ownerGetsTexts(before, account) ? true : saidBefore;
+  return accountGetsTexts(before, account) ? true : saidBefore;
 }
 
-/** A shared adult's effective alert preferences for a student (pending or accepted row). */
+/**
+ * A shared adult's effective alert preferences for a student (pending or accepted row): what
+ * delivery uses and what they are shown.
+ *
+ * Email and push are the ones on the row. Text follows the adult's own account, as the
+ * owner's does: with texts on there, text is on for every student they follow except one
+ * they turned it off for (`textsOff`) or silenced. With texts off on an account that has a
+ * number, there is no text. An account with no number leaves text to the row, so an adult
+ * who opted in from the inviter's link (on the row's number) still gets texts.
+ *
+ * @param account - What the adult's own account says. Left out, by a caller that asks about
+ *   email, push or alert types only, the channels are the ones on the row.
+ */
 export function effectiveSharedAlertPrefs(
   row: Pick<
     ISharedParent,
-    'receiveAlerts' | 'alertChannels' | 'alertTypes' | 'weeklyReviewCopy' | 'delivery'
-  >
+    'receiveAlerts' | 'alertChannels' | 'alertTypes' | 'weeklyReviewCopy' | 'delivery' | 'textsOff'
+  >,
+  account?: IAccountTexts
 ): IPersonAlertPrefs {
+  const saved = row.alertChannels ?? DEFAULT_SHARED_ALERT_CHANNELS;
+  let alertChannels = saved;
+  if (account?.texts === true) {
+    alertChannels = withOwnerTexts(saved, accountGetsTexts(row, account));
+  } else if (account !== undefined && accountHasNumber(account)) {
+    alertChannels = withOwnerTexts(saved, false);
+  }
   return {
     receiveAlerts: row.receiveAlerts !== false,
-    alertChannels: row.alertChannels ?? DEFAULT_SHARED_ALERT_CHANNELS,
+    alertChannels,
     ...(row.alertTypes !== undefined ? { alertTypes: row.alertTypes } : {}),
     weeklyReviewCopy: row.weeklyReviewCopy === true,
     ...(row.delivery !== undefined ? { delivery: row.delivery } : {}),
   };
+}
+
+/**
+ * The number a shared adult's texts for this student go to, before consent is checked: their
+ * account's number when the account has texts on; none when the account has a number with
+ * texts off; the row's number when the account has none (an opt-in from the inviter's link).
+ * Unknown account: the row's number, as before accounts were read.
+ */
+export function sharedTextNumber(
+  row: Pick<ISharedParent, 'phone'>,
+  account: IAccountTexts | undefined
+): string | undefined {
+  if (account === undefined) return row.phone;
+  if (account.texts) return accountHasNumber(account) ? account.phone : undefined;
+  if (accountHasNumber(account)) return undefined;
+  return row.phone;
 }
 
 /** Parent-provisioned student login bound to this profile. */
@@ -353,11 +447,15 @@ export class Student {
    *
    * @param ownerAccount - What the owner's account says about channels they did not choose
    *   for this student (see `effectiveOwnerAlertPrefs`)
+   * @param sharedAccounts - What each accepted adult's own account says, by user id (see
+   *   `effectiveSharedAlertPrefs` and `sharedTextNumber`). An adult missing from it is read
+   *   from their row alone.
    */
   public getAllAlertRecipients(
     ownerEmail: string,
     ownerPhone?: string,
-    ownerAccount?: IOwnerAccountChannels
+    ownerAccount?: IOwnerAccountChannels,
+    sharedAccounts?: ReadonlyMap<string, IAccountTexts>
   ): readonly IAlertRecipientResolved[] {
     const out: IAlertRecipientResolved[] = [];
     const ownerPrefs = effectiveOwnerAlertPrefs(this.ownerAlertPrefs, ownerAccount);
@@ -374,11 +472,12 @@ export class Student {
     }
     for (const sp of this.sharedWith) {
       if (sp.status !== 'accepted') continue;
-      const prefs = effectiveSharedAlertPrefs(sp);
+      const account = sp.userId !== undefined ? sharedAccounts?.get(sp.userId) : undefined;
+      const prefs = effectiveSharedAlertPrefs(sp, account);
       if (!prefs.receiveAlerts) continue;
       out.push({
         email: sp.email,
-        phone: sp.phone,
+        phone: sharedTextNumber(sp, account),
         name: sp.name,
         ...(sp.userId ? { userId: sp.userId } : {}),
         channels: prefs.alertChannels,
@@ -454,12 +553,12 @@ export class Student {
    * (sharing-spec §4.5). Owner: `ownerAlertPrefs`; accepted adult: their `sharedWith` row.
    * `receiveAlerts: false` or no channels means the person has silenced this student.
    *
-   * @param account - What this person's own account says. It is read for the owner only:
-   *   another adult's channels are the ones on their row.
+   * @param account - What this person's own account says: whether text is among the
+   *   channels follows it, for the owner and for an adult the student is shared with alike.
    */
-  public alertPrefsFor(userId: string, account?: IOwnerAccountChannels): IPersonAlertPrefs | null {
+  public alertPrefsFor(userId: string, account?: IAccountTexts): IPersonAlertPrefs | null {
     if (this.isOwner(userId)) return effectiveOwnerAlertPrefs(this.ownerAlertPrefs, account);
     const row = this.sharedWith.find((sp) => sp.status === 'accepted' && sp.userId === userId);
-    return row ? effectiveSharedAlertPrefs(row) : null;
+    return row ? effectiveSharedAlertPrefs(row, account) : null;
   }
 }

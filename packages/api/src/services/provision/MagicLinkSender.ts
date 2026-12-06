@@ -6,6 +6,7 @@ import {
   SCHOLARMANCY_SMS_BRAND,
   SENT_SIGN_IN_LINK_LIFETIME_HOURS,
 } from '@scholaracle/contracts';
+import { textsPromptHtml, textsPromptText } from '../textsPrompt';
 
 export interface IMagicLinkEmailConfig {
   readonly fromEmail: string;
@@ -25,6 +26,11 @@ export interface ISendMagicLinkParams {
   readonly senderUserId?: string;
   /** The children the link is for. */
   readonly studentIds?: readonly string[];
+  /**
+   * Settings at the mobile number and text opt-in. When set, the email asks the person to add
+   * a number and turn texts on (`textsPromptUrlFor`): only for an adult whose texts are not on.
+   */
+  readonly textsSettingsUrl?: string;
 }
 
 /** What the sender needs to keep each link in the recipient's message history. */
@@ -57,7 +63,7 @@ export class MagicLinkSender implements IMagicLinkSender {
   }
 
   public async sendEmail(params: ISendMagicLinkParams): Promise<void> {
-    const { to, loginUrl, recipientName } = params;
+    const { to, loginUrl, recipientName, textsSettingsUrl } = params;
     const greeting = recipientName ? `Hi ${recipientName},` : 'Hi,';
     const text = [
       greeting,
@@ -67,6 +73,7 @@ export class MagicLinkSender implements IMagicLinkSender {
       '',
       loginUrl,
       '',
+      ...(textsSettingsUrl ? [...textsPromptText(textsSettingsUrl), ''] : []),
       'If you did not expect this email, you can ignore it.',
     ].join('\n');
 
@@ -76,6 +83,7 @@ export class MagicLinkSender implements IMagicLinkSender {
       `Click the button below to log in (expires in ${SENT_SIGN_IN_LINK_LIFETIME_HOURS} hours):</p>`,
       `<p><a href="${loginUrl}" style="display:inline-block;padding:12px 24px;background:#4f46e5;color:#fff;border-radius:6px;text-decoration:none;font-weight:600;">Sign in to ${SCHOLARMANCY_SMS_BRAND}</a></p>`,
       `<p style="color:#6b7280;font-size:12px;">Or copy this link: ${loginUrl}</p>`,
+      textsSettingsUrl ? textsPromptHtml(textsSettingsUrl) : '',
       '<p style="color:#6b7280;font-size:12px;">If you did not expect this email, you can ignore it.</p>',
     ].join('');
 
