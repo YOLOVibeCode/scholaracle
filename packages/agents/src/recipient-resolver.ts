@@ -1,10 +1,13 @@
 import type { Db } from 'mongodb';
 import { SCHOLARMANCY_SMS_PURPOSE } from '@scholaracle/contracts';
 import {
+  accountTexts,
   accountTextsOn,
   SmsConsentRepository,
   StudentRepository,
   UserRepository,
+  type IAccountTexts,
+  type Student,
 } from '@scholaracle/database';
 import type { IResolvedRecipient } from './service/NotificationService/NotificationService';
 import { normalizePhoneE164 } from './sms/normalizePhoneE164';
@@ -28,12 +31,38 @@ async function textableNumber(
 }
 
 /**
+ * What each accepted adult's own account says about texts, by user id. An account that
+ * cannot be read is left out: that adult is read from their row alone, as before.
+ */
+async function sharedAccountTexts(
+  student: Student,
+  users: UserRepository
+): Promise<ReadonlyMap<string, IAccountTexts>> {
+  const ids = [
+    ...new Set(
+      student.sharedWith.flatMap((sp) =>
+        sp.status === 'accepted' && sp.userId !== undefined && sp.userId !== '' ? [sp.userId] : []
+      )
+    ),
+  ];
+  const accounts = await Promise.all(
+    ids.map(async (id) => {
+      const user = await users.findById(id).catch(() => null);
+      return user === null ? null : ([id, accountTexts(user)] as const);
+    })
+  );
+  return new Map(accounts.filter((entry) => entry !== null));
+}
+
+/**
  * Resolve all alert recipients for a student: owner (if opted in) + accepted contacts with
  * receiveAlerts. Returns one IResolvedRecipient per person, honouring that person's own
  * channels (email / sms / push) and alert types (sharing-spec §4.5):
  * - `parentEmail` is set only when the person chose email and has an address;
- * - `parentPhone` is set only when the person chose text and their number may be texted;
- *   for the owner, only when their account has texts on as well (`accountTextsOn`);
+ * - `parentPhone` is set only when the person gets this student's texts and their number may
+ *   be texted. The owner and every accepted adult alike: their own account decides
+ *   (`accountTextsOn`, at the account's number) unless they turned texts off for this student;
+ *   an adult whose account has no number keeps the row's number they opted in on;
  * - `userId` is set for the owner and every accepted adult (they always have one once accepted);
  * - `push` is set when the person chose push, so delivery reaches their own devices;
  * - `alertTypes` is passed through when the person narrowed it (unset or empty = all);
@@ -59,7 +88,14 @@ export async function resolveAllAlertRecipients(
   const ownerPhone = ownerTexts ? owner?.phone : undefined;
 
   const studentAlertEmail = student.alertEmail?.trim();
-  const resolved = student.getAllAlertRecipients(ownerEmail, ownerPhone, { texts: ownerTexts });
+  // Every other adult's texts follow their own account the same way (`effectiveSharedAlertPrefs`).
+  const sharedAccounts = await sharedAccountTexts(student, userRepo);
+  const resolved = student.getAllAlertRecipients(
+    ownerEmail,
+    ownerPhone,
+    { texts: ownerTexts },
+    sharedAccounts
+  );
   const out: IResolvedRecipient[] = [];
   for (const r of resolved) {
     const hasEmail = r.channels.includes('email');

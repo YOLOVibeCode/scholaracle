@@ -1001,7 +1001,7 @@ describe('/api/sharing (S1)', () => {
       });
     });
 
-    it('shows an owner text among their channels when their account has texts on, and only the owner', async () => {
+    it("shows text among each adult's channels when their own account has texts on", async () => {
       const ava = await createStudent('Ava');
       const christian = await createStudent('Christian');
       const inv = await invite({ email: JESSICA, label: 'parent', studentIds: [ava] });
@@ -1043,8 +1043,9 @@ describe('/api/sharing (S1)', () => {
         Ava: ['email', 'sms'],
         Christian: ['push', 'sms'],
       });
-      // Another adult's channels are the ones on their row, whatever their account says.
-      expect(await channelsFor(jessica)).toEqual({ Ava: ['email', 'push'] });
+      // Another adult's texts follow their own account the same way: the accept-time email +
+      // push on their row does not turn texts off.
+      expect(await channelsFor(jessica)).toEqual({ Ava: ['email', 'push', 'sms'] });
 
       // Leaving text out now, with texts on, turns texts off for Christian alone.
       await request(app)

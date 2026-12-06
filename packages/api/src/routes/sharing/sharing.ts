@@ -12,9 +12,9 @@ import {
 import {
   StudentRepository,
   UserRepository,
-  accountTextsOn,
+  accountTexts,
   effectiveSharedAlertPrefs,
-  type IOwnerAccountChannels,
+  type IAccountTexts,
   type Student,
 } from '@scholaracle/database';
 import { asyncHandler } from '../../middleware/asyncHandler';
@@ -48,13 +48,13 @@ function myStudentView(
   student: Student,
   userId: string,
   names: Map<string, string>,
-  account: IOwnerAccountChannels
+  account: IAccountTexts
 ): IMySharingStudent | null {
   const access = student.accessFor(userId);
   if (access === null) return null;
   const studentId = student._id?.toString() ?? '';
-  // One source of truth (Student model) so display matches delivery. For a student the
-  // caller owns, their own account decides whether text is among the channels.
+  // One source of truth (Student model) so display matches delivery. Whether text is among the
+  // channels follows the caller's own account, for a student they own or one shared with them.
   const alerts = student.alertPrefsFor(userId, account) ?? effectiveSharedAlertPrefs({});
   if (access === 'owner') {
     return { studentId, name: student.name, access, alerts };
@@ -249,7 +249,7 @@ export function sharingRouter(config: ISharingRouterConfig): Router {
           return inviterId ? [inviterId] : [];
         })
       );
-      const account: IOwnerAccountChannels = { texts: accountTextsOn(caller) };
+      const account: IAccountTexts = accountTexts(caller);
       const view: IMySharingView = {
         students: accessible.flatMap((s) => {
           const item = myStudentView(s, userId, names, account);

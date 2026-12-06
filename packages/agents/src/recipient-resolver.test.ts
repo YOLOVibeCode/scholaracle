@@ -1,3 +1,4 @@
+import type { ISharedParent } from '@scholaracle/database';
 import { resolveAllAlertRecipients } from './recipient-resolver';
 
 let mockStudentInstance: {
@@ -23,6 +24,8 @@ interface IMockAccount {
   preferences?: { notifications: { sms: boolean } };
 }
 let mockUserInstance: IMockAccount | null;
+/** Accounts by user id, for the adults a student is shared with. Others: `mockUserInstance`. */
+let mockUsersById: Map<string, IMockAccount | null>;
 /** Numbers (E.164) with no consent on record, or with consent withdrawn. Every other number has it. */
 let mockNoConsent: Set<string>;
 /** What the consent records were asked about. */
@@ -34,15 +37,31 @@ function ownerWithTexts(phone: string | undefined, email = 'owner@example.com'):
 }
 
 jest.mock('@scholaracle/database', () => ({
-  // The real rule for "this account has texts on".
+  // The real rules for "this account has texts on" and what it says about texts.
   accountTextsOn:
     jest.requireActual<typeof import('@scholaracle/database')>('@scholaracle/database')
       .accountTextsOn,
+  accountTexts:
+    jest.requireActual<typeof import('@scholaracle/database')>('@scholaracle/database')
+      .accountTexts,
   StudentRepository: jest.fn().mockImplementation(() => ({
-    findById: jest.fn().mockImplementation(() => Promise.resolve(mockStudentInstance)),
+    // A stand-in student shares with nobody unless it says so; a real Student is used as is.
+    findById: jest
+      .fn()
+      .mockImplementation(() =>
+        Promise.resolve(
+          mockStudentInstance === null || 'sharedWith' in mockStudentInstance
+            ? mockStudentInstance
+            : { sharedWith: [], ...mockStudentInstance }
+        )
+      ),
   })),
   UserRepository: jest.fn().mockImplementation(() => ({
-    findById: jest.fn().mockImplementation(() => Promise.resolve(mockUserInstance)),
+    findById: jest
+      .fn()
+      .mockImplementation((id: string) =>
+        Promise.resolve(mockUsersById.has(id) ? mockUsersById.get(id) : mockUserInstance)
+      ),
   })),
   SmsConsentRepository: jest.fn().mockImplementation(() => ({
     hasActiveConsent: jest.fn().mockImplementation((phone: string, purpose: string) => {
@@ -58,6 +77,7 @@ describe('resolveAllAlertRecipients', () => {
   beforeEach(() => {
     mockStudentInstance = null;
     mockUserInstance = null;
+    mockUsersById = new Map();
     mockNoConsent = new Set();
     mockConsentAsked = [];
   });
@@ -531,6 +551,140 @@ describe('resolveAllAlertRecipients', () => {
 
       expect(told).toEqual([{ phone: undefined, account: { texts: false } }]);
       expect(out).toContainEqual(jess);
+    });
+  });
+
+  // An adult a student is shared with: their texts follow their own account, as the owner's do.
+  describe("a shared adult's texts follow their own account", () => {
+    const OWNER = '5f00000000000000000000a1';
+    const ADULT = '5f00000000000000000000b2';
+    const ADULT_ACCOUNT_PHONE = '+15125550170';
+    const ROW_PHONE = '+15125550171';
+
+    /** A real Student owned by an owner with texts off, shared with one adult. */
+    function sharedWith(row: Partial<ISharedParent> = {}): void {
+      mockUserInstance = { email: 'owner@example.com' };
+      const RealStudent =
+        jest.requireActual<typeof import('@scholaracle/database')>('@scholaracle/database').Student;
+      // The real model, so the rule under test is the one delivery uses.
+      mockStudentInstance = new RealStudent({
+        userId: OWNER,
+        name: 'Sam Example',
+        sharedWith: [
+          {
+            userId: ADULT,
+            email: 'adult@example.com',
+            role: 'parent',
+            status: 'accepted',
+            invitedAt: new Date('2026-11-01T00:00:00Z'),
+            acceptedAt: new Date('2026-11-02T00:00:00Z'),
+            // What accepting an invitation writes when the inviter chose nothing.
+            alertChannels: ['email', 'push'],
+            ...row,
+          },
+        ],
+      }) as unknown as typeof mockStudentInstance;
+    }
+    const adultOf = (
+      out: Awaited<ReturnType<typeof resolveAllAlertRecipients>>
+    ): (typeof out)[number] | undefined => out.find((r) => r.userId === ADULT);
+
+    it('texts an adult with texts on at their account number, though their row never chose text', async () => {
+      sharedWith();
+      mockUsersById.set(ADULT, ownerWithTexts(ADULT_ACCOUNT_PHONE, 'adult@example.com'));
+
+      const out = await resolveAllAlertRecipients('student-id', db);
+
+      expect(adultOf(out)).toEqual({
+        parentEmail: 'adult@example.com',
+        parentPhone: ADULT_ACCOUNT_PHONE,
+        userId: ADULT,
+        push: true,
+        recipientType: 'parent',
+      });
+      // Consent is asked for the number the text goes to, exactly as for the owner.
+      expect(mockConsentAsked.map(([phone]) => phone)).toEqual([ADULT_ACCOUNT_PHONE]);
+    });
+
+    it('prefers the account number to a number on the row', async () => {
+      sharedWith({ phone: ROW_PHONE, alertChannels: ['email', 'sms'] });
+      mockUsersById.set(ADULT, ownerWithTexts(ADULT_ACCOUNT_PHONE, 'adult@example.com'));
+
+      expect(adultOf(await resolveAllAlertRecipients('student-id', db))?.parentPhone).toBe(
+        ADULT_ACCOUNT_PHONE
+      );
+    });
+
+    it('does not text the adult about a student they turned texts off for', async () => {
+      sharedWith({ textsOff: true });
+      mockUsersById.set(ADULT, ownerWithTexts(ADULT_ACCOUNT_PHONE, 'adult@example.com'));
+
+      const adult = adultOf(await resolveAllAlertRecipients('student-id', db));
+
+      expect(adult).toMatchObject({ parentEmail: 'adult@example.com', push: true });
+      expect(adult).not.toHaveProperty('parentPhone');
+    });
+
+    it('does not text an adult whose account has texts off, even with an old row number that has no consent', async () => {
+      sharedWith({ phone: ROW_PHONE, alertChannels: ['email', 'sms'] });
+      mockNoConsent.add(ROW_PHONE);
+      mockUsersById.set(ADULT, { email: 'adult@example.com' });
+
+      const adult = adultOf(await resolveAllAlertRecipients('student-id', db));
+
+      expect(adult).toEqual({
+        parentEmail: 'adult@example.com',
+        userId: ADULT,
+        recipientType: 'parent',
+      });
+    });
+
+    it('does not text an adult whose account has a number with texts off, even when the row number has consent', async () => {
+      sharedWith({ phone: ROW_PHONE, alertChannels: ['email', 'sms'] });
+      mockUsersById.set(ADULT, {
+        email: 'adult@example.com',
+        phone: ADULT_ACCOUNT_PHONE,
+        smsConsent: false,
+        preferences: { notifications: { sms: false } },
+      });
+
+      expect(adultOf(await resolveAllAlertRecipients('student-id', db))).not.toHaveProperty(
+        'parentPhone'
+      );
+    });
+
+    it('keeps texting the row number an adult with no number on their account opted in on', async () => {
+      sharedWith({ phone: ROW_PHONE, alertChannels: ['email', 'sms'] });
+      mockUsersById.set(ADULT, { email: 'adult@example.com' });
+
+      expect(adultOf(await resolveAllAlertRecipients('student-id', db))?.parentPhone).toBe(
+        ROW_PHONE
+      );
+    });
+
+    it('does not text the account number without consent on record', async () => {
+      sharedWith();
+      mockUsersById.set(ADULT, ownerWithTexts(ADULT_ACCOUNT_PHONE, 'adult@example.com'));
+      mockNoConsent.add(ADULT_ACCOUNT_PHONE);
+
+      expect(adultOf(await resolveAllAlertRecipients('student-id', db))).not.toHaveProperty(
+        'parentPhone'
+      );
+    });
+
+    it("leaves the owner's texts to the owner's account", async () => {
+      sharedWith();
+      mockUserInstance = ownerWithTexts('+15125550172');
+      mockUsersById.set(ADULT, { email: 'adult@example.com' });
+
+      const out = await resolveAllAlertRecipients('student-id', db);
+
+      expect(out.find((r) => r.userId === OWNER)).toEqual({
+        parentEmail: 'owner@example.com',
+        parentPhone: '+15125550172',
+        userId: OWNER,
+        recipientType: 'parent',
+      });
     });
   });
 });

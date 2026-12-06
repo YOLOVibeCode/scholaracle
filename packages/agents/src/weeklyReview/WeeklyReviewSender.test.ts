@@ -562,6 +562,69 @@ describe('WeeklyReviewSender', () => {
     expect(queue.jobs).toHaveLength(5);
   });
 
+  // A shared adult's texts follow their own account, the same rule as the owner's.
+  it("a shared adult's copy by text goes to their account number when their account has texts on", async () => {
+    const texting = new ObjectId();
+    const silent = new ObjectId();
+    await db.collection('users').insertMany([
+      {
+        _id: texting,
+        email: 'texting-adult@example.com',
+        name: 'Shared Adult',
+        role: 'parent',
+        phone: '+15125550181',
+        smsConsent: true,
+        preferences: { notifications: { push: true, email: true, sms: true } },
+      },
+      {
+        // A number, but texts not turned on: the old number on the row is not used either.
+        _id: silent,
+        email: 'number-no-texts@example.com',
+        name: 'Shared Adult',
+        role: 'parent',
+        phone: '+15125550182',
+        smsConsent: false,
+        preferences: { notifications: { push: true, email: true, sms: false } },
+      },
+    ]);
+    const home = await seedHousehold({
+      ownerTimeZone: 'America/Chicago',
+      ownerAlertPrefs: { receiveAlerts: true, alertChannels: ['email'] },
+      sharedWith: [
+        {
+          userId: texting.toString(),
+          email: 'texting-adult@example.com',
+          role: 'parent',
+          status: 'accepted',
+          invitedAt: new Date(),
+          // The accept-time default: text was never chosen on the row.
+          alertChannels: ['email', 'push'],
+          weeklyReviewCopy: true,
+        },
+        {
+          userId: silent.toString(),
+          email: 'number-no-texts@example.com',
+          role: 'parent',
+          status: 'accepted',
+          invitedAt: new Date(),
+          phone: '+15125550183',
+          alertChannels: ['email', 'sms'],
+          weeklyReviewCopy: true,
+        },
+      ],
+    });
+    await seedWeek(home, SUNDAY_1805_CHICAGO);
+
+    await sender(SUNDAY_1805_CHICAGO).runTick();
+
+    const texts = queue.jobs.filter(
+      (j) => j.payload.agentType === AgentType.PARENT && j.channel === NotificationChannel.SMS
+    );
+    expect(texts.map((j) => [j.payload.userId, j.payload.recipientUserId])).toEqual([
+      ['+15125550181', texting.toString()],
+    ]);
+  });
+
   describe("the owner's copy by text follows the owner's own text switch", () => {
     const adultJobs = (): Array<[NotificationChannel, string]> =>
       queue.jobs
