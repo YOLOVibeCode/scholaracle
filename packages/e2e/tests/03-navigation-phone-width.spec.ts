@@ -27,7 +27,7 @@ const SIDEBAR_PAGES = [
   '/dashboard/integrations',
   '/dashboard/billing',
   '/dashboard/account',
-  '/dashboard/email-history',
+  '/dashboard/messages',
   '/dashboard/settings',
 ] as const;
 

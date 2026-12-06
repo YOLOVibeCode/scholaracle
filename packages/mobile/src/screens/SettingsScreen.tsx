@@ -26,6 +26,7 @@ import {
   type INamedStudent,
 } from '../sync/syncAllByPortalAccount';
 import { STORE_LEGAL_URLS } from '../store/legalUrls';
+import { MESSAGES_PATH, websiteUrl } from '../utils/websiteUrl';
 import {
   DISCONNECT_LOCAL_LABEL,
   DISCONNECT_SERVER_LABEL,
@@ -365,6 +366,21 @@ export function SettingsScreen({
               </Text>
             )}
           </View>
+        )}
+
+        {hideHousehold ? null : (
+          <TouchableOpacity
+            style={styles.card}
+            onPress={() => void Linking.openURL(websiteUrl(MESSAGES_PATH))}
+            accessibilityRole="link"
+            accessibilityLabel="Messages to you, opens the website"
+            testID="link-messages-website"
+          >
+            <Text style={styles.rowText}>Messages to you ›</Text>
+            <Text style={styles.hintText}>
+              Every email, text and notification sent to you, on the website.
+            </Text>
+          </TouchableOpacity>
         )}
 
         <Text style={styles.sectionHeader}>Legal</Text>

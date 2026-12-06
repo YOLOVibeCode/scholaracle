@@ -2,13 +2,13 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Save, Monitor, Link2, Unlink, History, Mail, MessageSquare, CheckCircle, XCircle, Clock, Pencil, Plus } from 'lucide-react';
+import { Save, Monitor, Link2, Unlink, Inbox, XCircle, Pencil, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
-import { settingsApi, type IUserSettingsResponse, type INotificationHistoryItem, type IDigestSlotApi } from '@/lib/api/settings';
+import { settingsApi, type IUserSettingsResponse, type IDigestSlotApi } from '@/lib/api/settings';
 import { consentsApi } from '@/lib/api/consents';
 import { SERVER_AI_CONSENT_LABEL } from '@scholaracle/contracts';
 import { EditDigestSlotDialog } from '@/components/settings/EditDigestSlotDialog';
@@ -88,7 +88,6 @@ export default function SettingsPage() {
   // the text consent withdrawn, the AI consent turned off. So such a page cannot be saved.
   const [loadFailed, setLoadFailed] = useState(false);
   const [isRetrying, setIsRetrying] = useState(false);
-  const [notificationHistory, setNotificationHistory] = useState<INotificationHistoryItem[]>([]);
 
   const loadSettings = useCallback(async (): Promise<void> => {
       try {
@@ -134,7 +133,6 @@ export default function SettingsPage() {
         setFrequency(s.notifications.frequency ?? 'balanced');
         setDaysBeforeDeadline(s.alerts.daysBeforeDeadline);
         setLoadFailed(false);
-        settingsApi.getNotificationHistory().then(setNotificationHistory).catch(() => {});
       } catch {
         // Either request failed, or its answer could not be read. Nothing here is the person's.
         setLoadFailed(true);
@@ -1006,6 +1004,26 @@ export default function SettingsPage() {
         </Card>
       </form>
 
+      {/* The history of what was sent is one page, Messages: not a second list here. */}
+      <Card data-testid="messages-link-card">
+        <CardContent>
+          <p className="flex items-start gap-2 text-sm">
+            <Inbox className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <span>
+              Every email, text and app notification we sent you is in{' '}
+              <Link
+                href="/dashboard/messages"
+                className="font-semibold text-primary hover:underline"
+                data-testid="link-messages"
+              >
+                Messages
+              </Link>
+              .
+            </span>
+          </p>
+        </CardContent>
+      </Card>
+
       <Card data-testid="card-delete-account">
         <CardHeader>
           <CardTitle>Danger zone</CardTitle>
@@ -1021,63 +1039,6 @@ export default function SettingsPage() {
           >
             Delete account
           </Link>
-        </CardContent>
-      </Card>
-
-      <Card data-testid="notification-history">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <History className="h-5 w-5" />
-            Notification History
-          </CardTitle>
-          <CardDescription>Recent notifications sent to you</CardDescription>
-        </CardHeader>
-        <CardContent>
-          {notificationHistory.length === 0 ? (
-            <p className="text-sm text-gray-500 dark:text-gray-400">No notifications sent yet.</p>
-          ) : (
-            <div className="space-y-3 max-h-96 overflow-y-auto">
-              {notificationHistory.map((item) => (
-                <div
-                  key={item.id}
-                  className="flex items-start gap-3 rounded-md border p-3"
-                  data-testid={`history-item-${item.id}`}
-                >
-                  <div className="mt-0.5">
-                    {item.channel === 'email' ? (
-                      <Mail className="h-4 w-4 text-blue-500" />
-                    ) : (
-                      <MessageSquare className="h-4 w-4 text-green-500" />
-                    )}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm font-medium truncate">
-                        {item.subject ?? 'Notification'}
-                      </span>
-                      {item.status === 'sent' || item.status === 'delivered' ? (
-                        <CheckCircle className="h-3.5 w-3.5 text-green-500 shrink-0" />
-                      ) : item.status === 'failed' ? (
-                        <XCircle className="h-3.5 w-3.5 text-red-500 shrink-0" />
-                      ) : (
-                        <Clock className="h-3.5 w-3.5 text-yellow-500 shrink-0" />
-                      )}
-                    </div>
-                    <div className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400 mt-1">
-                      <span>{item.channel.toUpperCase()}</span>
-                      <span>&middot;</span>
-                      <span>{item.recipientEmail ?? item.recipientPhone ?? ''}</span>
-                      <span>&middot;</span>
-                      <span>{new Date(item.sentAt ?? item.createdAt).toLocaleString()}</span>
-                    </div>
-                    {item.status === 'failed' && item.failureReason && (
-                      <p className="text-xs text-red-500 mt-1">{item.failureReason}</p>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
         </CardContent>
       </Card>
     </div>

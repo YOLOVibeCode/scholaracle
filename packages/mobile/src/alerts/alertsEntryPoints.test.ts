@@ -44,6 +44,20 @@ describe('nav wiring', () => {
   });
 });
 
+describe('Messages to you', () => {
+  it('Settings opens Messages on the website, for parents only', () => {
+    expect(SETTINGS).toMatch(/Linking\.openURL\(websiteUrl\(MESSAGES_PATH\)\)/);
+    expect(SETTINGS).toMatch(/testID="link-messages-website"/);
+    expect(SETTINGS).toMatch(/Messages to you/);
+    // Inside the household-only block: a student session has no "Messages to you".
+    const row = SETTINGS.indexOf('link-messages-website');
+    const guard = SETTINGS.lastIndexOf('{hideHousehold ? null : (', row);
+    expect(guard).toBeGreaterThan(
+      SETTINGS.indexOf('<Text style={styles.sectionHeader}>Notifications</Text>')
+    );
+  });
+});
+
 describe('screens', () => {
   it('AlertsScreen uses the client, accessibility props and filter/ack controls', () => {
     expect(ALERTS).toMatch(/apiClient\.getAlerts\(\)/);

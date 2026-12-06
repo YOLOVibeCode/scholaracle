@@ -229,4 +229,20 @@ test.describe('@navigation Layer 3: Parent Navigation', () => {
     await expect(page).toHaveURL('/dashboard/settings');
     await expect(page.locator('body')).toBeVisible();
   });
+
+  test('NAV-P-016: Messages is in the sidebar, and the old Email History address leads there', async ({
+    page,
+  }) => {
+    await page.goto('/dashboard');
+    const messagesLink = page.getByTestId('sidebar-messages');
+    await expect(messagesLink).toBeVisible({ timeout: 10_000 });
+    await expect(messagesLink).toHaveAttribute('href', '/dashboard/messages');
+    await expect(page.getByTestId('sidebar-email-history')).toHaveCount(0);
+
+    await page.goto('/dashboard/email-history');
+    await expect(page).toHaveURL('/dashboard/messages');
+    await expect(page.getByRole('heading', { name: 'Messages', level: 1 })).toBeVisible({
+      timeout: 10_000,
+    });
+  });
 });
