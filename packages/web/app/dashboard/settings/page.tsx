@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Save, Monitor, Link2, Unlink, Inbox, XCircle, Pencil, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -12,6 +12,7 @@ import { settingsApi, type IUserSettingsResponse, type IDigestSlotApi } from '@/
 import { consentsApi } from '@/lib/api/consents';
 import {
   SERVER_AI_CONSENT_LABEL,
+  TEXTS_SETTINGS_ANCHOR,
   TEXT_SUMMARY_DEFAULT_TIME,
   isClockTime,
 } from '@scholaracle/contracts';
@@ -154,6 +155,20 @@ export default function SettingsPage() {
   useEffect(() => {
     void loadSettings();
   }, [loadSettings]);
+
+  // A link to #phone (the sign-in and invitation emails, the dashboard's "Get a text each
+  // school day" card) lands on the number and the opt-in. The cards above it load later and
+  // push it down, so it is brought into view once the settings are shown.
+  const scrolledToPhone = useRef(false);
+  useEffect(() => {
+    if (!isLoaded || loadFailed || scrolledToPhone.current) return;
+    if (window.location.hash !== `#${TEXTS_SETTINGS_ANCHOR}`) return;
+    const section = document.getElementById(TEXTS_SETTINGS_ANCHOR);
+    if (section) {
+      scrolledToPhone.current = true;
+      section.scrollIntoView?.({ block: 'start' });
+    }
+  }, [isLoaded, loadFailed]);
 
   const retryLoad = async (): Promise<void> => {
     setIsRetrying(true);
@@ -351,27 +366,40 @@ export default function SettingsPage() {
                 disabled={isSaving || !isLoaded}
               />
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="profile-phone">Phone</Label>
-              <Input
-                id="profile-phone"
-                type="tel"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                data-testid="settings-profile-phone"
+            {/* Emails and the dashboard link here: /dashboard/settings#phone. */}
+            <div
+              id={TEXTS_SETTINGS_ANCHOR}
+              className="scroll-mt-20 space-y-4"
+              data-testid="settings-phone-section"
+            >
+              <div className="space-y-2">
+                <Label htmlFor="profile-phone">Mobile number</Label>
+                <p id="profile-phone-hint" className="text-sm text-gray-600 dark:text-gray-400">
+                  For a short text each school day with what&apos;s missing: add your mobile
+                  number, tick the box below, then press Save at the bottom of the page.
+                </p>
+                <Input
+                  id="profile-phone"
+                  type="tel"
+                  autoComplete="tel"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  data-testid="settings-profile-phone"
+                  disabled={isSaving || !isLoaded}
+                  aria-describedby="profile-phone-hint"
+                />
+              </div>
+              <SmsOptInCheckbox
+                checked={smsConsent}
+                onChange={(ticked) => {
+                  setSmsConsent(ticked);
+                  // The opt-in asks for texts: the SMS switch below follows it.
+                  setSmsNotifications(smsSwitchAfterOptIn(ticked));
+                }}
                 disabled={isSaving || !isLoaded}
+                id="settings-sms-consent"
               />
             </div>
-            <SmsOptInCheckbox
-              checked={smsConsent}
-              onChange={(ticked) => {
-                setSmsConsent(ticked);
-                // The opt-in asks for texts: the SMS switch below follows it.
-                setSmsNotifications(smsSwitchAfterOptIn(ticked));
-              }}
-              disabled={isSaving || !isLoaded}
-              id="settings-sms-consent"
-            />
           </CardContent>
         </Card>
 

@@ -101,6 +101,7 @@ import {
 import { toIsoDate } from '../studio/studioTaskClassify';
 import { HELP_FIELDS_UNSET } from '../studio/studentHelpRequests';
 import { listStudentAlerts } from '../../services/alerts/alertInbox';
+import { textsPromptUrlFor } from '../../services/textsPrompt';
 
 export interface IStudentsRouterConfig {
   readonly database: Db;
@@ -922,11 +923,19 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
         studentIds: [student._id!.toString()],
       };
       if (channel === 'email') {
+        // The contact's account (or the one with their address): without texts on, the email
+        // asks them to add a number and turn texts on.
+        const textsSettingsUrl = await textsPromptUrlFor(
+          userRepository,
+          { userId: contact.userId, email: contact.email },
+          webOrigin
+        );
         await config.magicLinkSender.sendEmail({
           to,
           loginUrl: issued.loginUrl,
           recipientName: contact.name,
           ...history,
+          ...(textsSettingsUrl !== undefined ? { textsSettingsUrl } : {}),
         });
       } else {
         await config.magicLinkSender.sendSms({ to, loginUrl: issued.loginUrl, ...history });

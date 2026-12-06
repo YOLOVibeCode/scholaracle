@@ -28,7 +28,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     const token = authApi.getToken();
     if (!token) {
       const search = typeof window !== 'undefined' ? window.location.search : '';
-      const path = `${pathname ?? '/dashboard'}${search}`;
+      // The section too (/dashboard/settings#phone from an email): it is where they meant to go.
+      const hash = typeof window !== 'undefined' ? window.location.hash : '';
+      const path = `${pathname ?? '/dashboard'}${search}${hash}`;
       const dest = path.startsWith('/') ? path : '/dashboard';
       router.push(`/login?redirect=${encodeURIComponent(dest)}`);
     }

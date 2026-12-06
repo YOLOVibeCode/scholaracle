@@ -642,6 +642,53 @@ describe('/api/sharing (S1)', () => {
     });
   });
 
+  describe('the texts paragraph in the invitation email', () => {
+    const SETTINGS = `${BASE_URL}/dashboard/settings#phone`;
+
+    it('asks an invitee who has no account yet', async () => {
+      const child = await createStudent('Casey');
+      expect((await invite({ email: NEWBIE, label: 'parent', studentIds: [child] })).status).toBe(
+        201
+      );
+      expect(mail.invites[0]!.textsSettingsUrl).toBe(SETTINGS);
+    });
+
+    it('asks an invitee whose account has no mobile number, and asks again on resend', async () => {
+      const child = await createStudent('Casey');
+      const inv = await invite({ email: STRANGER, label: 'parent', studentIds: [child] });
+      expect(mail.invites[0]!.textsSettingsUrl).toBe(SETTINGS);
+
+      await request(app)
+        .post(`/api/sharing/invites/${inv.body.inviteGroupId as string}/resend`)
+        .set('Authorization', `Bearer ${owner.token}`)
+        .expect(200);
+      expect(mail.invites).toHaveLength(2);
+      expect(mail.invites[1]!.textsSettingsUrl).toBe(SETTINGS);
+    });
+
+    it('says nothing about texts to an invitee whose texts are on', async () => {
+      await database.collection('users').updateOne(
+        { email: STRANGER },
+        {
+          $set: {
+            phone: '+15125550103',
+            smsConsent: true,
+            'preferences.notifications.sms': true,
+          },
+        }
+      );
+      const child = await createStudent('Casey');
+      const inv = await invite({ email: STRANGER, label: 'parent', studentIds: [child] });
+      expect(mail.invites[0]!.textsSettingsUrl).toBeUndefined();
+
+      await request(app)
+        .post(`/api/sharing/invites/${inv.body.inviteGroupId as string}/resend`)
+        .set('Authorization', `Bearer ${owner.token}`)
+        .expect(200);
+      expect(mail.invites[1]!.textsSettingsUrl).toBeUndefined();
+    });
+  });
+
   describe('POST /invites/resend-contact', () => {
     it('mints a single-student group for a legacy pending row, then behaves like resend; admin only', async () => {
       const ava = await createStudent('Ava');

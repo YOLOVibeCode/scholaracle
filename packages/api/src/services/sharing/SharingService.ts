@@ -20,6 +20,7 @@ import {
 } from '@scholaracle/database';
 import { MagicLoginLink, INVITE_GROUP_TTL_MS } from '../provision/MagicLoginLink';
 import { createContactSmsOptIn, type IContactSmsOptIn } from '../sms/contactSmsOptIn';
+import { textsPromptUrlFor } from '../textsPrompt';
 import type { ISharingEmailSender } from './SharingInviteEmailSender';
 import { SharingRateLimiter } from './SharingRateLimiter';
 import { createSharingAuditRecorder, type SharingAuditRecorder } from './sharingAudit';
@@ -554,6 +555,12 @@ export class SharingService {
     );
     if (this._emails) {
       try {
+        // No account yet, or one without texts on: the email asks them to turn texts on.
+        const textsSettingsUrl = await textsPromptUrlFor(
+          this._users,
+          { email: recipient.email },
+          this._baseUrl
+        );
         await this._emails.sendInvite({
           to: recipient.email,
           recipientName: recipient.name,
@@ -564,6 +571,7 @@ export class SharingService {
           expiresInDays: Math.round(INVITE_GROUP_TTL_MS / (24 * 60 * 60 * 1000)),
           studentIds,
           ...(senderUserId !== undefined ? { senderUserId } : {}),
+          ...(textsSettingsUrl !== undefined ? { textsSettingsUrl } : {}),
         });
       } catch (err) {
         console.error('[sharing] invite email failed', err);

@@ -9,6 +9,7 @@ import {
 import { AppError, SENT_SIGN_IN_LINK_LIFETIME_HOURS } from '@scholaracle/contracts';
 import { MagicLinkSender } from './MagicLinkSender';
 import { SENT_MAGIC_TTL_MS } from './MagicLoginLink';
+import { TEXTS_PROMPT_SENTENCE, textsPromptHtml } from '../textsPrompt';
 
 describe('the lifetime a sent link states', () => {
   const HOUR_MS = 60 * 60 * 1000;
@@ -203,5 +204,52 @@ describe('MagicLinkSender: the history of the links it sent', () => {
       studentIds: [CHILD],
       kind: 'sign_in',
     });
+  });
+});
+
+describe('MagicLinkSender.sendEmail: the texts paragraph', () => {
+  const from = { fromEmail: 'noreply@scholarmancy.test', fromName: 'Scholarmancy' };
+  const loginUrl = 'https://scholarmancy.test/magic?token=abc';
+  const settingsUrl = 'https://scholarmancy.test/dashboard/settings#phone';
+
+  async function emailed(textsSettingsUrl?: string): Promise<{ text: string; html: string }> {
+    const send = jest.fn().mockResolvedValue(undefined);
+    const sender = new MagicLinkSender({ send } as never, from, null);
+    await sender.sendEmail({
+      to: 'casey@example.com',
+      loginUrl,
+      recipientName: 'Casey',
+      ...(textsSettingsUrl !== undefined ? { textsSettingsUrl } : {}),
+    });
+    return send.mock.calls[0]![0] as { text: string; html: string };
+  }
+
+  it('asks an adult whose texts are not on to add a number, linking to Settings at the phone', async () => {
+    const mail = await emailed(settingsUrl);
+    expect(mail.text).toContain(TEXTS_PROMPT_SENTENCE);
+    expect(mail.text).toContain(`${TEXTS_PROMPT_SENTENCE}\n${settingsUrl}\n`);
+    expect(mail.html).toContain(textsPromptHtml(settingsUrl));
+    expect(mail.html).toContain(`in <a href="${settingsUrl}">Settings</a> and turn on texts.`);
+    // Still one sign-in button, and the paragraph sits before the "ignore it" line.
+    expect(mail.html.match(/Sign in to /g)).toHaveLength(1);
+    expect(mail.html.indexOf('turn on texts')).toBeLessThan(mail.html.indexOf('you can ignore it'));
+  });
+
+  it('says nothing about texts when they are already on (no link given)', async () => {
+    const mail = await emailed();
+    expect(mail.text).not.toMatch(/text each school day|mobile number|Settings/);
+    expect(mail.html).not.toMatch(/text each school day|mobile number|settings#phone/);
+    expect(mail.text).toBe(
+      [
+        'Hi Casey,',
+        '',
+        'You have been sent a one-time sign-in link for Scholarmancy.',
+        `Click the link below to log in (expires in ${SENT_SIGN_IN_LINK_LIFETIME_HOURS} hours):`,
+        '',
+        loginUrl,
+        '',
+        'If you did not expect this email, you can ignore it.',
+      ].join('\n')
+    );
   });
 });

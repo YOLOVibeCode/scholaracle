@@ -69,6 +69,8 @@ export interface IUserPreferences {
   /** Dashboard UI preferences (e.g. grade display mode). Synced across devices when user logs in elsewhere. */
   readonly dashboard?: {
     readonly gradeDisplay?: 'letter' | 'score';
+    /** ISO time of the last "Not now" on the dashboard's "Get a text each school day" card. */
+    readonly textsPromptDismissedAt?: string;
   };
 }
 

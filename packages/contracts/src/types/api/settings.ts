@@ -58,6 +58,30 @@ export interface ISettingsAlerts {
   readonly enabledTypes?: Readonly<Record<string, ISettingsAlertTypePref>>;
 }
 
+/**
+ * The id of the Settings section that holds the mobile number and the text opt-in. Emails and
+ * the dashboard's "Get a text each school day" card link to it (`TEXTS_SETTINGS_PATH`).
+ */
+export const TEXTS_SETTINGS_ANCHOR = 'phone';
+
+/** Settings, scrolled to the mobile number and the text opt-in. */
+export const TEXTS_SETTINGS_PATH = `/dashboard/settings#${TEXTS_SETTINGS_ANCHOR}`;
+
+/**
+ * How long "Not now" hides the dashboard's "Get a text each school day" card, in days.
+ */
+export const TEXTS_PROMPT_SNOOZE_DAYS = 14;
+
+/** Dashboard choices GET/PUT /api/settings keeps per account (`dashboard`). */
+export interface ISettingsDashboard {
+  readonly gradeDisplay?: 'letter' | 'score';
+  /**
+   * ISO time the person last chose "Not now" on the "Get a text each school day" card; absent
+   * when they never did. PUT takes an ISO time (a future one is kept as now) or null to clear.
+   */
+  readonly textsPromptDismissedAt?: string;
+}
+
 /** Subset of the GET /api/settings response the notification screens read. */
 /** Account fields GET /api/settings returns beside the preferences. */
 export interface IUserSettingsProfile {
@@ -73,6 +97,7 @@ export interface IUserSettingsResponse {
   /** IANA timezone. */
   readonly timezone?: string;
   readonly profile?: IUserSettingsProfile;
+  readonly dashboard?: ISettingsDashboard;
   readonly notifications: ISettingsNotifications;
   readonly alerts: ISettingsAlerts;
 }
@@ -87,4 +112,9 @@ export interface IUserSettingsUpdateRequest {
   readonly alerts?: Partial<ISettingsAlerts>;
   /** Phone number and text-message consent; the server records the opt-in when consent is true. */
   readonly profile?: { readonly phone?: string; readonly smsConsent?: boolean };
+  /** `textsPromptDismissedAt: null` clears a "Not now". */
+  readonly dashboard?: {
+    readonly gradeDisplay?: 'letter' | 'score';
+    readonly textsPromptDismissedAt?: string | null;
+  };
 }
