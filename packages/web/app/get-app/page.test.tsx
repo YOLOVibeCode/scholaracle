@@ -6,7 +6,7 @@
 import '@testing-library/jest-dom';
 import { render, screen } from '@testing-library/react';
 import GetAppPage from './page';
-import { APP_DOWNLOADS, NO_APP_NOTE } from '@/lib/app-downloads';
+import { APP_DOWNLOADS } from '@/lib/app-downloads';
 
 jest.mock('next/link', () => {
   return function MockLink({
@@ -57,12 +57,15 @@ describe('GetAppPage', () => {
     expect(screen.getByTestId('link-get-app-ios')).toHaveTextContent(ios?.label ?? '');
   });
 
-  it('says plainly that there is no Android app yet, with no button', () => {
+  it('links to the Android closed beta on Google Play, and says who can join', () => {
     render(<GetAppPage />);
 
-    expect(APP_DOWNLOADS.android).toBeNull();
-    expect(screen.getByTestId('notice-get-app-android')).toHaveTextContent(NO_APP_NOTE.android);
-    expect(screen.queryByTestId('link-get-app-android')).not.toBeInTheDocument();
+    const android = APP_DOWNLOADS.android;
+    expect(android).not.toBeNull();
+    expect(screen.getByTestId('link-get-app-android')).toHaveAttribute('href', android?.url);
+    expect(screen.getByTestId('link-get-app-android')).toHaveTextContent(android?.label ?? '');
+    expect(screen.getByText(android?.hint ?? '')).toBeInTheDocument();
+    expect(screen.queryByTestId('notice-get-app-android')).not.toBeInTheDocument();
   });
 
   it('keeps the way back to the website', () => {
