@@ -257,7 +257,8 @@ export class SharingService {
       { email: input.email, name: input.name },
       inviterName,
       toInvite,
-      inviteGroupId
+      inviteGroupId,
+      actorUserId
     );
     // No text to the contact: they opt in themselves from a link the inviter shares.
     const smsOptInUrl = await this.contactSmsOptIn.issueIfTexting({
@@ -300,7 +301,8 @@ export class SharingService {
       { email: entry.email, name: entry.name },
       inviter?.name ?? 'A parent',
       students,
-      inviteGroupId
+      inviteGroupId,
+      actorUserId
     );
     const studentIds = students.map((s) => s._id!.toString());
     await Promise.all(
@@ -352,7 +354,8 @@ export class SharingService {
       { email, name: row.name },
       inviter?.name ?? 'A parent',
       [student],
-      inviteGroupId
+      inviteGroupId,
+      actorUserId
     );
     await this._audit(req, 'sharing:link_sent', studentId, email, {
       inviteGroupId,
@@ -540,7 +543,8 @@ export class SharingService {
     recipient: { readonly email: string; readonly name?: string },
     inviterName: string,
     students: readonly Student[],
-    inviteGroupId: string
+    inviteGroupId: string,
+    senderUserId?: string
   ): Promise<{ expiresAt: Date }> {
     const studentIds = students.map((s) => s._id!.toString());
     const issued = await this.magicLoginLink.issueForInviteGroup(
@@ -558,6 +562,8 @@ export class SharingService {
           inviteUrl: issued.loginUrl,
           baseUrl: this._baseUrl,
           expiresInDays: Math.round(INVITE_GROUP_TTL_MS / (24 * 60 * 60 * 1000)),
+          studentIds,
+          ...(senderUserId !== undefined ? { senderUserId } : {}),
         });
       } catch (err) {
         console.error('[sharing] invite email failed', err);
@@ -601,6 +607,8 @@ export class SharingService {
         leaverName: row.name ?? leaver?.name ?? row.email,
         studentName: student.name,
         baseUrl: this._baseUrl,
+        recipientUserId: student.userId.toString(),
+        studentId: student._id!.toString(),
       });
     } catch (err) {
       console.error('[sharing] owner notice email failed', err);

@@ -1,4 +1,5 @@
 import type { Db } from 'mongodb';
+import { MESSAGE_RECORD_RETENTION_DAYS } from '@scholaracle/contracts';
 
 /**
  * How long the queue (`jobs`) keeps a job after the time it was due, in seconds.
@@ -62,6 +63,26 @@ async function ensureJobRecordTtl(database: Db): Promise<void> {
     await jobs.dropIndex(existing.name);
   }
   await jobs.createIndex({ scheduledFor: 1 }, { expireAfterSeconds: JOB_RECORD_TTL_SECONDS });
+}
+
+/**
+ * Rows written before message rows expired get the same limit: a year after they were
+ * written. Only rows with no `expiresAt` are touched, so after the first run this matches
+ * nothing (the TTL index answers the query).
+ */
+export async function backfillCommunicationLogExpiry(database: Db): Promise<number> {
+  const result = await database
+    .collection('communication_logs')
+    .updateMany({ expiresAt: null, createdAt: { $type: 'date' } }, [
+      {
+        $set: {
+          expiresAt: {
+            $add: ['$createdAt', MESSAGE_RECORD_RETENTION_DAYS * 24 * 60 * 60 * 1000],
+          },
+        },
+      },
+    ]);
+  return result.modifiedCount;
 }
 
 /**
@@ -141,6 +162,11 @@ export async function createIndexes(database: Db): Promise<void> {
   await communicationLogsCollection.createIndex({ userId: 1, createdAt: -1 });
   await communicationLogsCollection.createIndex({ channel: 1, status: 1 });
   await communicationLogsCollection.createIndex({ providerId: 1 });
+  // "Messages to you": a person's own messages, newest first.
+  await communicationLogsCollection.createIndex({ recipientUserId: 1, createdAt: -1 });
+  // A message row (its body included) is kept for MESSAGE_RECORD_RETENTION_DAYS.
+  await communicationLogsCollection.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+  await backfillCommunicationLogExpiry(database);
 
   const smsConsents = database.collection('sms_consents');
   await smsConsents.createIndex({ phoneE164: 1, purpose: 1 }, { unique: true });

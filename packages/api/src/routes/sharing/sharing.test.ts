@@ -821,7 +821,15 @@ describe('/api/sharing (S1)', () => {
         'sharing:leave',
       ]);
       expect(mail.notices).toEqual([
-        { to: OWNER, leaverName: 'Jessica Lewis', studentName: 'Ava', baseUrl: BASE_URL },
+        {
+          to: OWNER,
+          leaverName: 'Jessica Lewis',
+          studentName: 'Ava',
+          baseUrl: BASE_URL,
+          // The notice is kept in the owner's message history, about the student.
+          recipientUserId: owner.id,
+          studentId: ava,
+        },
       ]);
       await request(app).post('/api/auth/magic').send({ token: 'jessica-login-link' }).expect(401);
       // The owner's view: back to one person.

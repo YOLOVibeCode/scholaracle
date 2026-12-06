@@ -6,6 +6,8 @@ export interface ISmsDigestPendingItem {
   readonly phone: string;
   readonly subject: string;
   readonly body: string;
+  /** The child the alert was about (kept since message history; older items have none). */
+  readonly studentId?: string;
   readonly createdAt: Date;
 }
 
@@ -39,6 +41,7 @@ export class SmsDigestPendingRepository {
       phone: d.phone,
       subject: d.subject,
       body: d.body,
+      ...(d.studentId ? { studentId: d.studentId } : {}),
       createdAt: d.createdAt,
     }));
   }

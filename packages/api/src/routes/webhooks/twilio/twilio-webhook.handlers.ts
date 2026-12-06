@@ -58,6 +58,13 @@ const TWILIO_STATUS_MAP: Record<string, CommunicationStatus> = {
   failed: 'failed',
 };
 
+/** Twilio's error code as a failure reason (`twilio_30003`); never its message, which can name the number. */
+function twilioFailureReason(errorCode: unknown): string | undefined {
+  const code =
+    typeof errorCode === 'string' || typeof errorCode === 'number' ? String(errorCode).trim() : '';
+  return /^\d{1,10}$/.test(code) ? `twilio_${code}` : undefined;
+}
+
 function normalizeFromPhone(from: string): string {
   try {
     const e164 = normalizePhoneE164(from);
@@ -187,7 +194,13 @@ export function handleStatusCallback(
 
       const internalStatus = TWILIO_STATUS_MAP[twilioStatus];
       if (internalStatus) {
-        await commLogRepo.updateDeliveryStatusByProviderId(messageSid, internalStatus);
+        // A late `sent` never takes a delivered text back (the repository refuses it), and a
+        // failure keeps Twilio's code so the history can say why.
+        await commLogRepo.updateDeliveryStatusByProviderId(
+          messageSid,
+          internalStatus,
+          twilioFailureReason(body.ErrorCode)
+        );
       }
 
       if (body.ErrorCode === '21610' && body.To) {

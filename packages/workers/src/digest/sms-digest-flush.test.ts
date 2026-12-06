@@ -8,7 +8,14 @@
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { MongoClient, type Db } from 'mongodb';
 import { SmsDigestPendingRepository } from '@scholaracle/database';
-import { SmsNotSentError, type GuardedSmsSender } from '@scholaracle/agents';
+import {
+  GuardedSmsSender,
+  SmsNotSentError,
+  SmsRelayError,
+  type NoctusoftSmsRelayClient,
+} from '@scholaracle/agents';
+import { CommunicationLogRepository } from '@scholaracle/database';
+import type { ISmsConsentRepository } from '@scholaracle/interfaces';
 import { logger } from '../logger';
 import {
   SmsDigestFlusher,
@@ -86,6 +93,18 @@ describe('the daily text summary', () => {
     });
   }
 
+  const waiting = (
+    userId: string,
+    phone: string,
+    minutesAgo: number
+  ): { userId: string; phone: string; subject: string; body: string; createdAt: Date } => ({
+    userId,
+    phone,
+    subject: 'Grade drop',
+    body: 'Math fell to 72%.',
+    createdAt: new Date(NOW.getTime() - minutesAgo * MINUTE),
+  });
+
   const waitingFor = (userId: string): Promise<number> =>
     db.collection('sms_digest_pending').countDocuments({ userId });
 
@@ -118,6 +137,29 @@ describe('the daily text summary', () => {
     );
     expect(await waitingFor(OWNER)).toBe(0);
     expect(await waitingFor(OTHER)).toBe(0);
+  });
+
+  it('tells the gate whose summary it is, which children it covers, and what it is', async () => {
+    const childA = '5f00000000000000000000a1';
+    const childB = '5f00000000000000000000b2';
+    await pending.add({ ...waiting(OWNER, OWNER_PHONE, 100), studentId: childA });
+    await pending.add({ ...waiting(OWNER, OWNER_PHONE, 90), studentId: childB });
+    await pending.add({ ...waiting(OWNER, OWNER_PHONE, 80), studentId: childA });
+    // Kept before children were recorded.
+    await pending.add(waiting(OWNER, OWNER_PHONE, 70));
+
+    await flusher().flush(NOW);
+
+    expect(send).toHaveBeenCalledWith(
+      OWNER_PHONE,
+      expect.any(String),
+      expect.objectContaining({
+        userId: OWNER,
+        recipientUserId: OWNER,
+        studentIds: [childA, childB],
+        kind: 'text_summary',
+      })
+    );
   });
 
   it('texts the number of the newest alert, in case the person changed it', async () => {
@@ -173,34 +215,63 @@ describe('the daily text summary', () => {
     expect(await waitingFor(OWNER)).toBe(0);
   });
 
+  /**
+   * The real text gate, in front of a relay and a consent record that are faked: the gate
+   * keeps the history row of a text it refuses, and the flusher writes none of its own.
+   */
+  function realGate(options: { readonly consented: boolean; readonly relaySend: jest.Mock }): {
+    readonly gate: GuardedSmsSender;
+    readonly attempts: jest.SpyInstance;
+  } {
+    const consent = {
+      hasActiveConsent: jest.fn().mockResolvedValue(options.consented),
+      recordOptOut: jest.fn().mockResolvedValue(undefined),
+    } as unknown as ISmsConsentRepository;
+    const gate = new GuardedSmsSender(
+      { send: options.relaySend } as unknown as NoctusoftSmsRelayClient,
+      consent,
+      new CommunicationLogRepository(db)
+    );
+    return { gate, attempts: jest.spyOn(gate, 'sendTransactional') };
+  }
+
+  function flusherWith(gate: GuardedSmsSender): SmsDigestFlusher {
+    return new SmsDigestFlusher(db, gate, { webOrigin: 'https://scholarmancy.com' });
+  }
+
   it('drops the alerts of a number that cannot be texted, and says so once', async () => {
     await alertWaits(OWNER, OWNER_PHONE, 100);
     await alertWaits(OWNER, OWNER_PHONE, 50);
-    send.mockRejectedValue(new SmsNotSentError('opted_out', 'recipient'));
-    const digests = flusher();
+    const relaySend = jest.fn().mockRejectedValue(new SmsRelayError(400, 21610));
+    const { gate, attempts } = realGate({ consented: true, relaySend });
+    const digests = flusherWith(gate);
 
     const tally = await digests.flush(NOW);
     await digests.flush(new Date(NOW.getTime() + MINUTE));
 
     expect(tally).toEqual({ sent: 0, dropped: 1, waiting: 0 });
     // Trying again would end the same way: asked once, and nothing is left to ask about.
-    expect(send).toHaveBeenCalledTimes(1);
+    expect(attempts).toHaveBeenCalledTimes(1);
     expect(await waitingFor(OWNER)).toBe(0);
 
     // Nor is the number asked about again that day, when another alert comes in.
     await alertWaits(OWNER, OWNER_PHONE, 0, new Date(NOW.getTime() + 2 * MINUTE));
     await digests.flush(new Date(NOW.getTime() + 3 * MINUTE));
-    expect(send).toHaveBeenCalledTimes(1);
+    expect(attempts).toHaveBeenCalledTimes(1);
     expect(await waitingFor(OWNER)).toBe(1);
 
+    // One row, written by the gate, for the person, as their text summary.
     const rows = await logRows();
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
       userId: OWNER,
+      recipientUserId: OWNER,
+      kind: 'text_summary',
       channel: 'sms',
       status: 'failed',
       failureReason: 'opted_out',
       templateName: 'sms_digest',
+      recipientPhone: '+1***0100',
     });
     expect(warn).toHaveBeenCalledWith(
       { job: 'sms-digest', userId: OWNER, reason: 'opted_out', alerts: 2 },
@@ -210,20 +281,22 @@ describe('the daily text summary', () => {
 
   it('asks about a number that cannot be texted once a day, not once for every new alert', async () => {
     await alertWaits(OWNER, OWNER_PHONE, 100);
-    send.mockRejectedValue(new SmsNotSentError('no_consent', 'recipient'));
-    const digests = flusher();
+    const relaySend = jest.fn().mockResolvedValue({ messageSid: 'SMdigest', captured: false });
+    const { gate, attempts } = realGate({ consented: false, relaySend });
+    const digests = flusherWith(gate);
 
     await digests.flush(NOW);
     const fivePast = new Date(NOW.getTime() + 5 * MINUTE);
     await alertWaits(OWNER, OWNER_PHONE, 0, fivePast);
     await digests.flush(new Date(NOW.getTime() + 6 * MINUTE));
 
-    expect(send).toHaveBeenCalledTimes(1);
+    expect(attempts).toHaveBeenCalledTimes(1);
+    expect(relaySend).not.toHaveBeenCalled();
     expect(await waitingFor(OWNER)).toBe(1);
     expect(await logRows()).toHaveLength(1);
 
     // By the next day the person may have opted in.
-    send.mockResolvedValue({ messageId: 'SMdigest' });
+    attempts.mockResolvedValue({ messageId: 'SMdigest' });
     const nextDay = await digests.flush(new Date(NOW.getTime() + 24 * 60 * MINUTE));
 
     expect(nextDay).toEqual({ sent: 1, dropped: 0, waiting: 0 });

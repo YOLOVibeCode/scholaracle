@@ -49,6 +49,8 @@ export interface INotificationSinkMessage {
    * A push carries it so that a tap on a parent's phone opens that assignment.
    */
   readonly assignmentExternalId?: string;
+  /** A ladder reminder (the default) or a parent's nudge, as the recipient's history says. */
+  readonly kind?: 'reminder' | 'nudge';
 }
 
 /** What became of one message. */

@@ -16,8 +16,10 @@ import {
   resolveLlmConfig,
   createMongoGuidanceProcessor,
   createReminderSink,
+  MessageRecorder,
 } from '@scholaracle/agents';
 import {
+  CommunicationLogRepository,
   UserRepository,
   SmsDigestPendingRepository,
   EmailDigestPendingRepository,
@@ -208,13 +210,15 @@ export function initializeNotificationService(
         userId: string,
         phone: string,
         subject: string,
-        body: string
+        body: string,
+        studentId?: string
       ): Promise<void> => {
         await smsDigestRepo.add({
           userId,
           phone,
           subject,
           body,
+          ...(studentId ? { studentId } : {}),
           createdAt: new Date(),
         });
       },
@@ -407,6 +411,9 @@ export async function startWorker(config: IWorkerConfig = {}): Promise<void> {
       createReminderSink({ database, queue: mongoQueue, webOrigin: smsWebOrigin() }),
       mongoQueue
     ),
+    // Every email and push it delivers is kept in the recipient's "Messages to you" (texts
+    // are kept by the text gate itself).
+    messageRecorder: new MessageRecorder(new CommunicationLogRepository(database)),
   });
 
   // Start notification worker

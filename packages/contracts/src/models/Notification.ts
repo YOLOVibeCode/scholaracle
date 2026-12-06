@@ -22,6 +22,14 @@ export interface NotificationData {
   readonly channels?: NotificationChannel[];
   readonly scheduledFor?: Date;
   readonly actions?: NotificationAction[];
+  /**
+   * What this message is in the recipient's history (a `MessageKind`), when `triggerType`
+   * alone does not say: a nudge and a ladder reminder share one trigger.
+   */
+  readonly messageKind?: string;
+  /** What the message is about, kept on its history row (e.g. `agenda_item` + the item id). */
+  readonly relatedEntityType?: string;
+  readonly relatedEntityId?: string;
 }
 
 /** Serializable payload for queue/worker; includes id for idempotency. */
@@ -39,6 +47,11 @@ export interface INotificationPayload {
   readonly triggerData?: unknown;
   readonly actions?: NotificationAction[];
   readonly channels?: NotificationChannel[];
+  /** See `NotificationData.messageKind`. */
+  readonly messageKind?: string;
+  /** See `NotificationData.relatedEntityType`. */
+  readonly relatedEntityType?: string;
+  readonly relatedEntityId?: string;
 }
 
 export interface NotificationAction {
@@ -65,6 +78,9 @@ export class Notification {
   public readonly channels: NotificationChannel[];
   public readonly scheduledFor: Date;
   public readonly actions: NotificationAction[];
+  public readonly messageKind?: string;
+  public readonly relatedEntityType?: string;
+  public readonly relatedEntityId?: string;
   public readonly createdAt: Date;
 
   public sentAt?: Date;
@@ -90,6 +106,13 @@ export class Notification {
     this.channels = data.channels ?? this._getDefaultChannels(data.priority);
     this.scheduledFor = data.scheduledFor ?? new Date();
     this.actions = data.actions ?? [];
+    if (typeof data.messageKind === 'string' && data.messageKind !== '') {
+      this.messageKind = data.messageKind;
+    }
+    if (data.relatedEntityType && data.relatedEntityId) {
+      this.relatedEntityType = data.relatedEntityType;
+      this.relatedEntityId = data.relatedEntityId;
+    }
     this.createdAt = new Date();
   }
 
@@ -132,6 +155,9 @@ export class Notification {
       triggerData: payload.triggerData,
       actions: payload.actions,
       channels: payload.channels,
+      messageKind: payload.messageKind,
+      relatedEntityType: payload.relatedEntityType,
+      relatedEntityId: payload.relatedEntityId,
     });
   }
 

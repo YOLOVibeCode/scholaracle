@@ -278,6 +278,36 @@ describe('SyncStalenessMonitor', () => {
       expect(payload.text).toContain('open the app');
     });
 
+    it("keeps the email in the owner's history, about the child, as a stale-sync notice", async () => {
+      const ownerId = new ObjectId();
+      await seedOwnerAndStudent({
+        ownerId,
+        lastSuccessAt: new Date(Date.now() - 3 * 24 * 60 * 60_000),
+        studentName: 'Pip',
+      });
+      const student = await database.collection('students').findOne({ userId: ownerId });
+
+      await new SyncStalenessMonitor(database, mockTransport, {
+        staleThresholdMs: TWENTY_FOUR_H_MS,
+        fromEmail: 'from@test.com',
+        fromName: 'Scholaracle',
+      }).runCheck();
+
+      const rows = await database
+        .collection('communication_logs')
+        .find({ recipientUserId: ownerId.toString() })
+        .toArray();
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        userId: ownerId.toString(),
+        kind: 'sync_stale',
+        channel: 'email',
+        status: 'sent',
+        studentIds: [student?._id.toString()],
+        recipientEmail: 'p***@test.com',
+      });
+    });
+
     describe('one email per stale spell', () => {
       const DAY_MS = 24 * 60 * 60_000;
 

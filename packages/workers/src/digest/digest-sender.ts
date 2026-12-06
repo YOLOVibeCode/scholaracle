@@ -90,21 +90,29 @@ export class DigestSender implements IDigestSender {
         .map((item) => item._id)
         .filter((id): id is string => typeof id === 'string' && id !== '');
 
+      // The digest is for `userId`: every item kept for it was for that person's address.
+      const row = {
+        userId,
+        recipientUserId: userId,
+        channel: 'email' as const,
+        type: 'notification' as const,
+        subject,
+        content: text,
+        htmlContent: html,
+        recipientEmail,
+        templateName: 'email_digest',
+        kind: 'digest' as const,
+        ...(first.studentId ? { studentIds: [first.studentId] } : {}),
+        relatedEntityType: 'student',
+        relatedEntityId: first.studentId,
+      };
+
       if (isPreview) {
         await this._commLogRepo.create({
-          userId,
-          channel: 'email' as const,
-          type: 'notification' as const,
-          subject,
-          content: text,
-          htmlContent: html,
-          recipientEmail,
+          ...row,
           status: 'preview' as const,
           createdAt: new Date(),
           triggeredBy: 'user_action',
-          templateName: 'email_digest',
-          relatedEntityType: 'student',
-          relatedEntityId: first.studentId,
         });
         sentIds.push(...ids);
         continue;
@@ -119,39 +127,21 @@ export class DigestSender implements IDigestSender {
           html,
         });
         await this._commLogRepo.create({
-          userId,
-          channel: 'email' as const,
-          type: 'notification' as const,
-          subject,
-          content: text,
-          htmlContent: html,
-          recipientEmail,
+          ...row,
           status: 'sent' as const,
           sentAt: new Date(),
           triggeredBy: 'scheduled',
-          templateName: 'email_digest',
-          relatedEntityType: 'student',
-          relatedEntityId: first.studentId,
         });
         sentIds.push(...ids);
       } catch (err) {
         logger.error({ err, recipientEmail, job: 'email-digest' }, 'failed to send digest');
         await this._commLogRepo
           .create({
-            userId,
-            channel: 'email' as const,
-            type: 'notification' as const,
-            subject,
-            content: text,
-            htmlContent: html,
-            recipientEmail,
+            ...row,
             status: 'failed' as const,
             failedAt: new Date(),
             failureReason: err instanceof Error ? err.message : String(err),
             triggeredBy: 'scheduled',
-            templateName: 'email_digest',
-            relatedEntityType: 'student',
-            relatedEntityId: first.studentId,
           })
           .catch(() => {});
       }

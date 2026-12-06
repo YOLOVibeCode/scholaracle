@@ -7,6 +7,7 @@ import {
 } from '@scholaracle/contracts';
 import { SmsNotSentError, type GuardedSmsSender } from '../../sms/GuardedSmsSender';
 import { buildAlertSmsBody } from '../../sms/alertSmsTemplates';
+import { messageKindOf, studentIdsOf } from '../../messages/messageRecord';
 
 export interface ISmsDeliveryOptions {
   /** Web origin for the details link; defaults to BASE_URL, then https://scholarmancy.com. */
@@ -49,6 +50,9 @@ export class SMSDelivery implements INotificationDelivery {
    * - it cannot be sent however often it is tried (no consent, opted out, not a number,
    *   refused, rate limited): a result that says why, as a code, and is not tried again;
    * - the relay could not be reached: thrown, so the queue tries again.
+   *
+   * The gate keeps the history row of a text it sent or refused, so both results say
+   * `recorded`; a thrown failure has no row yet.
    */
   public async deliver(notification: Notification): Promise<DeliveryResult> {
     try {
@@ -60,8 +64,18 @@ export class SMSDelivery implements INotificationDelivery {
         },
         this._webOrigin
       );
+      const data =
+        typeof notification.triggerData === 'object' && notification.triggerData !== null
+          ? (notification.triggerData as Readonly<Record<string, unknown>>)
+          : {};
       const result = await this._guarded.sendTransactional(notification.userId, smsBody, {
         userId: notification.recipientUserId,
+        recipientUserId: notification.recipientUserId,
+        studentIds: studentIdsOf(notification.studentId, data['studentId']),
+        kind: messageKindOf(notification),
+        ...(typeof data['alertId'] === 'string' ? { alertId: data['alertId'] } : {}),
+        relatedEntityType: notification.relatedEntityType,
+        relatedEntityId: notification.relatedEntityId,
         subject: notification.subject,
         templateName: `sms_${notification.triggerType}`,
         triggeredBy: 'system',
@@ -71,10 +85,16 @@ export class SMSDelivery implements INotificationDelivery {
         channel: NotificationChannel.SMS,
         messageId: result.messageId,
         deliveredAt: new Date(),
+        recorded: true,
       };
     } catch (error) {
       if (error instanceof SmsNotSentError && error.kind !== 'unavailable') {
-        return { success: false, channel: NotificationChannel.SMS, error: error.reason };
+        return {
+          success: false,
+          channel: NotificationChannel.SMS,
+          error: error.reason,
+          recorded: true,
+        };
       }
       if (error instanceof DeliveryError) {
         throw error;

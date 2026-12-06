@@ -1485,10 +1485,11 @@ describe('NotificationService', () => {
 
       expect(result.deliveryJobIds).toEqual(['job-1', 'job-2', 'job-3']);
       expect(jobs()).toEqual([
+        // Each copy carries the account of the person it goes to: its history row is theirs.
         {
           to: 'owner@example.com',
           channel: NotificationChannel.EMAIL,
-          account: undefined,
+          account: 'owner-id',
           options: { maxAttempts: 5 },
         },
         // The history of a text is kept for the account, not under the phone number.
@@ -1501,7 +1502,7 @@ describe('NotificationService', () => {
         {
           to: 'jess@example.com',
           channel: NotificationChannel.EMAIL,
-          account: undefined,
+          account: 'jess-id',
           options: { maxAttempts: 5 },
         },
       ]);
@@ -1559,7 +1560,9 @@ describe('NotificationService', () => {
           'owner-id',
           OWNER_PHONE,
           'Grade drop',
-          'Math fell to 72.'
+          'Math fell to 72.',
+          // The summary's history row names the child.
+          'student-123'
         );
         expect(texts()).toEqual([]);
         // The job that was queued is the email; a text that was kept is no job.
@@ -1611,7 +1614,7 @@ describe('NotificationService', () => {
         {
           to: 'owner@example.com',
           channel: NotificationChannel.EMAIL,
-          account: undefined,
+          account: 'owner-id',
           options: { maxAttempts: 5 },
         },
         {
@@ -1804,7 +1807,8 @@ describe('NotificationService', () => {
         'adult-id',
         '+15125550123',
         'Subject',
-        'Body'
+        'Body',
+        'student-123'
       );
       expect(sent()).toEqual([]);
     });

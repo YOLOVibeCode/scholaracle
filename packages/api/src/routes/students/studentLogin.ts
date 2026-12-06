@@ -159,14 +159,21 @@ export function registerStudentLoginRoutes(router: Router, deps: IStudentLoginRo
         'sent'
       );
 
+      // Typed by the owner: often their own address or the child's. An emailed link is
+      // matched to the account with that address; a texted one to nobody's.
+      const history = {
+        senderUserId: userId,
+        studentIds: [student._id?.toString() ?? req.params['id'] ?? ''],
+      };
       if (channel === 'email') {
         await magicLinkSender.sendEmail({
           to,
           loginUrl: issued.loginUrl,
           recipientName: student.name,
+          ...history,
         });
       } else {
-        await magicLinkSender.sendSms({ to, loginUrl: issued.loginUrl });
+        await magicLinkSender.sendSms({ to, loginUrl: issued.loginUrl, ...history });
       }
 
       res.status(200).json({ success: true, expiresAt: issued.expiresAt.toISOString() });
