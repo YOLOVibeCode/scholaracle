@@ -153,6 +153,116 @@ describe('Message page', () => {
     );
   });
 
+  describe('a texted summary', () => {
+    const summaryText = (overrides: Partial<IMessageDetail> = {}): IMessageDetail =>
+      detail({
+        channel: 'sms',
+        kind: 'text_summary',
+        subject: 'Daily text summary',
+        html: undefined,
+        preview: 'Scholarmancy: Maya 3 missing (1 new), Leo 1.',
+        content:
+          'Scholarmancy: Maya 3 missing (1 new), Leo 1. scholarmancy.com/s/Ab3xK9pQ2z Reply STOP to opt out.',
+        students: [
+          { id: MAYA, firstName: 'Maya' },
+          { id: LEO, firstName: 'Leo' },
+        ],
+        to: '+1***0100',
+        summary: {
+          generatedAt: '2026-12-04T22:00:00.000Z',
+          children: [
+            {
+              studentId: MAYA,
+              name: 'Maya',
+              missingTotal: 3,
+              missingNew: 1,
+              items: [
+                { title: 'Lab report', course: 'Biology', dueAt: '2026-12-02T18:00:00.000Z', daysAgo: 2, isNew: true },
+                { title: 'Cell diagram', course: 'Biology', daysAgo: 14, isNew: false },
+              ],
+            },
+            {
+              studentId: LEO,
+              name: 'Leo',
+              missingTotal: 1,
+              missingNew: 0,
+              items: [{ title: 'Map quiz', course: 'Geography', daysAgo: 1, isNew: false }],
+            },
+          ],
+        },
+        ...overrides,
+      });
+
+    it('shows each child’s counts and missing work, new work marked, then the text as sent', async () => {
+      answer(summaryText());
+      render(<MessagePage />);
+
+      const maya = await screen.findByTestId(`summary-child-${MAYA}`);
+      expect(within(maya).getByRole('heading', { level: 2 })).toHaveTextContent('Maya');
+      expect(within(maya).getByTestId('summary-counts')).toHaveTextContent('3 missing, 1 new');
+      const items = within(maya).getAllByTestId('summary-item');
+      expect(items.map((item) => item.textContent)).toEqual([
+        expect.stringContaining('Lab report'),
+        expect.stringContaining('Cell diagram'),
+      ]);
+      expect(within(items[0]!).getByTestId('summary-item-new')).toHaveTextContent('New');
+      expect(within(items[0]!).getByText(/Biology · due .* · 2 days late/)).toBeInTheDocument();
+      expect(within(items[1]!).queryByTestId('summary-item-new')).not.toBeInTheDocument();
+      // A summary of 3 that lists 2 says there is more on the board.
+      expect(within(maya).getByTestId('summary-more')).toHaveTextContent("And 1 more on Maya's board.");
+
+      const leo = screen.getByTestId(`summary-child-${LEO}`);
+      expect(within(leo).getByTestId('summary-counts')).toHaveTextContent('1 missing');
+      expect(within(leo).queryByTestId('summary-more')).not.toBeInTheDocument();
+
+      // The text itself is still there, below.
+      expect(screen.getByTestId('message-text')).toHaveTextContent('Scholarmancy: Maya 3 missing (1 new)');
+    });
+
+    it('opens each child’s board from their part, once', async () => {
+      answer(summaryText());
+      render(<MessagePage />);
+
+      expect(await screen.findByTestId(`summary-board-${MAYA}`)).toHaveAttribute(
+        'href',
+        `/dashboard/students/${MAYA}?board=needs_attention`
+      );
+      expect(screen.getByTestId(`summary-board-${LEO}`)).toHaveTextContent("Open Leo's board");
+      expect(screen.getAllByRole('link', { name: "Open Maya's board" })).toHaveLength(1);
+      expect(screen.queryByTestId('message-board-links')).not.toBeInTheDocument();
+    });
+
+    it('shows only the children the API still gives the reader', async () => {
+      answer(
+        summaryText({
+          students: [{ id: LEO, firstName: 'Leo' }],
+          summary: {
+            generatedAt: '2026-12-04T22:00:00.000Z',
+            children: [{ studentId: LEO, name: 'Leo', missingTotal: 1, missingNew: 0, items: [] }],
+          },
+        })
+      );
+      render(<MessagePage />);
+
+      expect(await screen.findByTestId(`summary-child-${LEO}`)).toBeInTheDocument();
+      expect(screen.queryByTestId(`summary-child-${MAYA}`)).not.toBeInTheDocument();
+    });
+
+    it('says so when none of its children are shared with the reader now', async () => {
+      answer(summaryText({ students: [], summary: { generatedAt: '2026-12-04T22:00:00.000Z', children: [] } }));
+      render(<MessagePage />);
+
+      expect(await screen.findByTestId('text-summary-empty')).toBeInTheDocument();
+    });
+
+    it('shows the after-sync text the same way', async () => {
+      answer(summaryText({ kind: 'missing_summary' }));
+      render(<MessagePage />);
+
+      expect(await screen.findByTestId('text-summary')).toBeInTheDocument();
+    });
+  });
+
   it('has no board links for a message about no child', async () => {
     answer(detail({ kind: 'sign_in', students: [], subject: 'Your sign-in link' }));
     render(<MessagePage />);

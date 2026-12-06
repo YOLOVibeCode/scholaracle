@@ -181,9 +181,11 @@ export class CommunicationLogRepository
    * @returns Created log
    */
   public async create(logData: ICommunicationLogData): Promise<CommunicationLog> {
-    const masked = maskCommunicationLogData(logData);
+    const { id, ...masked } = maskCommunicationLogData(logData);
     const createdAt = masked.createdAt ?? new Date();
-    const document = {
+    const document: LogDocument = {
+      // A preassigned id is the one the message already links to; anything else is ignored.
+      ...(id !== undefined && /^[a-f0-9]{24}$/i.test(id) ? { _id: new ObjectId(id) } : {}),
       ...masked,
       createdAt,
       expiresAt: masked.expiresAt ?? communicationLogExpiry(createdAt),

@@ -1626,6 +1626,41 @@ describe('NotificationService', () => {
       ]);
     });
 
+    it('holds new missing work until quiet hours end, though it is critical and urgent alerts may pass', async () => {
+      const missing = new Alert({
+        studentId: 'student-123',
+        type: AlertType.MISSING_ASSIGNMENT,
+        severity: 'critical',
+        relatedData: { studentName: 'Kit Example', missingCount: 2, missingItems: [] },
+      });
+      const until = new Date('2026-11-28T13:00:00Z');
+      // Asked as critical, this person's settings would let it through; as anything else not.
+      const sms = {
+        getTextNotBefore: jest.fn((_userId: string, severity: string) =>
+          Promise.resolve(severity === 'critical' ? null : until)
+        ),
+      };
+
+      await send(service(missing, sms), missing, [{ ...owner, delivery: 'now' }]);
+
+      expect(sms.getTextNotBefore).toHaveBeenCalledWith('owner-id', 'info');
+      expect(texts().map((j) => j.options)).toEqual([{ maxAttempts: 5, scheduledFor: until }]);
+    });
+
+    it('lets a critical text of another kind through quiet hours, as the person chose', async () => {
+      const critical = new Alert({
+        studentId: 'student-123',
+        type: AlertType.GRADE_DROP,
+        severity: 'critical',
+        relatedData: {},
+      });
+      const sms = { getTextNotBefore: jest.fn().mockResolvedValue(null) };
+
+      await send(service(critical, sms), critical, [{ ...owner, delivery: 'now' }]);
+
+      expect(sms.getTextNotBefore).toHaveBeenCalledWith('owner-id', 'critical');
+    });
+
     it('sends it now when the person is not in quiet hours', async () => {
       const sms = { getTextNotBefore: jest.fn().mockResolvedValue(null) };
 

@@ -10,7 +10,11 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { settingsApi, type IUserSettingsResponse, type IDigestSlotApi } from '@/lib/api/settings';
 import { consentsApi } from '@/lib/api/consents';
-import { SERVER_AI_CONSENT_LABEL } from '@scholaracle/contracts';
+import {
+  SERVER_AI_CONSENT_LABEL,
+  TEXT_SUMMARY_DEFAULT_TIME,
+  isClockTime,
+} from '@scholaracle/contracts';
 import { EditDigestSlotDialog } from '@/components/settings/EditDigestSlotDialog';
 import { StudentLoginsSection } from '@/components/settings/StudentLoginsSection';
 import { SmsOptInCheckbox } from '@/components/legal/SmsOptInCheckbox';
@@ -49,6 +53,7 @@ export default function SettingsPage() {
 
   const [serverAiEnabled, setServerAiEnabled] = useState(false);
   const [smsNotifications, setSmsNotifications] = useState(false);
+  const [textSummaryTime, setTextSummaryTime] = useState(TEXT_SUMMARY_DEFAULT_TIME);
 
   const [quietHoursEnabled, setQuietHoursEnabled] = useState(true);
   const [quietHoursStart, setQuietHoursStart] = useState('22:00');
@@ -104,6 +109,11 @@ export default function SettingsPage() {
           setOauthProviders([...(s.profile.oauthProviders ?? [])]);
         }
         setSmsNotifications(s.notifications.sms);
+        setTextSummaryTime(
+          isClockTime(s.notifications.textSummaryTime)
+            ? s.notifications.textSummaryTime
+            : TEXT_SUMMARY_DEFAULT_TIME
+        );
         setQuietHoursEnabled(s.notifications.quietHours?.enabled ?? true);
         setQuietHoursStart(s.notifications.quietHours?.start ?? '22:00');
         setQuietHoursEnd(s.notifications.quietHours?.end ?? '07:00');
@@ -190,6 +200,8 @@ export default function SettingsPage() {
           snoozeUntil,
         },
         glanceSchedule: { enabled: glanceEnabled, time: glanceTime },
+        // A cleared field is left as it was saved, not sent as a time the API refuses.
+        ...(isClockTime(textSummaryTime) ? { textSummaryTime } : {}),
         frequency,
       },
       alerts: {
@@ -427,6 +439,30 @@ export default function SettingsPage() {
               >
                 {smsNote}
               </p>
+            )}
+            {smsNotifications && (
+              <div className="space-y-2" data-testid="text-summary-time-section">
+                <div className="flex flex-wrap items-center gap-3">
+                  <Label htmlFor="text-summary-time" className="whitespace-nowrap">
+                    Text summary time
+                  </Label>
+                  <Input
+                    id="text-summary-time"
+                    data-testid="input-text-summary-time"
+                    type="time"
+                    value={textSummaryTime}
+                    onChange={(e) => setTextSummaryTime(e.target.value)}
+                    disabled={isSaving || !isLoaded}
+                    className="w-32"
+                    aria-describedby="text-summary-time-note"
+                  />
+                  <span className="text-xs text-gray-500 dark:text-gray-400">(your local time)</span>
+                </div>
+                <p id="text-summary-time-note" className="text-sm text-gray-600 dark:text-gray-400">
+                  One text on school days when work is missing: how much for each child, what is
+                  new, and a link to the details. It waits if this falls in your quiet hours.
+                </p>
+              </div>
             )}
 
             <div id="quiet-hours" className="scroll-mt-20 border-t pt-4 space-y-4">

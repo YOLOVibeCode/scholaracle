@@ -65,6 +65,8 @@ export const USER_SCOPED_DELETION_TARGETS: readonly UserScopedDeletionTarget[] =
   { name: 'student_magic_tokens' },
   { name: 'email_digest_pending' },
   { name: 'sms_digest_pending' },
+  // When this person's daily text summary last went out.
+  { name: 'text_summary_state' },
   { name: 'ai_usage' },
   { name: 'repair_proposals' },
   { name: 'admin_notes' },

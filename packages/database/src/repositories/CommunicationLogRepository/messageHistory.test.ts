@@ -55,6 +55,43 @@ describe('CommunicationLogRepository: a person’s own messages', () => {
     );
   });
 
+  it('writes a row under the id chosen before the message went out, with its summary', async () => {
+    const id = new ObjectId().toHexString();
+    const summary = {
+      generatedAt: '2026-12-04T22:00:00.000Z',
+      children: [
+        {
+          studentId: CHILD_A,
+          name: 'Kit',
+          missingTotal: 2,
+          missingNew: 1,
+          items: [{ title: 'Lab report', course: 'Biology', daysAgo: 3, isNew: true }],
+        },
+      ],
+    };
+
+    const log = await repository.create(
+      row({ id, channel: 'sms', kind: 'text_summary', recipientUserId: OWNER, summary })
+    );
+
+    expect(log._id?.toHexString()).toBe(id);
+    const stored = await database
+      .collection('communication_logs')
+      .findOne({ _id: new ObjectId(id) });
+    expect(stored?.['summary']).toEqual(summary);
+    // The id is the row's own, not a field beside it.
+    expect(stored).not.toHaveProperty('id');
+    expect((await repository.findOwnById(id, OWNER))?.summary).toEqual(summary);
+  });
+
+  it('ignores a chosen id that is not one, and the database picks it', async () => {
+    const log = await repository.create(row({ id: 'not-an-id' }));
+    expect(log._id).toBeInstanceOf(ObjectId);
+    expect(
+      await database.collection('communication_logs').countDocuments({ id: { $exists: true } })
+    ).toBe(0);
+  });
+
   it('lists what was sent to the person and their older rows, never another adult’s', async () => {
     await repository.create(row({ recipientUserId: OWNER, kind: 'alert', subject: 'to owner' }));
     // Kept under the owner's account before recipients were recorded.
@@ -278,5 +315,22 @@ describe('CommunicationLogRepository: no live sign-in link is kept', () => {
       'Open https://scholarmancy.test/magic?token=redacted or /login?magic=redacted now.'
     );
     expect(stored?.['htmlContent']).toContain('&amp;token=redacted');
+  });
+
+  it('drops the code of a short link, which signs its recipient in once', async () => {
+    const log = await new CommunicationLogRepository(database).create({
+      userId: new ObjectId().toHexString(),
+      channel: 'sms',
+      type: 'notification',
+      kind: 'text_summary',
+      content: 'Scholarmancy: Kit 2 missing. scholarmancy.com/s/Ab3xK9pQ2z Reply STOP to opt out.',
+      status: 'sent',
+      triggeredBy: 'system',
+    });
+
+    const stored = await database.collection('communication_logs').findOne({ _id: log._id });
+    expect(stored?.['content']).toBe(
+      'Scholarmancy: Kit 2 missing. scholarmancy.com/s/redacted Reply STOP to opt out.'
+    );
   });
 });

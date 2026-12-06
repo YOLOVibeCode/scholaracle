@@ -37,7 +37,7 @@ import {
 } from '@scholaracle/agents';
 import { SmsConsentRepository } from '@scholaracle/database';
 import { initializeNotificationService } from './worker';
-import { SmsDigestFlusher } from './digest/sms-digest-flush';
+import { TextSummaryFlusher } from './digest/text-summary-flush';
 import { logger } from './logger';
 
 const OWNER_PHONE = '+15125550100';
@@ -46,8 +46,21 @@ const OWNER_PHONE_MASKED = '+1***0100';
 const COPARENT_PHONE = '+15125550111';
 const WEB = 'https://scholarmancy.com';
 const TAIL = `Details: ${WEB}/alerts Reply STOP to opt out.`;
-/** The hour of the daily text summary. */
-const NOON_CENTRAL = new Date('2026-11-28T18:00:00Z');
+/**
+ * The daily text summary's time on the next school day: 16:00 on the accounts' clock (UTC
+ * here), after the alerts these tests raise now, so the summary covers what waited for it.
+ */
+function nextSchoolDayAt4pm(from: Date = new Date()): Date {
+  const at = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), from.getUTCDate(), 16));
+  while (at.getTime() <= from.getTime() || at.getUTCDay() === 0 || at.getUTCDay() === 6) {
+    at.setUTCDate(at.getUTCDate() + 1);
+  }
+  return at;
+}
+const SCHOOL_DAY_4PM = nextSchoolDayAt4pm();
+/** What a summary sent at SCHOOL_DAY_4PM tallies when it sends nothing. */
+const NOTHING_SENT = expect.objectContaining({ sent: 0, dropped: 0, waiting: 0 });
+const SHORT_LINK = 'scholarmancy\\.com/s/[0-9A-Za-z]{10}';
 const HOUR = 60 * 60 * 1000;
 
 interface IRelayRequest {
@@ -75,6 +88,8 @@ interface IHouseholdOptions {
   readonly quietHours?: { readonly start: string; readonly end: string };
   /** A second adult who follows the student, with their own number and channels. */
   readonly coparent?: { readonly channels: readonly string[] };
+  /** How many assignments the student's portal lists as missing. Default: two. */
+  readonly missing?: number;
 }
 
 interface IHousehold {
@@ -132,6 +147,9 @@ describe('alerts by text', () => {
       'sms_digest_pending',
       'email_digest_pending',
       'communication_logs',
+      'short_links',
+      'text_summary_state',
+      'slc_assignments',
     ]) {
       await db.collection(name).deleteMany({});
     }
@@ -212,7 +230,8 @@ describe('alerts by text', () => {
     }
     await db.collection('students').insertOne({
       _id: studentId,
-      userId: ownerId.toString(),
+      // As the repository stores it.
+      userId: ownerId,
       name: 'Emma Lopez',
       dataSources: [],
       ...(options.channels !== undefined
@@ -243,6 +262,19 @@ describe('alerts by text', () => {
       createdAt: now,
       updatedAt: now,
     });
+    for (let i = 1; i <= (options.missing ?? 2); i += 1) {
+      await db.collection('slc_assignments').insertOne({
+        userId: ownerId.toString(),
+        studentId: studentId.toString(),
+        provider: 'canvas',
+        adapterId: 'com.canvas.test',
+        courseExternalId: 'course-math',
+        externalId: `math-${i}`,
+        observedAt: now,
+        deletedAt: null,
+        record: { title: `Worksheet ${i}`, status: 'missing', dueAt: '2026-11-30T18:00:00.000Z' },
+      });
+    }
     const consents = new SmsConsentRepository(db);
     const optIn = (phoneE164: string): Promise<unknown> =>
       consents.recordOptIn({
@@ -286,13 +318,34 @@ describe('alerts by text', () => {
     });
   }
 
+  /** A sync's new missing work for the student, as ingest raises it (`buildMissingSummaryData`). */
+  function newMissingWork(studentId: string): Alert {
+    return new Alert({
+      studentId,
+      type: AlertType.MISSING_ASSIGNMENT,
+      severity: 'critical',
+      relatedData: {
+        studentName: 'Emma Lopez',
+        title: '2 missing assignments',
+        assignment: '2 missing assignments',
+        course: 'Math',
+        daysAgo: 4,
+        missingCount: 2,
+        missingItems: [
+          { title: 'Worksheet 1', course: 'Math', dueAt: '2026-11-30T18:00:00.000Z', daysAgo: 4 },
+          { title: 'Worksheet 2', course: 'Math', dueAt: '2026-11-30T18:00:00.000Z', daysAgo: 4 },
+        ],
+      },
+    });
+  }
+
   /**
    * The service as the worker builds it, in Railway's production environment or (`elsewhere`)
    * in one that does not say where it is.
    */
   function serviceWithKey(where: 'production' | 'elsewhere' = 'production'): {
     readonly service: NotificationService;
-    readonly summaries: SmsDigestFlusher;
+    readonly summaries: TextSummaryFlusher;
   } {
     const stack = createSmsStack(db, 'test-key', {
       ...(where === 'production' ? { RAILWAY_ENVIRONMENT_NAME: 'production' } : {}),
@@ -300,7 +353,7 @@ describe('alerts by text', () => {
     if (stack === null) throw new Error('no text stack was built');
     return {
       service: initializeNotificationService({}, db, undefined, stack),
-      summaries: new SmsDigestFlusher(db, stack.guardedSender, { webOrigin: WEB }),
+      summaries: new TextSummaryFlusher(db, stack.guardedSender),
     };
   }
 
@@ -349,18 +402,21 @@ describe('alerts by text', () => {
       expect(await waiting()).toBe(2);
       expect(relayRequests).toEqual([]);
 
-      const tally = await summaries.flush(NOON_CENTRAL);
+      const tally = await summaries.flush(SCHOOL_DAY_4PM);
 
-      expect(tally).toEqual({ sent: 1, dropped: 0, waiting: 0 });
+      expect(tally).toEqual({ sent: 1, nothing: 0, dropped: 0, waiting: 0 });
       expect(relayRequests).toEqual([
         {
           url: 'https://api.twilio.noctusoft.com/sms/send',
           appEnv: 'production',
           authorization: 'Bearer test-key',
           to: OWNER_PHONE,
-          body: `Scholarmancy: Your daily summary: 2 new alerts. ${TAIL}`,
+          body: expect.stringMatching(
+            new RegExp(`^Scholarmancy: Emma 2 missing\\. ${SHORT_LINK} Reply STOP to opt out\\.$`)
+          ),
         },
       ]);
+      // The summary covers what waited for it.
       expect(await waiting()).toBe(0);
       expect(await history()).toEqual([
         {
@@ -368,7 +424,7 @@ describe('alerts by text', () => {
           channel: 'sms',
           status: 'sent',
           to: OWNER_PHONE_MASKED,
-          template: 'sms_digest',
+          template: 'sms_text_summary',
           providerId: 'SM-from-the-relay',
         },
       ]);
@@ -463,6 +519,61 @@ describe('alerts by text', () => {
       expect(jobs[0]?.scheduledFor.getTime()).toBeLessThanOrEqual(Date.now());
     });
 
+    it('texts new missing work as a summary that links to its own record', async () => {
+      const home = await household({ dailyDigest: false, missing: 3 });
+      const { service } = serviceWithKey();
+
+      await raise(service, newMissingWork(home.studentId));
+      const jobs = await textJobs();
+      expect(jobs).toHaveLength(1);
+      const result = await service.deliverOne(jobs[0]!.payload, NotificationChannel.SMS);
+
+      expect(result).toMatchObject({ success: true });
+      expect(relayRequests.map((request) => request.body)).toEqual([
+        expect.stringMatching(
+          new RegExp(
+            `^Scholarmancy: Emma 2 new missing \\(3 total\\)\\. ${SHORT_LINK} Reply STOP to opt out\\.$`
+          )
+        ),
+      ]);
+      const rows = await db.collection('communication_logs').find({}).toArray();
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        recipientUserId: home.ownerId,
+        kind: 'missing_summary',
+        status: 'sent',
+        summary: {
+          children: [
+            expect.objectContaining({ studentId: home.studentId, missingTotal: 3, missingNew: 2 }),
+          ],
+        },
+      });
+      const code = /\/s\/([0-9A-Za-z]{10}) /.exec(relayRequests[0]!.body)?.[1];
+      expect(await db.collection('short_links').findOne({ code })).toMatchObject({
+        targetPath: `/dashboard/messages/${rows[0]!._id.toHexString()}`,
+        kind: 'missing_summary',
+        signIn: true,
+      });
+    });
+
+    it('holds new missing work until quiet hours end, though urgent texts may pass', async () => {
+      const end = utcClock(2);
+      const home = await household({
+        dailyDigest: false,
+        quietHours: { start: utcClock(-1), end },
+      });
+      const { service } = serviceWithKey();
+
+      await raise(service, newMissingWork(home.studentId));
+      await raise(service, gradeDrop(home.studentId, 'critical'));
+
+      const [missingText, gradeText] = await textJobs();
+      expect(missingText?.scheduledFor.toISOString().slice(11, 16)).toBe(end);
+      expect(missingText?.scheduledFor.getTime()).toBeGreaterThan(Date.now() + HOUR);
+      // The parent lets urgent alerts through: a critical grade drop goes now.
+      expect(gradeText?.scheduledFor.getTime()).toBeLessThanOrEqual(Date.now());
+    });
+
     it.each(['none', 'withdrawn'] as const)(
       'neither texts nor keeps anything for a parent whose consent is %s',
       async (consent) => {
@@ -476,7 +587,7 @@ describe('alerts by text', () => {
 
         expect(await textJobs()).toEqual([]);
         expect(await waiting()).toBe(0);
-        expect(await summaries.flush(NOON_CENTRAL)).toEqual({ sent: 0, dropped: 0, waiting: 0 });
+        expect(await summaries.flush(SCHOOL_DAY_4PM)).toEqual(NOTHING_SENT);
         expect(relayRequests).toEqual([]);
         expect(await history()).toEqual([]);
       }
@@ -497,7 +608,7 @@ describe('alerts by text', () => {
 
       expect(await textJobs()).toEqual([]);
       expect(await waiting()).toBe(0);
-      expect(await summaries.flush(NOON_CENTRAL)).toEqual({ sent: 0, dropped: 0, waiting: 0 });
+      expect(await summaries.flush(SCHOOL_DAY_4PM)).toEqual(NOTHING_SENT);
     });
 
     it.each([
@@ -547,7 +658,7 @@ describe('alerts by text', () => {
 
         expect(await textJobs()).toEqual([]);
         expect(await waiting()).toBe(0);
-        expect(await summaries.flush(NOON_CENTRAL)).toEqual({ sent: 0, dropped: 0, waiting: 0 });
+        expect(await summaries.flush(SCHOOL_DAY_4PM)).toEqual(NOTHING_SENT);
         expect(relayRequests).toEqual([]);
       }
     );

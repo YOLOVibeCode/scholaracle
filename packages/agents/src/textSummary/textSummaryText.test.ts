@@ -1,0 +1,165 @@
+import { ensureBrandSmsBody } from '../sms/ensureBrandPrefix';
+import { isGsm7 } from '../sms/gsm7';
+import { SMS_SEGMENT_LIMIT } from '../sms/alertSmsTemplates';
+import {
+  buildDailySummarySmsBody,
+  buildMissingSyncSmsBody,
+  smsLinkText,
+  summaryTextOrder,
+  type ISummaryTextLine,
+} from './textSummaryText';
+
+const LINK = 'https://scholarmancy.com/s/Ab3xK9pQ2z';
+const TAIL = 'scholarmancy.com/s/Ab3xK9pQ2z Reply STOP to opt out.';
+
+function expectOneSegment(body: string): void {
+  expect(body.length).toBeLessThanOrEqual(SMS_SEGMENT_LIMIT);
+  expect(isGsm7(body)).toBe(true);
+  // The gate adds neither the brand nor the STOP words again, and cuts nothing.
+  expect(ensureBrandSmsBody(body)).toBe(body);
+}
+
+const line = (name: string, missingTotal: number, missingNew = 0): ISummaryTextLine => ({
+  name,
+  missingTotal,
+  missingNew,
+});
+
+describe('the daily text summary', () => {
+  it('reads as the owner wrote it', () => {
+    const body = buildDailySummarySmsBody(
+      [line('Christian Example', 5, 2), line('Gideon Example', 2), line('Ava Example', 3)],
+      LINK
+    );
+
+    expect(body).toBe(`Scholarmancy: Christian 5 missing (2 new), Gideon 2, Ava 3. ${TAIL}`);
+    expectOneSegment(body);
+  });
+
+  it('names children with new work first, the rest in the family’s order', () => {
+    const body = buildDailySummarySmsBody(
+      [line('Nell', 2), line('Otto', 4, 1), line('Pia', 1)],
+      LINK
+    );
+
+    expect(body).toBe(`Scholarmancy: Otto 4 missing (1 new), Nell 2, Pia 1. ${TAIL}`);
+  });
+
+  it('leaves out a child with nothing missing and nothing new', () => {
+    const body = buildDailySummarySmsBody([line('Nell', 0), line('Otto', 3)], LINK);
+    expect(body).toBe(`Scholarmancy: Otto 3 missing. ${TAIL}`);
+  });
+
+  it.each([1, 2, 3, 4, 5])('fits one segment with %i children, long names and big counts', (n) => {
+    const names = [
+      'Maximiliano-Alejandro Testperson',
+      'Bartholomew Testperson',
+      'Christabella Testperson',
+      'Wilhelmina Testperson',
+      'Constantine Testperson',
+    ];
+    const lines = names.slice(0, n).map((name, i) => line(name, 40 + i, i % 2 === 0 ? 12 : 0));
+
+    const body = buildDailySummarySmsBody(lines, LINK);
+
+    expectOneSegment(body);
+    expect(body.startsWith('Scholarmancy: ')).toBe(true);
+    expect(body.endsWith(TAIL)).toBe(true);
+    // Every count that is shown is whole; a child who did not fit is counted.
+    const shown = body.match(/ \d+( missing)?( \(\d+ new\))?(,|\.)/g) ?? [];
+    const more = Number(/\+(\d+) more/.exec(body)?.[1] ?? '0');
+    expect(shown.length + more).toBe(n);
+  });
+
+  it('fits five children with ordinary names without leaving anyone out', () => {
+    const body = buildDailySummarySmsBody(
+      [
+        line('Christian', 5, 2),
+        line('Gideon', 2),
+        line('Ava', 3),
+        line('Rosalind', 1, 1),
+        line('Theo', 7),
+      ],
+      LINK
+    );
+
+    expectOneSegment(body);
+    expect(body).not.toContain('more');
+    expect(body).toContain('Christian 5 missing (2 new)');
+  });
+
+  it('shortens long names before it leaves a child out', () => {
+    const body = buildDailySummarySmsBody(
+      [
+        line('Maximiliano', 5, 2),
+        line('Bartholomew', 2, 1),
+        line('Christabella', 3, 1),
+        line('Wilhelmina', 4, 1),
+        line('Constantine', 6),
+      ],
+      LINK
+    );
+
+    expectOneSegment(body);
+    expect(body).toContain('...');
+  });
+
+  it('counts the children that do not fit', () => {
+    const lines = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L'].map((c) =>
+      line(`${c}xxxxxxxxxx`, 99, 99)
+    );
+
+    const body = buildDailySummarySmsBody(lines, LINK);
+
+    expectOneSegment(body);
+    expect(body).toMatch(/, \+\d+ more\. /);
+  });
+
+  it('writes names in plain GSM-7', () => {
+    const body = buildDailySummarySmsBody([line('Zoë', 1), line('José', 2, 1)], LINK);
+    expect(body).toBe(`Scholarmancy: Jose 2 missing (1 new), Zoe 1. ${TAIL}`);
+    expectOneSegment(body);
+  });
+
+  it('keeps the link whole on a long web origin', () => {
+    const url =
+      'https://scholaracle-web-production-environment-preview.up.railway.app/s/Ab3xK9pQ2z';
+    const body = buildDailySummarySmsBody(
+      [line('Christian', 5, 2), line('Gideon', 2), line('Ava', 3)],
+      url
+    );
+    expect(body).toContain(smsLinkText(url));
+    expect(ensureBrandSmsBody(body)).toBe(body);
+  });
+});
+
+describe('the text after a sync', () => {
+  it('reads as the owner wrote it', () => {
+    const body = buildMissingSyncSmsBody(line('Christian Example', 5, 2), LINK);
+    expect(body).toBe(`Scholarmancy: Christian 2 new missing (5 total). ${TAIL}`);
+    expectOneSegment(body);
+  });
+
+  it('never says fewer in total than are new', () => {
+    expect(buildMissingSyncSmsBody(line('Ava', 1, 3), LINK)).toBe(
+      `Scholarmancy: Ava 3 new missing (3 total). ${TAIL}`
+    );
+  });
+
+  it('fits a very long name', () => {
+    const body = buildMissingSyncSmsBody(
+      line('Maximiliano-Alejandro-Bartholomew-Constantine-Wilhelm', 120, 45),
+      'https://uat.scholarmancy.com/s/Ab3xK9pQ2z'
+    );
+    expectOneSegment(body);
+    expect(body).toContain('45 new missing (120 total)');
+  });
+});
+
+describe('summaryTextOrder', () => {
+  it('is stable for children with nothing new', () => {
+    expect(
+      summaryTextOrder([line('A', 1), line('B', 1, 1), line('C', 1)]).map((l) => l.name)
+    ).toEqual(['B', 'A', 'C']);
+  });
+});

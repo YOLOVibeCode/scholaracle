@@ -1,5 +1,5 @@
 import type { ObjectId } from 'mongodb';
-import type { MessageKind } from '@scholaracle/contracts';
+import type { ITextSummaryPayload, MessageKind } from '@scholaracle/contracts';
 
 /**
  * Communication channel types.
@@ -27,6 +27,12 @@ export type CommunicationTrigger = 'system' | 'admin' | 'user_action' | 'schedul
  * Communication log data interface.
  */
 export interface ICommunicationLogData {
+  /**
+   * The row's id (24 hex characters), chosen before the message goes out, for a message that
+   * links to its own record (a texted summary's short link opens `/dashboard/messages/<id>`).
+   * Left out, the database assigns one.
+   */
+  readonly id?: string;
   readonly userId: string;
   readonly channel: CommunicationChannel;
   readonly type: CommunicationType;
@@ -53,6 +59,8 @@ export interface ICommunicationLogData {
   readonly kind?: MessageKind;
   /** The alert it came from, when there was one. */
   readonly alertId?: string;
+  /** A texted summary's detail per child, for the page its link opens. */
+  readonly summary?: ITextSummaryPayload;
 
   // Delivery Status
   readonly status: CommunicationStatus;
@@ -97,6 +105,7 @@ export class CommunicationLog {
   public readonly studentIds: readonly string[];
   public readonly kind?: MessageKind;
   public readonly alertId?: string;
+  public readonly summary?: ITextSummaryPayload;
   public readonly status: CommunicationStatus;
   public readonly sentAt?: Date;
   public readonly deliveredAt?: Date;
@@ -129,6 +138,7 @@ export class CommunicationLog {
     this.studentIds = data.studentIds ?? [];
     this.kind = data.kind;
     this.alertId = data.alertId;
+    this.summary = data.summary;
     this.status = data.status;
     this.sentAt = data.sentAt;
     this.deliveredAt = data.deliveredAt;

@@ -6,3 +6,11 @@ export {
   isPastTermSkywardWork,
   slcAssignmentRowKey,
 } from './skywardMissingRows';
+export {
+  loadCurrentMissingWork,
+  stillCountsAsMissing,
+  type ICurrentMissingWork,
+  type ILoadMissingWorkInput,
+  type IMissingWorkCandidate,
+  type IMissingWorkContext,
+} from './missingWork';

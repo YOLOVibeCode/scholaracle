@@ -48,6 +48,11 @@ export interface IUserPreferences {
       readonly enabled: boolean;
       readonly time: string;
     };
+    /**
+     * HH:mm, the account's time zone: when the daily text summary goes out on a school day.
+     * Unset: TEXT_SUMMARY_DEFAULT_TIME (16:00).
+     */
+    readonly textSummaryTime?: string;
   };
   readonly alerts?: {
     readonly gradeDrop?: number;

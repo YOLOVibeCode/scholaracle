@@ -8,8 +8,14 @@ import type { ICommunicationLogData } from '../models/CommunicationLog';
  */
 const LINK_TOKEN = /((?:[?&]|&amp;)(?:token|magic)=)[^&#"'\s<>]+/gi;
 
+/**
+ * A short personal link (`…/s/<code>`, SHORT_LINK_CODE_LENGTH letters and digits). Its first
+ * tap within a day signs its recipient in, so its code is no more kept than a token is.
+ */
+const SHORT_LINK_CODE = /(\/s\/)[0-9A-Za-z]{10}(?![0-9A-Za-z])/g;
+
 export function redactLinkTokens(text: string): string {
-  return text.replace(LINK_TOKEN, '$1redacted');
+  return text.replace(LINK_TOKEN, '$1redacted').replace(SHORT_LINK_CODE, '$1redacted');
 }
 
 /** Apply PII masking before persisting a communication log, and drop link tokens. */

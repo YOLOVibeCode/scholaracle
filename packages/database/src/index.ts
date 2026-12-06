@@ -42,6 +42,7 @@ export * from './repositories/AgendaOverrideRepository';
 export * from './repositories/CourseTutorialOverrideRepository';
 export * from './repositories/CouponRepository';
 export * from './repositories/SmsDigestPendingRepository';
+export * from './repositories/TextSummaryStateRepository';
 export * from './repositories/EmailDigestPendingRepository';
 export * from './repositories/AiUsageRepository';
 export * from './repositories/WebhookEventRepository';
@@ -71,6 +72,14 @@ export {
   isPastTermSkywardWork,
   slcAssignmentRowKey,
 } from './helpers/skywardMissingRows';
+export {
+  loadCurrentMissingWork,
+  stillCountsAsMissing,
+  type ICurrentMissingWork,
+  type ILoadMissingWorkInput,
+  type IMissingWorkCandidate,
+  type IMissingWorkContext,
+} from './helpers/missingWork';
 
 // Auth
 export * from './repositories/PasswordResetTokenRepository';

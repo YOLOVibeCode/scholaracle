@@ -4,7 +4,9 @@ import {
   AuthenticationError,
   NotFoundError,
   SCHOLARMANCY_SMS_PURPOSE,
+  TEXT_SUMMARY_DEFAULT_TIME,
   ValidationError,
+  isClockTime,
 } from '@scholaracle/contracts';
 import {
   UserRepository,
@@ -66,6 +68,8 @@ export interface INotificationSettings {
     readonly enabled: boolean;
     readonly time: string;
   };
+  /** HH:mm: when the daily text summary goes out on a school day. */
+  readonly textSummaryTime?: string;
 }
 
 export interface IAlertThresholds {
@@ -277,6 +281,9 @@ function buildSettingsResponse(prefs: IUserPreferences): Record<string, unknown>
         enabled: notif.glanceSchedule?.enabled ?? true,
         time: notif.glanceSchedule?.time ?? '07:00',
       },
+      textSummaryTime: isClockTime(notif.textSummaryTime)
+        ? notif.textSummaryTime
+        : TEXT_SUMMARY_DEFAULT_TIME,
     },
     alerts: {
       gradeDrop: alerts.gradeDrop ?? 5,
@@ -455,6 +462,9 @@ async function handleUpdateSettings(
       throw new ValidationError('glanceSchedule.time must be HH:mm');
     }
   }
+  if (notifications?.textSummaryTime !== undefined && !isClockTime(notifications.textSummaryTime)) {
+    throw new ValidationError('textSummaryTime must be HH:mm, from 00:00 to 23:59');
+  }
 
   const user = await userRepository.findById(userId);
 
@@ -517,6 +527,9 @@ async function handleUpdateSettings(
         enabled: notifications?.glanceSchedule?.enabled ?? notif.glanceSchedule?.enabled ?? true,
         time: notifications?.glanceSchedule?.time ?? notif.glanceSchedule?.time ?? '07:00',
       },
+      ...(notifications?.textSummaryTime !== undefined || notif.textSummaryTime !== undefined
+        ? { textSummaryTime: notifications?.textSummaryTime ?? notif.textSummaryTime }
+        : {}),
     },
     alerts: {
       gradeDrop: alerts?.gradeDrop ?? user.preferences.alerts?.gradeDrop ?? 5,
