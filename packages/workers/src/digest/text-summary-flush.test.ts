@@ -42,6 +42,8 @@ describe('the daily text summary', () => {
     client = new MongoClient(mongo.getUri());
     await client.connect();
     db = client.db('text_summary_flush_test');
+    // As in production (database/src/indexes.ts): one row per person.
+    await db.collection('text_summary_state').createIndex({ userId: 1 }, { unique: true });
   });
 
   afterAll(async () => {
@@ -239,6 +241,12 @@ describe('the daily text summary', () => {
     await flusher().flush(new Date(FRI_4PM.getTime() + 3 * DAY));
 
     expect(texts()[1]).toMatch(/^Scholarmancy: Kit 3 missing \(1 new\)\. /);
+  });
+
+  it('texts once when two workers run at the same moment (a deploy overlaps them)', async () => {
+    await Promise.all([flusher().flush(FRI_4PM), flusher().flush(FRI_4PM)]);
+
+    expect(relaySend).toHaveBeenCalledTimes(1);
   });
 
   it('waits for the person’s time, and follows the one they picked', async () => {

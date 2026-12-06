@@ -174,6 +174,10 @@ export class TextSummaryFlusher {
     }
 
     const { phone, studentIds, text } = summary;
+    // Take the day first, atomically: a second worker (during a deploy) or a retry after a send
+    // whose bookkeeping failed must not text the same person twice. Losing one day's summary to
+    // a crash mid-send is the price; a duplicate text is worse.
+    if (!(await this._state.claimSlot(userId, slot, now))) return 'skipped';
     try {
       // The gate writes the history row once, under the id the link already opens.
       await this._sender.sendTransactional(phone, text.body, {
@@ -199,6 +203,8 @@ export class TextSummaryFlusher {
         );
         return 'dropped';
       }
+      // Not sent: give the day back so the next attempt can take it.
+      await this._state.releaseSlot(userId, slot);
       this._notBefore.set(userId, now.getTime() + TEXT_SUMMARY_RETRY_WAIT_MS);
       logger.warn(
         { job: JOB, userId, reason },

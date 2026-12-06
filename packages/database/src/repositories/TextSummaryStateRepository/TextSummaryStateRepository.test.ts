@@ -11,6 +11,8 @@ describe('TextSummaryStateRepository', () => {
     await client.connect();
     database = client.db('scholaracle_test_text_summary_state');
     repository = new TextSummaryStateRepository(database);
+    // As in production (database/src/indexes.ts): one row per person.
+    await database.collection('text_summary_state').createIndex({ userId: 1 }, { unique: true });
   });
 
   afterAll(async () => {
@@ -49,5 +51,27 @@ describe('TextSummaryStateRepository', () => {
 
     expect([...states.keys()].sort()).toEqual(['person-1', 'person-2']);
     expect(states.get('person-2')?.lastSlot).toBe('2026-12-03');
+  });
+  it('lets exactly one caller claim a day, and none once the day is dealt with', async () => {
+    const now = new Date('2026-12-04T22:00:00.000Z');
+    const answers = await Promise.all(
+      Array.from({ length: 10 }, () => repository.claimSlot('person-1', '2026-12-04', now))
+    );
+    expect(answers.filter(Boolean)).toHaveLength(1);
+
+    await repository.markSlot('person-1', '2026-12-04', now);
+    expect(await repository.claimSlot('person-1', '2026-12-04', now)).toBe(false);
+    // The next school day can be claimed again.
+    expect(await repository.claimSlot('person-1', '2026-12-07', now)).toBe(true);
+  });
+
+  it('gives a day back after a failed send, so the next attempt can take it', async () => {
+    const now = new Date('2026-12-04T22:00:00.000Z');
+    expect(await repository.claimSlot('person-2', '2026-12-04', now)).toBe(true);
+    expect(await repository.claimSlot('person-2', '2026-12-04', now)).toBe(false);
+
+    await repository.releaseSlot('person-2', '2026-12-04');
+
+    expect(await repository.claimSlot('person-2', '2026-12-04', now)).toBe(true);
   });
 });

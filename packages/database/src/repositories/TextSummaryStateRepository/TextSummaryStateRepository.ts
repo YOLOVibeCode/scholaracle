@@ -11,6 +11,9 @@ export interface ITextSummaryState {
   readonly lastSlot?: string;
   /** When the last summary went out: "new" in the next one counts from here. */
   readonly lastTextSummaryAt?: Date;
+  /** The day a sender has taken to text this person: set before the text goes, so only one does. */
+  readonly claimedSlot?: string;
+  readonly claimedAt?: Date;
   readonly updatedAt: Date;
 }
 
@@ -23,7 +26,17 @@ export interface ITextSummaryStateReader {
 export interface ITextSummaryStateWriter {
   /** The day's summary is dealt with; with `sentAt`, it went out then. */
   markSlot(userId: string, slot: string, sentAt?: Date): Promise<void>;
+  /**
+   * Takes this person's day before their summary is sent. True for exactly one caller; false when
+   * the day is already dealt with or another caller (a second worker during a deploy, say) has it.
+   */
+  claimSlot(userId: string, slot: string, now: Date): Promise<boolean>;
+  /** Gives the day back after a send that failed and will be tried again. */
+  releaseSlot(userId: string, slot: string): Promise<void>;
 }
+
+/** Mongo's error code for "a row with this key is already there". */
+const DUPLICATE_KEY = 11000;
 
 export interface ITextSummaryStateRepository
   extends ITextSummaryStateReader, ITextSummaryStateWriter {}
@@ -35,6 +48,8 @@ function stateOf(doc: ITextSummaryState): ITextSummaryState {
     userId: doc.userId,
     ...(typeof doc.lastSlot === 'string' ? { lastSlot: doc.lastSlot } : {}),
     ...(doc.lastTextSummaryAt instanceof Date ? { lastTextSummaryAt: doc.lastTextSummaryAt } : {}),
+    ...(typeof doc.claimedSlot === 'string' ? { claimedSlot: doc.claimedSlot } : {}),
+    ...(doc.claimedAt instanceof Date ? { claimedAt: doc.claimedAt } : {}),
     updatedAt: doc.updatedAt,
   };
 }
@@ -60,6 +75,30 @@ export class TextSummaryStateRepository implements ITextSummaryStateRepository {
     const docs = await this._collection.find({ userId: { $in: [...userIds] } }).toArray();
     for (const doc of docs) out.set(doc.userId, stateOf(doc));
     return out;
+  }
+
+  public async claimSlot(userId: string, slot: string, now: Date): Promise<boolean> {
+    try {
+      // One row per person (unique userId). Matching takes the day; a row already claimed or
+      // dealt with for this day does not match, and the upsert then hits the unique key:
+      // someone else has it.
+      const result = await this._collection.updateOne(
+        { userId, lastSlot: { $ne: slot }, claimedSlot: { $ne: slot } },
+        { $set: { claimedSlot: slot, claimedAt: now, updatedAt: now } },
+        { upsert: true }
+      );
+      return result.modifiedCount === 1 || result.upsertedCount === 1;
+    } catch (error: unknown) {
+      if ((error as { code?: unknown }).code === DUPLICATE_KEY) return false;
+      throw error;
+    }
+  }
+
+  public async releaseSlot(userId: string, slot: string): Promise<void> {
+    await this._collection.updateOne(
+      { userId, claimedSlot: slot },
+      { $unset: { claimedSlot: '', claimedAt: '' }, $set: { updatedAt: new Date() } }
+    );
   }
 
   public async markSlot(userId: string, slot: string, sentAt?: Date): Promise<void> {
