@@ -9,6 +9,13 @@ import type {
 import { MongoQueue, type IJob } from '../queue/MongoQueue';
 import { logger } from '../logger';
 import { createMongoGuidanceProcessor } from './createMongoGuidanceProcessor';
+import {
+  INGEST_REACT_JOB_NAME,
+  INGEST_REACT_JOB_TYPE,
+  INGEST_REACT_MAX_WAIT_MS,
+  INGEST_REACT_QUIET_MS,
+  ingestReactJobKey,
+} from '../ingestReact/ingestReactJob';
 
 const TZ = 'America/Chicago';
 /** Thursday 3 December 2026, 11:59 pm in Chicago. */
@@ -137,6 +144,54 @@ describe('createMongoGuidanceProcessor', () => {
       },
     ]);
     expect(await waitingJobs()).toHaveLength(1);
+  });
+
+  it("waits for the family's sync to be joined, then sends on the joined view", async () => {
+    // A run landed a minute ago; the account reacts once the sync has gone quiet.
+    const landed = new Date(TUESDAY_4PM.getTime() - 60_000);
+    await queue.addDebounced({
+      type: INGEST_REACT_JOB_TYPE,
+      name: INGEST_REACT_JOB_NAME,
+      key: ingestReactJobKey(ownerId.toString()),
+      data: { userId: ownerId.toString() },
+      item: { runId: 'run-1' },
+      quietMs: INGEST_REACT_QUIET_MS,
+      maxWaitMs: INGEST_REACT_MAX_WAIT_MS,
+      now: landed,
+    });
+    const run = createMongoGuidanceProcessor(db, sink, queue, new SetClock(TUESDAY_4PM));
+    const job = await queued('t48h', TUESDAY_4PM);
+
+    await run(job);
+
+    expect(sink.sent).toEqual([]);
+    const held = (await waitingJobs()).filter((j) => j.type === 'guidance');
+    expect(held).toHaveLength(2);
+    // The react runs 5 minutes after the run landed; the reminder looks again a minute later.
+    expect(held[1]?.scheduledFor).toEqual(
+      new Date(landed.getTime() + INGEST_REACT_QUIET_MS + 60_000)
+    );
+
+    // The react has run: the reminder goes out.
+    await db
+      .collection('jobs')
+      .updateOne({ type: INGEST_REACT_JOB_TYPE }, { $set: { status: 'completed' } });
+    await run(held[1]!);
+    expect(sink.sent.map((message) => message.to)).toEqual(['student']);
+  });
+
+  it('does not wait for a react that looks stuck', async () => {
+    await db.collection('jobs').insertOne({
+      type: INGEST_REACT_JOB_TYPE,
+      dedupeKey: ingestReactJobKey(ownerId.toString()),
+      status: 'pending',
+      scheduledFor: new Date(TUESDAY_4PM.getTime() - 60 * 60_000),
+    });
+    const run = createMongoGuidanceProcessor(db, sink, queue, new SetClock(TUESDAY_4PM));
+
+    await run(await queued('t48h', TUESDAY_4PM));
+
+    expect(sink.sent.map((message) => message.to)).toEqual(['student']);
   });
 
   it("holds a reminder through the owner's quiet hours: a new job waits for 7 am", async () => {

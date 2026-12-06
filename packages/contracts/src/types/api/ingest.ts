@@ -58,8 +58,17 @@ export interface IIngestRunCompleteResponse {
   readonly success: boolean;
   readonly committed: boolean;
   readonly newCursor: { readonly type: 'opaque'; readonly value: string } | null;
+  /**
+   * True: the account's reaction (join/AI step, then missing-work alerts and their messages)
+   * is queued for after the joined view, once this sync's runs have stopped landing (a few
+   * minutes, capped). It is not done by the time this response is sent.
+   */
   readonly derivedAlertsQueued: boolean;
-  /** Present when post-ingest LLM work hit the relay budget cap; sync still committed. */
+  /**
+   * Present when the account's latest post-ingest LLM work hit the relay budget cap (that
+   * work runs after the response now, so this reports the last react's outcome); the sync
+   * still committed.
+   */
   readonly codes?: readonly string[];
 }
 

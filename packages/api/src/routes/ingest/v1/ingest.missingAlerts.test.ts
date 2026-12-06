@@ -3,8 +3,9 @@ import express, { type Express } from 'express';
 import { MongoClient, ObjectId, type Db } from 'mongodb';
 import { AuthService } from '@scholaracle/auth';
 import { SlcBindingRepository } from '@scholaracle/database';
-import type { MongoQueue } from '@scholaracle/agents';
+import { MongoQueue, type IJobOptions } from '@scholaracle/agents';
 import { ingestV1Router } from './ingest';
+import { IngestReactRunner } from './ingestReactRunner';
 import { createErrorHandler } from '../../../middleware/errorHandler';
 
 interface IQueuedJob {
@@ -26,12 +27,19 @@ describe('Ingest v1: missing-work messages', () => {
   // One due date for every sync: the portal reports the same date each time.
   const DUE_AT = new Date(Date.now() - 86_400_000).toISOString();
 
-  const fakeQueue = {
-    add: (type: string, name: string, data: Record<string, unknown>): Promise<string> => {
+  /** The real queue, except that the jobs a react adds (notify) are recorded, not queued. */
+  class RecordingQueue extends MongoQueue {
+    public override add(
+      type: string,
+      name: string,
+      data: Record<string, unknown>,
+      _options?: IJobOptions
+    ): Promise<string> {
       jobs.push({ type, name, data });
       return Promise.resolve(`job-${jobs.length}`);
-    },
-  } as unknown as MongoQueue;
+    }
+  }
+  let queue: RecordingQueue;
 
   const notifyJobs = (): IQueuedJob[] => jobs.filter((j) => j.type === 'notify');
   const alertOf = (job: IQueuedJob): Record<string, unknown> =>
@@ -43,6 +51,7 @@ describe('Ingest v1: missing-work messages', () => {
     await mongoClient.connect();
     database = mongoClient.db('scholaracle_test_ingest_missing_alerts');
     authService = new AuthService(database, 'test-secret');
+    queue = new RecordingQueue(database);
 
     app = express();
     app.use(express.json());
@@ -52,7 +61,9 @@ describe('Ingest v1: missing-work messages', () => {
         database,
         jwtSecret: 'test-secret',
         connectorJwtSecret: 'test-secret-connector',
-        queue: fakeQueue,
+        queue,
+        // Each `sync` here is a separate sync: the account reacts right after it.
+        reactTiming: { quietMs: 0, maxWaitMs: 0 },
       })
     );
     app.use(createErrorHandler());
@@ -77,6 +88,7 @@ describe('Ingest v1: missing-work messages', () => {
       'revoked_connector_tokens',
       'slc_assignments',
       'alerts',
+      'jobs',
     ]) {
       await database.collection(name).deleteMany({});
     }
@@ -167,12 +179,17 @@ describe('Ingest v1: missing-work messages', () => {
         })),
       })
       .expect(200);
+    const notifiedBefore = notifyJobs().length;
     await request(app)
       .post(`/api/ingest/v1/runs/${runId}/complete`)
       .set('Authorization', `Bearer ${connectorToken}`)
       .send({ coverage: { students: [{ studentExternalId, courses: 1 }] } })
       .expect(200);
-    // Notify jobs are queued without awaiting the response.
+    // The account reacts in the after-sync job, not in the response.
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(notifyJobs()).toHaveLength(notifiedBefore);
+    await new IngestReactRunner({ database, queue }).drain();
+    // Notify jobs are queued without awaiting the react.
     await new Promise((resolve) => setImmediate(resolve));
   }
 

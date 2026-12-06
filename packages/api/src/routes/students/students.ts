@@ -13,6 +13,9 @@ import {
   CourseTutorialOverrideRepository,
   PLAN_FEATURES,
   collapseSkywardMissingRows,
+  latestCommittedRunIds,
+  syncChangeMarkOf,
+  type ISyncChangeMarkFields,
   getCurrentSemesterStart,
   isPastTermSkywardWork,
   stillCountsAsMissing,
@@ -47,6 +50,9 @@ import {
   type IActionItem,
   type IActionBucket,
   type IActionBoardResponse,
+  type ICourseGradeChangeMark,
+  type GradeChangeDirection,
+  type SyncChangeKind,
   type IStudentListItem,
   type ISharingPendingInvite,
   type ISharingPerson,
@@ -1515,57 +1521,65 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
         $or: studentOrClauses,
       };
       const materialsColl = config.database.collection('slc_course_materials');
-      const [rawAssignmentDocs, termDocs, gradeSnapshotDocs, materialDocs] = await Promise.all([
-        assignmentsColl
-          .find(assignmentFilter)
-          .project({
-            userId: 1,
-            adapterId: 1,
-            studentExternalId: 1,
-            observedAt: 1,
-            courseExternalId: 1,
-            externalId: 1,
-            'record.title': 1,
-            'record.dueAt': 1,
-            'record.status': 1,
-            'record.pointsPossible': 1,
-            'record.pointsEarned': 1,
-            'record.termExternalId': 1,
-            'record.attachments': 1,
-            'record.category': 1,
-            'record.letterGrade': 1,
-            provider: 1,
-            sourceId: 1,
-          })
-          .toArray(),
-        termsColl
-          .find({ userId: dataUserId, deletedAt: null })
-          .project({
-            externalId: 1,
-            'record.startDate': 1,
-            'record.endDate': 1,
-          })
-          .toArray(),
-        gradeSnapshotsColl
-          .find(studentScopeFilter)
-          .project({
-            courseExternalId: 1,
-            'record.courseExternalId': 1,
-            'record.asOfDate': 1,
-            'record.percentGrade': 1,
-            'record.grade': 1,
-            'record.letterGrade': 1,
-            'record.sourceType': 1,
-            provider: 1,
-          })
-          .toArray(),
-        materialsColl
-          .find(assignmentFilter)
-          .project({
-            courseExternalId: 1,
-          })
-          .toArray(),
-      ]);
+      const [rawAssignmentDocs, termDocs, gradeSnapshotDocs, materialDocs, latestRuns] =
+        await Promise.all([
+          assignmentsColl
+            .find(assignmentFilter)
+            .project({
+              userId: 1,
+              adapterId: 1,
+              studentExternalId: 1,
+              observedAt: 1,
+              courseExternalId: 1,
+              externalId: 1,
+              'record.title': 1,
+              'record.dueAt': 1,
+              'record.status': 1,
+              'record.pointsPossible': 1,
+              'record.pointsEarned': 1,
+              'record.termExternalId': 1,
+              'record.attachments': 1,
+              'record.category': 1,
+              'record.letterGrade': 1,
+              provider: 1,
+              sourceId: 1,
+              changedRunId: 1,
+              changeKind: 1,
+            })
+            .toArray(),
+          termsColl
+            .find({ userId: dataUserId, deletedAt: null })
+            .project({
+              externalId: 1,
+              'record.startDate': 1,
+              'record.endDate': 1,
+            })
+            .toArray(),
+          gradeSnapshotsColl
+            .find(studentScopeFilter)
+            .project({
+              courseExternalId: 1,
+              'record.courseExternalId': 1,
+              'record.asOfDate': 1,
+              'record.percentGrade': 1,
+              'record.grade': 1,
+              'record.letterGrade': 1,
+              'record.sourceType': 1,
+              provider: 1,
+              changedRunId: 1,
+              changeKind: 1,
+              changeDirection: 1,
+            })
+            .toArray(),
+          materialsColl
+            .find(assignmentFilter)
+            .project({
+              courseExternalId: 1,
+            })
+            .toArray(),
+          // Each source's latest committed sync: what it changed carries the "changed" mark.
+          latestCommittedRunIds(config.database, dataUserId),
+        ]);
 
       // Skyward lists missing work twice and never clears its missing list: count it once.
       const assignmentDocs = collapseSkywardMissingRows(rawAssignmentDocs);
@@ -1723,6 +1737,8 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
             lmsUrl?: string;
             provider?: string;
             observedAt?: string;
+            changedSinceLastSync?: boolean;
+            changeKind?: SyncChangeKind;
           }>;
           recentPointsPossible: number;
           recentPointsEarned: number;
@@ -1815,6 +1831,7 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
               ? observedAtRaw
               : undefined;
 
+        const changeMark = syncChangeMarkOf(doc, latestRuns);
         data.assignments.push({
           externalId,
           title,
@@ -1831,6 +1848,8 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
           lmsUrl: lmsUrl || undefined,
           ...(provider ? { provider } : {}),
           ...(observedAt ? { observedAt } : {}),
+          changedSinceLastSync: changeMark.changedSinceLastSync,
+          ...(changeMark.changeKind !== undefined ? { changeKind: changeMark.changeKind } : {}),
         });
 
         // Track latest assignment date (as epoch ms) and term associations per course
@@ -1898,6 +1917,9 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
         isTutorialManual?: boolean;
         canResetTutorial?: boolean;
         sources: readonly string[];
+        changedSinceLastSync: boolean;
+        changeKind?: SyncChangeKind;
+        changeDirection?: GradeChangeDirection;
         assignments: Array<{
           externalId: string;
           title: string;
@@ -1921,17 +1943,19 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
           lmsUrl?: string;
           provider?: string;
           observedAt?: string;
+          changedSinceLastSync?: boolean;
+          changeKind?: SyncChangeKind;
         }>;
       }> = [];
 
       // Build SIS grade snapshot lookup: prefer sourceType='sis' snapshots, pick latest asOfDate
       const sisGradeByCourse = new Map<
         string,
-        { percent: number | null; letter?: string; asOf: string }
+        { percent: number | null; letter?: string; asOf: string; mark: ISyncChangeMarkFields }
       >();
       const lmsGradeByCourse = new Map<
         string,
-        { percent: number | null; letter?: string; asOf: string }
+        { percent: number | null; letter?: string; asOf: string; mark: ISyncChangeMarkFields }
       >();
       for (const snap of gradeSnapshotDocs) {
         const rec = snap['record'] as Record<string, unknown> | undefined;
@@ -1952,7 +1976,12 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
         const target = isSis ? sisGradeByCourse : lmsGradeByCourse;
         const prev = target.get(courseExtId);
         if (!prev || asOf >= prev.asOf) {
-          target.set(courseExtId, { percent, letter, asOf });
+          target.set(courseExtId, {
+            percent,
+            letter,
+            asOf,
+            mark: syncChangeMarkOf(snap, latestRuns),
+          });
         }
       }
 
@@ -1992,6 +2021,9 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
           gradeSource = 'none';
         }
 
+        // The mark of the snapshot the official grade came from (new, or moved up / down).
+        const gradeMark =
+          gradeSource === 'sis' ? sisSnap?.mark : gradeSource === 'lms' ? lmsSnap?.mark : undefined;
         const letterGrade =
           sisSnap?.letter ??
           lmsSnap?.letter ??
@@ -2072,6 +2104,11 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
           isTutorialManual: manualOverride != null,
           canResetTutorial: manualOverride != null,
           sources: sourceLabels,
+          changedSinceLastSync: gradeMark?.changedSinceLastSync === true,
+          ...(gradeMark?.changeKind !== undefined ? { changeKind: gradeMark.changeKind } : {}),
+          ...(gradeMark?.changeDirection !== undefined
+            ? { changeDirection: gradeMark.changeDirection }
+            : {}),
           assignments: data.assignments.sort((a, b) => {
             const ta = a.dueAt ? new Date(a.dueAt).getTime() : 0;
             const tb = b.dueAt ? new Date(b.dueAt).getTime() : 0;
@@ -2164,6 +2201,14 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
         await recordAiUsage(config.database, ownerUserId, 'grade_risk');
       }
 
+      // The mark is secondary (courses keep their order); this is just the count.
+      const changesSinceLastSync = filteredGrades.reduce(
+        (sum, c) =>
+          sum +
+          (c.changedSinceLastSync ? 1 : 0) +
+          c.assignments.filter((a) => a.changedSinceLastSync === true).length,
+        0
+      );
       res.status(200).json({
         studentId: studentDbId,
         studentName: student.name,
@@ -2171,6 +2216,7 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
         courseGrades: filteredGrades,
         atRiskCourses,
         aiOverview,
+        changesSinceLastSync,
       } satisfies IStudentGradesResponse);
     })
   );
@@ -2401,11 +2447,13 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
       const none = { userId: '__none__' };
       const assignmentFilter = childFilter ?? none;
 
-      const [rawAssignmentDocs, gradeDocs, materialDocs, termDocs] = await Promise.all([
+      const [rawAssignmentDocs, gradeDocs, materialDocs, termDocs, latestRuns] = await Promise.all([
         assignmentsColl.find(assignmentFilter).toArray(),
         gradeSnapshotsColl.find(assignmentFilter).toArray(),
         materialsColl.find(assignmentFilter).toArray(),
         termsColl.find({ userId: dataUserId, deletedAt: null }).toArray(),
+        // Each source's latest committed sync: what it changed carries the "changed" mark.
+        latestCommittedRunIds(config.database, dataUserId),
       ]);
       // Skyward lists missing work twice and never clears its missing list: count it once.
       const assignmentDocs = collapseSkywardMissingRows(rawAssignmentDocs);
@@ -2457,7 +2505,10 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
         if (extId) courseMap.set(extId, { name });
       }
 
-      const latestGradeByCourse = new Map<string, { percent: number; asOf: string }>();
+      const latestGradeByCourse = new Map<
+        string,
+        { percent: number; asOf: string; doc: (typeof gradeDocs)[0] }
+      >();
       for (const g of gradeDocs) {
         const courseExtId = (g['courseExternalId'] ?? g['record']?.courseExternalId) as
           string | undefined;
@@ -2468,8 +2519,14 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
         if (isNaN(percent)) continue;
         const prev = latestGradeByCourse.get(courseExtId);
         if (!prev || asOf >= prev.asOf) {
-          latestGradeByCourse.set(courseExtId, { percent, asOf });
+          latestGradeByCourse.set(courseExtId, { percent, asOf, doc: g });
         }
+      }
+      // A course grade the latest sync changed: new, or moved up / down.
+      const gradeChangeByCourse = new Map<string, ICourseGradeChangeMark>();
+      for (const [courseExtId, info] of latestGradeByCourse) {
+        const mark = syncChangeMarkOf(info.doc, latestRuns);
+        if (mark.changedSinceLastSync) gradeChangeByCourse.set(courseExtId, mark);
       }
 
       const assetByEntity = new Map<string, (typeof assetDocs)[0][]>();
@@ -2538,6 +2595,8 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
             : currentGrade != null && currentGrade < 80
               ? 'medium'
               : 'none';
+        const gradeChange = gradeChangeByCourse.get(courseExternalId);
+        const changeMark = syncChangeMarkOf(doc, latestRuns);
 
         const assignmentAssets = (assetByEntity.get(`assignment:${externalId}`) ?? []).map((a) =>
           buildActionAsset(a as ActionBoardAssetDoc, baseUrl, config.jwtSecret)
@@ -2577,9 +2636,12 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
             currentGrade,
             letterGrade,
             riskLevel,
+            ...(gradeChange !== undefined ? { gradeChange } : {}),
           },
           assets: assignmentAssets,
           materials: courseMaterials,
+          changedSinceLastSync: changeMark.changedSinceLastSync,
+          ...(changeMark.changeKind !== undefined ? { changeKind: changeMark.changeKind } : {}),
           ...(studentStatus !== undefined ? { studentStatus } : {}),
           ...(lastNudgedAt !== undefined ? { lastNudgedAt } : {}),
           ...(askedForHelpAt !== undefined ? { askedForHelpAt } : {}),
@@ -2617,10 +2679,15 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
         return { id, label: bucketLabels[id], count: list.length, items: list };
       });
 
+      // The mark is secondary: buckets keep their importance order; this is just the count.
+      const changesSinceLastSync =
+        items.filter((item) => item.changedSinceLastSync === true).length +
+        gradeChangeByCourse.size;
       res.status(200).json({
         studentId: studentDbId,
         studentName: student.name,
         buckets,
+        changesSinceLastSync,
       } satisfies IActionBoardResponse);
     })
   );

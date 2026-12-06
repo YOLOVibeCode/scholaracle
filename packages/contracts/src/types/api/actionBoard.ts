@@ -7,6 +7,8 @@
  * manually if this changes.
  */
 
+import type { ICourseGradeChangeMark, ISyncChangeMark } from './syncChange';
+
 export interface IActionAsset {
   readonly assetId: string;
   readonly fileName: string;
@@ -18,7 +20,7 @@ export interface IActionAsset {
   readonly contentHash?: string;
 }
 
-export interface IActionItem {
+export interface IActionItem extends ISyncChangeMark {
   readonly assignmentExternalId: string;
   readonly title: string;
   readonly dueAt?: string;
@@ -33,6 +35,8 @@ export interface IActionItem {
     readonly currentGrade?: number;
     readonly letterGrade?: string;
     readonly riskLevel: string;
+    /** The course grade's own latest-sync mark (kind 'new' or 'grade', with a direction). */
+    readonly gradeChange?: ICourseGradeChangeMark;
   };
   readonly assets: readonly IActionAsset[];
   readonly materials: readonly IActionAsset[];
@@ -55,4 +59,9 @@ export interface IActionBoardResponse {
   readonly studentId: string;
   readonly studentName: string;
   readonly buckets: readonly IActionBucket[];
+  /**
+   * How many of this child's assignments and course grades the latest sync of their source
+   * changed (each counted once). Drives "3 changes since the last sync".
+   */
+  readonly changesSinceLastSync?: number;
 }

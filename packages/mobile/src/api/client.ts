@@ -21,6 +21,7 @@ import type {
   IStudentGradesResponse,
   IStudentMaterialsResponse,
   IActionBoardResponse,
+  ISyncChangeMark,
   ISourceListItem,
   IRunListItem,
   IAuthLoginResponse,
@@ -105,8 +106,11 @@ export interface IApiClientOptions {
   readonly requestTimeoutMs?: number;
 }
 
-/** Flattened assignment view-model consumed by DashboardScreen. */
-export interface IAssignmentItem {
+/**
+ * Flattened assignment view-model consumed by DashboardScreen. Carries the action board's
+ * "changed in the latest sync" mark (`changedSinceLastSync`, `changeKind`).
+ */
+export interface IAssignmentItem extends ISyncChangeMark {
   readonly _id: string;
   readonly title: string;
   readonly dueAt?: string;
@@ -603,6 +607,11 @@ export class ScholarmancyApiClient {
         courseName: item.course.name,
         courseExternalId: item.course.externalId,
         assignmentExternalId: item.assignmentExternalId,
+        // The mark rides along; it never changes the board's order.
+        changedSinceLastSync: item.changedSinceLastSync === true,
+        ...(item.changedSinceLastSync === true && item.changeKind !== undefined
+          ? { changeKind: item.changeKind }
+          : {}),
       }))
     );
   }

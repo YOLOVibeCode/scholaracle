@@ -129,3 +129,4 @@ export {
   loadEmmaFixtureToday,
   loadEmmaFixtureWorkPack,
 } from './fixtures/emma';
+export { carrySyncChangeMark } from './syncChangeMark';

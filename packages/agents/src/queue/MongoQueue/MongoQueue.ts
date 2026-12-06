@@ -1,5 +1,5 @@
 import type { Db, Collection, ObjectId, Document } from 'mongodb';
-import { ObjectId as MongoObjectId } from 'mongodb';
+import { MongoServerError, ObjectId as MongoObjectId } from 'mongodb';
 import { getErrorReporter } from '@scholaracle/contracts';
 import { logger } from '../../logger';
 
@@ -38,6 +38,62 @@ export interface IJob {
   readonly failedAt?: Date;
   readonly createdAt: Date;
   readonly updatedAt: Date;
+  /** Debounced jobs only (`addDebounced`): at most one job document per key, ever. */
+  readonly dedupeKey?: string;
+  /** Debounced jobs: the first call of the batch this run covers (the wait is capped from it). */
+  readonly firstQueuedAt?: Date;
+  /** Debounced jobs: the latest call (the quiet window runs from it). */
+  readonly lastQueuedAt?: Date;
+  /** Debounced jobs: what each call of this batch added, in order. */
+  readonly batch?: readonly unknown[];
+  /** Debounced jobs: calls that came while the job was running, kept for one more run. */
+  readonly nextBatch?: readonly unknown[];
+  readonly nextFirstQueuedAt?: Date;
+  readonly debounce?: { readonly quietMs: number; readonly maxWaitMs: number };
+}
+
+/** `addDebounced`: one job per key that runs once things have gone quiet. */
+export interface IDebouncedJobParams {
+  readonly type: string;
+  readonly name: string;
+  /** One job per key (e.g. one per account). */
+  readonly key: string;
+  /** Merged into the job's `data` on every call (fields already there and not named stay). */
+  readonly data: Record<string, unknown>;
+  /** Appended to the job's `batch` (or `nextBatch` while it runs). */
+  readonly item: unknown;
+  /** The job runs this long after the latest call... */
+  readonly quietMs: number;
+  /** ...but never later than this after the first call of the batch. */
+  readonly maxWaitMs: number;
+  readonly maxAttempts?: number;
+  readonly priority?: number;
+  /** The clock. Tests inject it. */
+  readonly now?: Date;
+}
+
+export interface IDebouncedJobResult {
+  readonly jobId: string;
+  /** When it will run (unchanged while it is running: the call waits for the next run). */
+  readonly scheduledFor: Date;
+  /** The job is running now; this call is kept and the job runs once more after it. */
+  readonly isQueuedBehindRun: boolean;
+  /** The job's data after the merge, including fields the job's own runs keep there. */
+  readonly data: Record<string, unknown>;
+}
+
+/** Mongo's error code for "a document with this unique key is already there". */
+const DUPLICATE_KEY = 11000;
+
+function isDuplicateKey(error: unknown): boolean {
+  return error instanceof MongoServerError && error.code === DUPLICATE_KEY;
+}
+
+/** `{ $min: [last + quiet, first + maxWait] }` over the document's own fields. */
+function debouncedDueTime(firstField: string, quietMs: unknown, maxWaitMs: unknown): Document {
+  return {
+    $min: [{ $add: ['$lastQueuedAt', quietMs] }, { $add: [firstField, maxWaitMs] }],
+  };
 }
 
 export interface IQueueStats {
@@ -55,6 +111,17 @@ export interface ITypedQueueStats extends IQueueStats {
 export interface IGetNextJobOptions {
   /** When set, only claim jobs of this type (e.g. 'notify', 'sync'). */
   readonly type?: string;
+  /** The clock. Tests inject it. */
+  readonly now?: Date;
+}
+
+export interface IResetStalledJobsOptions {
+  /** Only jobs of this type. */
+  readonly type?: string;
+  /** Locked longer ago than this counts as stalled. Default 5 minutes. */
+  readonly olderThanMs?: number;
+  /** The clock. Tests inject it. */
+  readonly now?: Date;
 }
 
 /**
@@ -64,15 +131,38 @@ export interface IGetNextJobOptions {
 export class MongoQueue {
   private readonly _jobs: Collection<IJob>;
   private readonly _workerId: string;
+  /** Settles once the one-job-per-key index exists (or could not be made: logged). */
+  private readonly _dedupeIndexReady: Promise<void>;
 
   constructor(db: Db) {
     this._jobs = db.collection<IJob>('jobs');
-    this._workerId = `worker-${process.pid}-${Date.now()}`;
+    this._workerId = `worker-${process.pid}-${Date.now()}-${new MongoObjectId().toHexString()}`;
 
     // Ensure indexes exist (non-blocking)
     this._ensureIndexes().catch((error: unknown) => {
       logger.error({ err: error }, 'failed to create queue indexes');
     });
+    // A debounced job's key is unique among jobs that have one, so two API instances that
+    // queue the same account's job at the same moment end up with one job, not two.
+    this._dedupeIndexReady = Promise.resolve(
+      this._jobs.createIndex(
+        { dedupeKey: 1 },
+        {
+          name: 'dedupeKey_unique',
+          unique: true,
+          partialFilterExpression: { dedupeKey: { $exists: true } },
+        }
+      )
+    )
+      .then(() => undefined)
+      .catch((error: unknown) => {
+        logger.error({ err: error }, 'failed to create the debounced-job index');
+      });
+  }
+
+  /** This queue instance's lock owner id (what `lockedBy` holds for jobs it claimed). */
+  public get workerId(): string {
+    return this._workerId;
   }
 
   /**
@@ -118,7 +208,7 @@ export class MongoQueue {
    * @returns Next job or null if none available
    */
   public async getNextJob(options?: IGetNextJobOptions): Promise<IJob | null> {
-    const now = new Date();
+    const now = options?.now ?? new Date();
     const filter: Record<string, unknown> = {
       status: 'pending',
       scheduledFor: { $lte: now },
@@ -255,13 +345,15 @@ export class MongoQueue {
    *
    * @returns Number of stalled jobs reset
    */
-  public async resetStalledJobs(): Promise<number> {
-    const stalledThreshold = new Date(Date.now() - 300000);
+  public async resetStalledJobs(options: IResetStalledJobsOptions = {}): Promise<number> {
+    const nowMs = (options.now ?? new Date()).getTime();
+    const stalledThreshold = new Date(nowMs - (options.olderThanMs ?? 300000));
 
     const result = await this._jobs.updateMany(
       {
         status: 'processing',
         lockedAt: { $lt: stalledThreshold },
+        ...(options.type !== undefined ? { type: options.type } : {}),
       },
       {
         $set: {
@@ -280,6 +372,258 @@ export class MongoQueue {
     );
 
     return result.modifiedCount;
+  }
+
+  /**
+   * Queue a job that runs once calls for its key have gone quiet: `quietMs` after the latest
+   * call, but never later than `maxWaitMs` after the first call of the batch (so a stream of
+   * calls cannot put it off for ever). One atomic upsert on the key:
+   *
+   * - no job, or the last one finished: a new batch starts with this call;
+   * - waiting: this call joins the batch and the job is put back to `now + quietMs` (capped);
+   * - running: this call is kept in `nextBatch`, and the job runs once more after this run
+   *   (`completeDebounced`), so nothing that lands mid-run is missed and two runs for one key
+   *   never overlap.
+   *
+   * A job that failed for good keeps its batch, so the next call runs it with its items.
+   */
+  public async addDebounced(params: IDebouncedJobParams): Promise<IDebouncedJobResult> {
+    await this._dedupeIndexReady;
+    try {
+      return await this._upsertDebounced(params);
+    } catch (error) {
+      // Two callers inserted the key's first job at once: the loser now finds the winner's.
+      if (!isDuplicateKey(error)) throw error;
+      return this._upsertDebounced(params);
+    }
+  }
+
+  private async _upsertDebounced(params: IDebouncedJobParams): Promise<IDebouncedJobResult> {
+    const now = params.now ?? new Date();
+    const isRunning = { $eq: ['$_state', 'running'] };
+    const isWaiting = { $eq: ['$_state', 'waiting'] };
+    const isFresh = { $eq: ['$_state', 'fresh'] };
+    const item = { $literal: [params.item] };
+    const pipeline: Document[] = [
+      {
+        $set: {
+          _state: {
+            $switch: {
+              branches: [
+                { case: { $eq: ['$status', 'processing'] }, then: 'running' },
+                { case: { $eq: ['$status', 'pending'] }, then: 'waiting' },
+              ],
+              default: 'fresh',
+            },
+          },
+        },
+      },
+      {
+        $set: {
+          type: params.type,
+          name: params.name,
+          data: { $mergeObjects: [{ $ifNull: ['$data', {}] }, { $literal: params.data }] },
+          priority: { $ifNull: ['$priority', params.priority ?? 10] },
+          maxAttempts: params.maxAttempts ?? 5,
+          debounce: { $literal: { quietMs: params.quietMs, maxWaitMs: params.maxWaitMs } },
+          createdAt: { $ifNull: ['$createdAt', now] },
+          updatedAt: now,
+          lastQueuedAt: now,
+          status: { $cond: [isRunning, 'processing', 'pending'] },
+          attempts: { $cond: [isFresh, 0, '$attempts'] },
+          firstQueuedAt: { $cond: [isFresh, now, '$firstQueuedAt'] },
+          batch: {
+            $switch: {
+              branches: [
+                { case: isRunning, then: '$batch' },
+                {
+                  case: isWaiting,
+                  then: { $concatArrays: [{ $ifNull: ['$batch', []] }, item] },
+                },
+              ],
+              // Fresh: a failed job's unprocessed items stay; a finished job's batch is done.
+              default: {
+                $concatArrays: [
+                  { $cond: [{ $eq: ['$status', 'failed'] }, { $ifNull: ['$batch', []] }, []] },
+                  { $ifNull: ['$nextBatch', []] },
+                  item,
+                ],
+              },
+            },
+          },
+          nextBatch: {
+            $cond: [
+              isRunning,
+              { $concatArrays: [{ $ifNull: ['$nextBatch', []] }, item] },
+              '$$REMOVE',
+            ],
+          },
+          nextFirstQueuedAt: {
+            $cond: [isRunning, { $ifNull: ['$nextFirstQueuedAt', now] }, '$$REMOVE'],
+          },
+          completedAt: '$$REMOVE',
+          failedAt: '$$REMOVE',
+        },
+      },
+      {
+        $set: {
+          scheduledFor: {
+            $cond: [
+              isRunning,
+              '$scheduledFor',
+              debouncedDueTime('$firstQueuedAt', params.quietMs, params.maxWaitMs),
+            ],
+          },
+        },
+      },
+      { $unset: ['_state'] },
+    ];
+    const doc = await this._jobs.findOneAndUpdate({ dedupeKey: params.key }, pipeline, {
+      upsert: true,
+      returnDocument: 'after',
+      includeResultMetadata: false,
+    });
+    if (doc === null) {
+      throw new Error('debounced job upsert returned no document');
+    }
+    return {
+      jobId: doc._id.toString(),
+      scheduledFor: doc.scheduledFor,
+      isQueuedBehindRun: doc.status === 'processing',
+      data: doc.data,
+    };
+  }
+
+  /**
+   * Finish a debounced job this queue instance is running. When calls came in while it ran
+   * (`nextBatch`), it goes back to waiting with those calls as its batch and runs again once
+   * they have gone quiet (or right away, when that time has passed). Returns false when this
+   * instance no longer holds the job (it was taken back as stalled).
+   */
+  public async completeDebounced(jobId: string, now: Date = new Date()): Promise<boolean> {
+    const isRerun = '$_rerun';
+    const doc = await this._jobs.findOneAndUpdate(
+      { _id: new MongoObjectId(jobId), status: 'processing', lockedBy: this._workerId },
+      [
+        { $set: { _rerun: { $gt: [{ $size: { $ifNull: ['$nextBatch', []] } }, 0] } } },
+        {
+          $set: {
+            status: { $cond: [isRerun, 'pending', 'completed'] },
+            batch: { $cond: [isRerun, '$nextBatch', []] },
+            firstQueuedAt: { $cond: [isRerun, '$nextFirstQueuedAt', '$firstQueuedAt'] },
+            attempts: { $cond: [isRerun, 0, '$attempts'] },
+            completedAt: { $cond: [isRerun, '$$REMOVE', now] },
+            updatedAt: now,
+            lockedAt: '$$REMOVE',
+            lockedBy: '$$REMOVE',
+            processingStartedAt: '$$REMOVE',
+            nextBatch: '$$REMOVE',
+            nextFirstQueuedAt: '$$REMOVE',
+            lastError: '$$REMOVE',
+          },
+        },
+        {
+          $set: {
+            scheduledFor: {
+              $cond: [
+                isRerun,
+                debouncedDueTime(
+                  '$firstQueuedAt',
+                  { $ifNull: ['$debounce.quietMs', 0] },
+                  { $ifNull: ['$debounce.maxWaitMs', 0] }
+                ),
+                '$scheduledFor',
+              ],
+            },
+          },
+        },
+        { $unset: ['_rerun'] },
+      ],
+      { returnDocument: 'after', includeResultMetadata: false }
+    );
+    return doc !== null;
+  }
+
+  /**
+   * A debounced job's run failed: try again with backoff, or give up after `maxAttempts`
+   * (the batch is kept either way; calls that came mid-run join it).
+   */
+  public async failDebounced(
+    jobId: string,
+    error: Error,
+    now: Date = new Date()
+  ): Promise<boolean> {
+    const job = await this._jobs.findOne({
+      _id: new MongoObjectId(jobId),
+      status: 'processing',
+      lockedBy: this._workerId,
+    });
+    if (job === null) return false;
+    const attempts = job.attempts + 1;
+    const isFinal = attempts >= job.maxAttempts;
+    const batch = [...(job.batch ?? []), ...(job.nextBatch ?? [])];
+    const result = await this._jobs.updateOne(
+      { _id: job._id, status: 'processing', lockedBy: this._workerId },
+      {
+        $set: {
+          status: isFinal ? 'failed' : 'pending',
+          attempts,
+          lastError: error.message,
+          batch,
+          updatedAt: now,
+          ...(isFinal
+            ? { failedAt: now }
+            : { scheduledFor: new Date(now.getTime() + Math.pow(2, attempts) * 2000) }),
+        },
+        $unset: {
+          lockedAt: '',
+          lockedBy: '',
+          processingStartedAt: '',
+          nextBatch: '',
+          nextFirstQueuedAt: '',
+        },
+      }
+    );
+    if (isFinal) {
+      logger.error(
+        { err: error, jobId, jobType: job.type, jobName: job.name, attempts },
+        'job permanently failed'
+      );
+      getErrorReporter().captureException(error, {
+        jobId,
+        jobType: job.type,
+        jobName: job.name,
+        attempts,
+      });
+    }
+    return result.modifiedCount > 0;
+  }
+
+  /**
+   * Keep a running job's lock fresh, so `resetStalledJobs` does not hand a long run to another
+   * instance. False when this instance no longer holds it.
+   */
+  public async touch(jobId: string, now: Date = new Date()): Promise<boolean> {
+    const result = await this._jobs.updateOne(
+      { _id: new MongoObjectId(jobId), status: 'processing', lockedBy: this._workerId },
+      { $set: { lockedAt: now, updatedAt: now } }
+    );
+    return result.matchedCount > 0;
+  }
+
+  /** Set fields of a job's `data` (e.g. what a run wants the next call or run to see). */
+  public async setJobData(jobId: string, fields: Record<string, unknown>): Promise<void> {
+    const set: Record<string, unknown> = {};
+    for (const [field, value] of Object.entries(fields)) {
+      set[`data.${field}`] = value;
+    }
+    if (Object.keys(set).length === 0) return;
+    await this._jobs.updateOne({ _id: new MongoObjectId(jobId) }, { $set: set });
+  }
+
+  /** The debounced job for a key, in whatever state it is. */
+  public async findDebounced(key: string): Promise<IJob | null> {
+    return this._jobs.findOne({ dedupeKey: key });
   }
 
   /**

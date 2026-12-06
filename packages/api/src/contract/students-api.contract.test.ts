@@ -256,7 +256,14 @@ describe('students API contract', () => {
     expect(res.status).toBe(200);
     assertKeys(
       res.body as Record<string, unknown>,
-      ['studentId', 'studentName', 'overallGPA', 'courseGrades', 'atRiskCourses'],
+      [
+        'studentId',
+        'studentName',
+        'overallGPA',
+        'courseGrades',
+        'atRiskCourses',
+        'changesSinceLastSync',
+      ],
       ['aiOverview'],
       'IStudentGradesResponse'
     );
@@ -283,6 +290,7 @@ describe('students API contract', () => {
         'materialCount',
         'assignments',
         'sources',
+        'changedSinceLastSync',
       ],
       [
         'gradeBreakdown',
@@ -291,6 +299,8 @@ describe('students API contract', () => {
         'tutorialWindow',
         'isTutorialManual',
         'canResetTutorial',
+        'changeKind',
+        'changeDirection',
       ],
       'ICourseGrade'
     );
@@ -298,8 +308,9 @@ describe('students API contract', () => {
     const assignment = (course['assignments'] as Record<string, unknown>[])[0]!;
     assertKeys(
       assignment,
-      ['externalId', 'title', 'status', 'isOverdue'],
+      ['externalId', 'title', 'status', 'isOverdue', 'changedSinceLastSync'],
       [
+        'changeKind',
         'dueAt',
         'pointsPossible',
         'pointsEarned',
@@ -390,7 +401,7 @@ describe('students API contract', () => {
     expect(res.status).toBe(200);
     assertKeys(
       res.body as Record<string, unknown>,
-      ['studentId', 'studentName', 'buckets'],
+      ['studentId', 'studentName', 'buckets', 'changesSinceLastSync'],
       [],
       'IActionBoardResponse'
     );
@@ -406,8 +417,18 @@ describe('students API contract', () => {
     const item = allItems[0]!;
     assertKeys(
       item,
-      ['assignmentExternalId', 'title', 'status', 'isOverdue', 'course', 'assets', 'materials'],
       [
+        'assignmentExternalId',
+        'title',
+        'status',
+        'isOverdue',
+        'course',
+        'assets',
+        'materials',
+        'changedSinceLastSync',
+      ],
+      [
+        'changeKind',
         'dueAt',
         'termExternalId',
         'pointsPossible',
@@ -420,7 +441,7 @@ describe('students API contract', () => {
     assertKeys(
       item['course'] as Record<string, unknown>,
       ['externalId', 'name', 'riskLevel'],
-      ['currentGrade', 'letterGrade'],
+      ['currentGrade', 'letterGrade', 'gradeChange'],
       'IActionItem.course'
     );
   });

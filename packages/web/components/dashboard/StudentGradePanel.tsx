@@ -11,6 +11,7 @@ import {
   formatCourseGradePrimary,
   formatCourseGradeSecondary,
 } from '@/lib/grade-display';
+import { SyncChangeMark, syncChangeAccessibleText } from '@/components/dashboard/SyncChangeMark';
 
 /** Show letter grade prominently (default) or numeric score. Schools use different scales. */
 export type GradeDisplayMode = 'letter' | 'score';
@@ -41,7 +42,9 @@ function GradeBar({ course, studentId, displayMode = 'letter' }: GradeBarProps) 
       href={gradesHref}
       className="block space-y-1 rounded-md p-2 -m-2 transition-colors hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:outline-none"
       data-testid={`grade-bar-${course.courseExternalId}`}
-      aria-label={`${course.courseName}: ${formatCourseGradeAria(course)}. View grade summary`}
+      aria-label={`${course.courseName}: ${formatCourseGradeAria(course)}${
+        course.changedSinceLastSync ? `. ${syncChangeAccessibleText(course)}` : ''
+      }. View grade summary`}
     >
       <div className="flex items-center justify-between gap-2">
         <span className="font-medium truncate text-sm" title={course.courseName}>
@@ -54,6 +57,11 @@ function GradeBar({ course, studentId, displayMode = 'letter' }: GradeBarProps) 
           {secondary ? (
             <span className="text-xs tabular-nums text-muted-foreground">{secondary}</span>
           ) : null}
+          <SyncChangeMark
+            mark={course}
+            variant="compact"
+            data-testid={`grade-bar-sync-change-${course.courseExternalId}`}
+          />
         </div>
       </div>
       <div className="h-2 w-full overflow-hidden rounded-full bg-muted">

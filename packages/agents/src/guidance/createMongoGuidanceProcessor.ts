@@ -8,6 +8,7 @@ import {
 import { SystemGuidanceClock, type LadderOutcome } from '@scholaracle/studio-core';
 import type { IGuidanceClock, INotificationSink } from '@scholaracle/interfaces';
 import type { IJob, MongoQueue } from '../queue/MongoQueue';
+import { reminderHoldForPendingReact } from '../ingestReact/ingestReactJob';
 import { logger } from '../logger';
 
 /** Says in the workers' log what became of a reminder job. No names, no message text. */
@@ -43,6 +44,19 @@ export function createMongoGuidanceProcessor(
   };
   return async (job: IJob): Promise<void> => {
     const studentId = job.data['studentId'];
+    // A sync is still landing or being joined for this family: the reminder waits for the
+    // joined view, then reads the work as it stands (the ladder checks it at send time).
+    if (typeof studentId === 'string') {
+      const holdUntil = await reminderHoldForPendingReact(database, studentId, clock.now());
+      if (holdUntil !== null) {
+        await runLater(job, holdUntil);
+        logger.info(
+          { job: 'guidance', jobId: job._id.toString(), step: job.name, until: holdUntil },
+          'reminder held until the sync has been joined'
+        );
+        return;
+      }
+    }
     const quietHours =
       typeof studentId === 'string'
         ? await loadQuietHoursForStudent(database, studentId)

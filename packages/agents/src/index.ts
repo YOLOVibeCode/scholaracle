@@ -18,6 +18,7 @@ export * from './delivery';
 export * from './service';
 export * from './scheduler';
 export * from './queue';
+export * from './ingestReact';
 export * from './worker';
 export * from './recipient-resolver';
 export * from './messages';

@@ -66,6 +66,16 @@ export * from './repositories/ExternalIdAliasRepository/ExternalIdAliasRepositor
 // Helpers (semester / term filtering)
 export { getCurrentSemesterStart } from './helpers/getCurrentSemesterStart';
 export {
+  assignmentChange,
+  gradeSnapshotChange,
+  latestCommittedRunIds,
+  syncChangeFields,
+  syncChangeMarkOf,
+  type IRowChange,
+  type ISyncChangeFields,
+  type ISyncChangeMarkFields,
+} from './helpers/syncChanges';
+export {
   collapseSkywardMissingRows,
   hiddenSkywardRowKeys,
   hiddenSkywardRowKeysForUser,

@@ -26,6 +26,7 @@ import {
   sectionKindFor,
   type ICourseDetailSection,
 } from '../grades/gradeBreakdown';
+import { SyncChangeMark } from '../components/SyncChangeMark';
 
 interface ICourseDetailScreenProps {
   readonly studentId: string;
@@ -208,6 +209,7 @@ export function CourseDetailScreen({
                 <Text style={[styles.statusBadge, statusColor(item.status)]}>{item.status}</Text>
                 <Text style={styles.chevron}>›</Text>
               </View>
+              <SyncChangeMark mark={item} testID="mark-assignment-sync-change" />
               {(item.dueAt != null || points != null) && (
                 <Text style={styles.cardSub}>
                   {item.dueAt != null ? `Due: ${formatDate(item.dueAt)}` : ''}
