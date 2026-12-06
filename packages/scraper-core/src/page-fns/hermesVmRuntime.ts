@@ -8,27 +8,29 @@ import { tmpdir } from 'node:os';
 import { readHermesCompilerVersion } from './hermesToolchain';
 
 const CACHE_ROOT = join(tmpdir(), 'scholaracle-hermes-smoke');
-const ICU_DEB_PATH = '/ubuntu/pool/main/i/icu/libicu70_70.1-2ubuntu1_amd64.deb';
+const ICU_DEB_PATH = '/ubuntu/pool/main/i/icu/libicu70_70.1-2_amd64.deb';
 /**
  * Tried in order. CI runners have failed to resolve every ubuntu.com host at once
- * (getaddrinfo EAI_AGAIN), so the list mixes domains: the OSUOSL and Leaseweb mirrors
- * carry the same package and do not depend on ubuntu.com DNS. azure.archive.ubuntu.com is
- * the mirror GitHub's Azure runners use for apt.
+ * (getaddrinfo EAI_AGAIN), so the list mixes domains: the OSUOSL, Leaseweb and kernel.org
+ * mirrors carry the same package and do not depend on ubuntu.com DNS.
+ * azure.archive.ubuntu.com is the mirror GitHub's Azure runners use for apt.
  */
 const ICU_DEB_URLS = [
   `https://archive.ubuntu.com${ICU_DEB_PATH}`,
   `https://ftp.osuosl.org/pub${ICU_DEB_PATH}`,
   `https://azure.archive.ubuntu.com${ICU_DEB_PATH}`,
   `https://mirror.us.leaseweb.net${ICU_DEB_PATH}`,
+  `https://mirrors.kernel.org${ICU_DEB_PATH}`,
 ];
 
 /**
- * SHA-256 of libicu70_70.1-2ubuntu1_amd64.deb (10,581,724 bytes). Pinned from the bytes four
- * mirrors agree on (archive.ubuntu.com, OSUOSL, Leaseweb, azure.archive.ubuntu.com): this build
- * is no longer listed in the signed jammy indexes, which carry 70.1-2. A mirror once answered 200
- * with a truncated file, and a mirror list is only safe if every copy is checked.
+ * SHA-256 of libicu70_70.1-2_amd64.deb (10,581,942 bytes), the build the signed jammy indexes
+ * list. Pinned 2026-12-06 from identical copies on archive.ubuntu.com and OSUOSL. The earlier
+ * pin, 70.1-2ubuntu1, had dropped out of the indexes and was then removed from every mirror in
+ * this list (all four answered 404), which failed every CI run. A mirror once answered 200 with
+ * a truncated file, and a mirror list is only safe if every copy is checked.
  */
-const ICU_DEB_SHA256 = '223c1e6cebf2a6748637303227d8b84337c14a2d30eacbc46a68d02557dcff3e';
+const ICU_DEB_SHA256 = '58a154f6307289813da2276f900498ef536ae7c0522d2cf31a3c3c5cf62dfd9a';
 
 function hermesReleaseTag(compilerVersion: string): string {
   const match = /^(\d+\.0\.)\d+$/.exec(compilerVersion);
