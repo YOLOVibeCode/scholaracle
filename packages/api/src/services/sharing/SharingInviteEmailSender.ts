@@ -1,4 +1,6 @@
-import type { IEmailTransport } from '@scholaracle/agents';
+import { MessageRecorder, maskedContact } from '@scholaracle/agents';
+import type { IEmailTransport, IMessageLogWriter } from '@scholaracle/agents';
+import type { MessageKind } from '@scholaracle/contracts';
 import { buildBrandedEmail } from '../emailTemplate';
 
 export interface ISharingEmailFrom {
@@ -17,6 +19,10 @@ export interface ISharingInviteEmail {
   /** Web origin for the fallback line ("or sign in at ... and open Invites"). */
   readonly baseUrl: string;
   readonly expiresInDays: number;
+  /** The students in the invitation; the history row names them. */
+  readonly studentIds?: readonly string[];
+  /** Who invited: the row is kept under them while the invitee has no account. */
+  readonly senderUserId?: string;
 }
 
 export interface ISharingLeftEmail {
@@ -24,6 +30,24 @@ export interface ISharingLeftEmail {
   readonly leaverName: string;
   readonly studentName: string;
   readonly baseUrl: string;
+  /** The owner's account (the email goes to them) and the student, for the history row. */
+  readonly recipientUserId?: string;
+  readonly studentId?: string;
+}
+
+/** What the sender needs to keep each email in the recipient's message history. */
+export interface ISharingEmailHistory {
+  readonly log: IMessageLogWriter;
+  /** The account with this email address, if any. */
+  readonly findUserIdByEmail?: (email: string) => Promise<string | undefined>;
+}
+
+interface IHistoryRow {
+  readonly kind: MessageKind;
+  readonly templateName: string;
+  readonly recipientUserId?: string;
+  readonly senderUserId?: string;
+  readonly studentIds: readonly string[];
 }
 
 export interface IRenderedEmail {
@@ -116,28 +140,95 @@ export function renderSharingLeftEmail(opts: ISharingLeftEmail): IRenderedEmail 
  * elsewhere), so the links in the mail are the ones the server actually serves (sharing-spec D5).
  */
 export class SharingInviteEmailSender implements ISharingEmailSender {
+  private readonly _recorder?: MessageRecorder;
+
   constructor(
     private readonly _transport: IEmailTransport,
-    private readonly _from: ISharingEmailFrom
-  ) {}
+    private readonly _from: ISharingEmailFrom,
+    private readonly _history?: ISharingEmailHistory
+  ) {
+    this._recorder = _history ? new MessageRecorder(_history.log) : undefined;
+  }
 
   public async sendInvite(opts: ISharingInviteEmail): Promise<void> {
     const rendered = renderSharingInviteEmail(opts);
-    await this._send(opts.to, rendered);
+    await this._send(opts.to, rendered, {
+      kind: 'invite',
+      templateName: 'sharing_invite',
+      ...(opts.senderUserId !== undefined ? { senderUserId: opts.senderUserId } : {}),
+      studentIds: opts.studentIds ?? [],
+    });
   }
 
   public async sendLeftNotice(opts: ISharingLeftEmail): Promise<void> {
     const rendered = renderSharingLeftEmail(opts);
-    await this._send(opts.to, rendered);
+    await this._send(opts.to, rendered, {
+      kind: 'other',
+      templateName: 'sharing_left',
+      ...(opts.recipientUserId !== undefined ? { recipientUserId: opts.recipientUserId } : {}),
+      studentIds: opts.studentId !== undefined ? [opts.studentId] : [],
+    });
   }
 
-  private async _send(to: string, rendered: IRenderedEmail): Promise<void> {
-    await this._transport.send({
-      to,
-      from: { email: this._from.fromEmail, name: this._from.fromName },
+  private async _send(to: string, rendered: IRenderedEmail, history: IHistoryRow): Promise<void> {
+    try {
+      await this._transport.send({
+        to,
+        from: { email: this._from.fromEmail, name: this._from.fromName },
+        subject: rendered.subject,
+        text: rendered.text,
+        html: rendered.html,
+      });
+    } catch (error: unknown) {
+      await this._record(
+        to,
+        rendered,
+        history,
+        error instanceof Error ? error.name : 'send_failed'
+      );
+      throw error;
+    }
+    await this._record(to, rendered, history, null);
+  }
+
+  /** The email's row in the recipient's message history (best effort). */
+  private async _record(
+    to: string,
+    rendered: IRenderedEmail,
+    history: IHistoryRow,
+    failureReason: string | null
+  ): Promise<void> {
+    if (!this._recorder) return;
+    const recipientUserId = history.recipientUserId ?? (await this._accountByEmail(to));
+    const at = new Date();
+    const studentIds = history.studentIds.filter((id) => id !== '');
+    await this._recorder.record({
+      userId: recipientUserId ?? history.senderUserId ?? maskedContact(to),
+      ...(recipientUserId !== undefined ? { recipientUserId } : {}),
+      channel: 'email',
+      type: 'notification',
       subject: rendered.subject,
-      text: rendered.text,
-      html: rendered.html,
+      content: rendered.text,
+      htmlContent: rendered.html,
+      recipientEmail: to,
+      ...(failureReason === null
+        ? { status: 'sent' as const, sentAt: at }
+        : { status: 'failed' as const, failedAt: at, failureReason }),
+      triggeredBy: 'user_action',
+      templateName: history.templateName,
+      kind: history.kind,
+      ...(studentIds.length > 0
+        ? { studentIds, relatedEntityType: 'student', relatedEntityId: studentIds[0] }
+        : {}),
+      createdAt: at,
     });
+  }
+
+  private async _accountByEmail(email: string): Promise<string | undefined> {
+    try {
+      return await this._history?.findUserIdByEmail?.(email.trim().toLowerCase());
+    } catch {
+      return undefined;
+    }
   }
 }

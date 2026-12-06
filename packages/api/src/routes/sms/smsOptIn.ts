@@ -56,14 +56,15 @@ function parseConsentedPhone(body: unknown, invite: ISmsContactOptInInvite): str
   return phoneE164;
 }
 
+/** @returns the contact's account, when they have one (the confirmation text is theirs) */
 async function attachPhoneToContact(
   students: StudentRepository,
   invite: ISmsContactOptInInvite,
   phoneE164: string
-): Promise<void> {
+): Promise<string | undefined> {
   const student = await students.findById(invite.studentId);
   const idx = student?.sharedWith.findIndex((sp) => sp.email === invite.contactEmail) ?? -1;
-  if (!student || idx === -1) return;
+  if (!student || idx === -1) return undefined;
   const shared = [...student.sharedWith];
   const current = shared[idx]!;
   const channels = current.alertChannels ?? ['email'];
@@ -73,6 +74,7 @@ async function attachPhoneToContact(
     alertChannels: channels.includes('sms') ? channels : [...channels, 'sms'],
   };
   await students.update(student._id!, { sharedWith: shared });
+  return current.userId;
 }
 
 /**
@@ -106,12 +108,15 @@ export function smsOptInRouter(config: ISmsOptInRouterConfig): Router {
       const phoneE164 = parseConsentedPhone(req.body, invite);
       await recordSmsOptInFromRequest(consents, req, phoneE164, SMS_CONTACT_OPT_IN_SOURCE);
       await invites.markUsed(invite.token, phoneE164);
-      await attachPhoneToContact(students, invite, phoneE164);
+      const contactUserId = await attachPhoneToContact(students, invite, phoneE164);
       try {
         await config.guardedSmsSender?.sendTransactional(
           phoneE164,
           SMS_OPT_IN_CONFIRMATION_MESSAGE,
           {
+            ...(contactUserId ? { recipientUserId: contactUserId } : {}),
+            studentIds: [invite.studentId],
+            kind: 'other',
             templateName: 'sms_opt_in_confirmation',
             triggeredBy: 'system',
           }

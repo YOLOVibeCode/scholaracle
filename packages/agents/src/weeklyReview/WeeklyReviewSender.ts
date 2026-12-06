@@ -370,7 +370,7 @@ export class WeeklyReviewSender {
       recipient: string,
       payloadStudentId: string,
       content: { readonly subject: string; readonly body: string },
-      /** The person's account, when `recipient` is their phone number. */
+      /** The person's account, when `recipient` is their phone number or email address. */
       recipientUserId?: string
     ): void => {
       const key = deliveryKey(channel, audience, recipient);
@@ -446,7 +446,7 @@ export class WeeklyReviewSender {
       const email = adult.email?.trim() ?? '';
       const phone = adult.phone?.trim() ?? '';
       if (adult.channels.includes('email') && email !== '') {
-        add(NotificationChannel.EMAIL, 'adult', email, studentId, copy);
+        add(NotificationChannel.EMAIL, 'adult', email, studentId, copy, adult.userId);
       }
       if (adult.channels.includes('sms') && phone !== '') {
         add(NotificationChannel.SMS, 'adult', phone, studentId, copy, adult.userId);

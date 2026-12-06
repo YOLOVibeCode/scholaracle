@@ -4,12 +4,13 @@
  */
 
 import type { Db } from 'mongodb';
+import { SmsDigestPendingRepository, type ISmsDigestPendingItem } from '@scholaracle/database';
 import {
-  CommunicationLogRepository,
-  SmsDigestPendingRepository,
-  type ISmsDigestPendingItem,
-} from '@scholaracle/database';
-import { buildSmsDigestBody, SmsNotSentError, type GuardedSmsSender } from '@scholaracle/agents';
+  buildSmsDigestBody,
+  SmsNotSentError,
+  studentIdsOf,
+  type GuardedSmsSender,
+} from '@scholaracle/agents';
 import { logger } from '../logger';
 
 /** After an attempt that did not go through, how long a person's summary waits before the next. */
@@ -44,7 +45,6 @@ const JOB = 'sms-digest';
 
 export class SmsDigestFlusher {
   private readonly _pending: SmsDigestPendingRepository;
-  private readonly _commLogs: CommunicationLogRepository;
   /**
    * Per person: no attempt before this time. Kept in memory, so a restart forgets it: the
    * cost is one attempt too early, or a second summary for an alert that arrives in the
@@ -58,7 +58,6 @@ export class SmsDigestFlusher {
     private readonly _options: ISmsDigestFlusherOptions
   ) {
     this._pending = new SmsDigestPendingRepository(database);
-    this._commLogs = new CommunicationLogRepository(database);
   }
 
   public async flush(now: Date = new Date()): Promise<ISmsDigestFlushTally> {
@@ -105,8 +104,12 @@ export class SmsDigestFlusher {
     // One segment: count + details link (joined email bodies ran to 10+ segments).
     const body = buildSmsDigestBody(fresh.length, this._options.webOrigin);
     try {
+      // The gate keeps the history row: sent, or failed when the number cannot be texted.
       await this._sender.sendTransactional(newest.phone, body, {
         userId,
+        recipientUserId: userId,
+        studentIds: studentIdsOf(fresh.map((item) => item.studentId)),
+        kind: 'text_summary',
         subject,
         templateName: 'sms_digest',
         triggeredBy: 'scheduled',
@@ -117,7 +120,6 @@ export class SmsDigestFlusher {
       if (error instanceof SmsNotSentError && error.kind === 'recipient') {
         this._notBefore.set(userId, now.getTime() + SMS_DIGEST_MIN_GAP_MS);
         await this._pending.deleteByUserId(userId, newest.createdAt);
-        await this._logDropped(userId, newest.phone, subject, body, reason, now);
         logger.warn(
           { job: JOB, userId, reason, alerts: fresh.length },
           'daily text summary dropped: this number cannot be texted'
@@ -134,33 +136,5 @@ export class SmsDigestFlusher {
     this._notBefore.set(userId, now.getTime() + SMS_DIGEST_MIN_GAP_MS);
     await this._pending.deleteByUserId(userId, newest.createdAt);
     return 'sent';
-  }
-
-  /** One row in the person's history, so "why did I get no summary" has an answer. */
-  private async _logDropped(
-    userId: string,
-    phone: string,
-    subject: string,
-    body: string,
-    reason: string,
-    now: Date
-  ): Promise<void> {
-    await this._commLogs
-      .create({
-        userId,
-        channel: 'sms',
-        type: 'notification',
-        subject,
-        content: body,
-        recipientPhone: phone,
-        status: 'failed',
-        failedAt: now,
-        failureReason: reason,
-        triggeredBy: 'scheduled',
-        templateName: 'sms_digest',
-      })
-      .catch(() => {
-        /* best effort */
-      });
   }
 }

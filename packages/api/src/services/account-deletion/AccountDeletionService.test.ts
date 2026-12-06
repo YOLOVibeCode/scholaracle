@@ -322,6 +322,27 @@ describe('AccountDeletionService', () => {
     expect(emails).toEqual(['keep-me@test.com']);
   });
 
+  it('removes every message sent to a deleted co-parent, whoever’s row it was, and no one else’s', async () => {
+    const reg = await authService.register('co-parent-messages@test.com', PASSWORD, 'Co Parent');
+    if (!reg.success || !reg.user?.id) {
+      throw new Error('register failed');
+    }
+    const coParentId = reg.user.id;
+    const otherOwner = new ObjectId().toString();
+    const logs = database.collection('communication_logs');
+    await logs.insertMany([
+      // The owner's glance setting sent it to the co-parent: kept under the owner.
+      { userId: otherOwner, recipientUserId: coParentId, kind: 'glance', channel: 'email' },
+      { userId: coParentId, recipientUserId: coParentId, kind: 'alert', channel: 'sms' },
+      { userId: otherOwner, recipientUserId: otherOwner, kind: 'alert', channel: 'email' },
+    ]);
+
+    await new AccountDeletionService(database).deleteParentAccount(coParentId);
+
+    const left = await logs.find({}).toArray();
+    expect(left.map((row) => row['recipientUserId'])).toEqual([otherOwner]);
+  });
+
   async function createHousehold(email: string): Promise<IHousehold> {
     const reg = await authService.register(email, PASSWORD, 'Parent');
     if (!reg.success || !reg.user?.id) {

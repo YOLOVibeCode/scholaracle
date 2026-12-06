@@ -13,11 +13,17 @@ import {
   isSmsRecipientReason,
   resolveLlmConfig,
   SmsNotSentError,
+  studentIdsOf,
 } from '@scholaracle/agents';
 import { authMiddleware } from '../../middleware/auth';
 import { asyncHandler } from '../../middleware/asyncHandler';
 import { logger } from '../../logger';
-import { AgendaOverrideRepository, StudentRepository, UserRepository } from '@scholaracle/database';
+import {
+  AgendaOverrideRepository,
+  CommunicationLogRepository,
+  StudentRepository,
+  UserRepository,
+} from '@scholaracle/database';
 import type { NotificationService } from '@scholaracle/agents';
 import { checkAiRateLimit, recordAiUsage } from '../../services/ai-rate-limit';
 import { visibleSlcRows } from './visibleSlcRows';
@@ -65,6 +71,14 @@ function reminderNotSent(reason: string | undefined): {
     return { status: 429, message: 'Too many texts to this number for now. Try again later.' };
   }
   return { status: 503, message: 'The reminder could not be sent. Try again later.' };
+}
+
+/** `[studentId]` when it names a child this person can see, else `[]`. */
+async function visibleStudentIds(database: Db, userId: string, raw: unknown): Promise<string[]> {
+  const [studentId] = studentIdsOf(raw);
+  if (studentId === undefined) return [];
+  const student = await new StudentRepository(database).findById(studentId);
+  return student?.hasAccess(userId) === true ? [studentId] : [];
 }
 
 /** What is kept in the history about a delivery that broke. A text's reason is always a code. */
@@ -513,7 +527,7 @@ export function agendaRouter(config: IAgendaRouterConfig): Router {
     })
   );
 
-  // POST /api/agenda/remind { itemId, channel: 'sms'|'email', title?, studentName?, courseName?, timeAt? }
+  // POST /api/agenda/remind { itemId, channel: 'sms'|'email', title?, studentName?, courseName?, timeAt?, studentId? }
   router.post(
     '/remind',
     authMiddleware(authService),
@@ -528,7 +542,7 @@ export function agendaRouter(config: IAgendaRouterConfig): Router {
         return;
       }
 
-      const { itemId, channel, title, studentName, courseName, timeAt } = req.body ?? {};
+      const { itemId, channel, title, studentName, courseName, timeAt, studentId } = req.body ?? {};
       if (!itemId || typeof itemId !== 'string') {
         throw new ValidationError('Missing itemId');
       }
@@ -562,6 +576,10 @@ export function agendaRouter(config: IAgendaRouterConfig): Router {
         throw new RateLimitError('One reminder per item per hour');
       }
 
+      // The child the item is about, when the page says and the person can see that child:
+      // the reminder's history row names them.
+      const aboutStudentIds = await visibleStudentIds(config.database, userId, studentId);
+
       const displayTitle = typeof title === 'string' && title.length > 0 ? title : 'Upcoming item';
       const parts = [displayTitle];
       if (studentName) parts.push(String(studentName));
@@ -573,50 +591,64 @@ export function agendaRouter(config: IAgendaRouterConfig): Router {
 
       // A delivery that cannot go out comes back as a result; one that broke is thrown.
       // Either way the person is told, and the attempt is kept in the history as failed.
-      const failure = await config.notificationService
+      // A text keeps its own row (the text gate writes it and the result says `recorded`);
+      // anything else is written here, once.
+      const outcome = await config.notificationService
         .sendReminder(recipient, channel, subject, body, {
           triggerData: {
             title: displayTitle,
             studentName: studentName ? String(studentName) : undefined,
             courseName: courseName ? String(courseName) : undefined,
             timeAt: typeof timeAt === 'string' ? timeAt : undefined,
+            ...(aboutStudentIds[0] !== undefined ? { studentId: aboutStudentIds[0] } : {}),
           },
           recipientUserId: userId,
-        })
-        .then((result) => (result.success ? null : (result.error ?? 'not_delivered')))
-        .catch((error: unknown) => reasonThrown(error));
-
-      const at = new Date();
-      await config.database
-        .collection('communication_logs')
-        .insertOne({
-          userId,
-          channel,
-          type: 'notification',
-          subject,
-          content: body,
-          recipientEmail: channel === 'email' ? recipient : undefined,
-          recipientPhone: channel === 'sms' ? recipient : undefined,
-          ...(failure === null
-            ? { status: 'sent', sentAt: at }
-            : { status: 'failed', failedAt: at, failureReason: failure }),
-          triggeredBy: 'user_action',
           relatedEntityType: 'agenda_item',
           relatedEntityId: itemId,
-          createdAt: at,
         })
-        .catch((error: unknown) => {
-          // The answer follows what happened to the reminder, not to its history row:
-          // "failed" for one that went out would invite a second.
-          logger.warn(
-            {
-              error: error instanceof Error ? error.name : 'unknown',
-              channel,
-              sent: failure === null,
-            },
-            'reminder history row could not be written'
-          );
-        });
+        .then((result) => ({
+          failure: result.success ? null : (result.error ?? 'not_delivered'),
+          recorded: result.recorded === true,
+        }))
+        .catch((error: unknown) => ({ failure: reasonThrown(error), recorded: false }));
+      const failure = outcome.failure;
+
+      const at = new Date();
+      if (!outcome.recorded) {
+        await new CommunicationLogRepository(config.database)
+          .create({
+            userId,
+            recipientUserId: userId,
+            channel,
+            type: 'notification',
+            subject,
+            content: body,
+            recipientEmail: channel === 'email' ? recipient : undefined,
+            recipientPhone: channel === 'sms' ? recipient : undefined,
+            ...(failure === null
+              ? { status: 'sent', sentAt: at }
+              : { status: 'failed', failedAt: at, failureReason: failure }),
+            triggeredBy: 'user_action',
+            templateName: `${channel}_agenda_remind`,
+            kind: 'reminder',
+            ...(aboutStudentIds.length > 0 ? { studentIds: aboutStudentIds } : {}),
+            relatedEntityType: 'agenda_item',
+            relatedEntityId: itemId,
+            createdAt: at,
+          })
+          .catch((error: unknown) => {
+            // The answer follows what happened to the reminder, not to its history row:
+            // "failed" for one that went out would invite a second.
+            logger.warn(
+              {
+                error: error instanceof Error ? error.name : 'unknown',
+                channel,
+                sent: failure === null,
+              },
+              'reminder history row could not be written'
+            );
+          });
+      }
 
       if (failure !== null) {
         const notSent = reminderNotSent(failure);

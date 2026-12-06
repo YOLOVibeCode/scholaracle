@@ -148,6 +148,75 @@ describe('GuardedSmsSender', () => {
     });
   });
 
+  describe('the history row of a text', () => {
+    const OWNER = '5f0000000000000000000001';
+    const CHILD = '5f00000000000000000000c1';
+
+    it('names the account it went to, the children it is about, and what it is', async () => {
+      const send = jest.fn().mockResolvedValue({ messageSid: 'SM1', captured: false });
+      const { repo, create } = commLogRepo();
+      const sender = new GuardedSmsSender(relayThat(send), consentRepo(), repo);
+
+      await sender.sendTransactional(PHONE, 'Hello', {
+        userId: OWNER,
+        recipientUserId: OWNER,
+        studentIds: [CHILD],
+        kind: 'text_summary',
+      });
+
+      expect(create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: OWNER,
+          recipientUserId: OWNER,
+          studentIds: [CHILD],
+          kind: 'text_summary',
+          relatedEntityType: 'student',
+          relatedEntityId: CHILD,
+        })
+      );
+    });
+
+    it('is kept under the masked number, never the number, when there is no account', async () => {
+      const send = jest.fn().mockResolvedValue({ messageSid: 'SM1', captured: false });
+      const { repo, create } = commLogRepo();
+      const sender = new GuardedSmsSender(relayThat(send), consentRepo(), repo);
+
+      await sender.sendTransactional(PHONE, 'Hello', { templateName: 'magic_link' });
+
+      const row = create.mock.calls[0]![0] as Record<string, unknown>;
+      expect(row['userId']).toBe('+1***0100');
+      expect(row['recipientUserId']).toBeUndefined();
+      expect(row['kind']).toBe('other');
+    });
+
+    it('of a text with no consent is kept as failed for the person it was for', async () => {
+      const send = jest.fn();
+      const { repo, create } = commLogRepo();
+      const sender = new GuardedSmsSender(relayThat(send), consentRepo(false), repo);
+
+      await notSent(
+        sender.sendTransactional(PHONE, 'Hello', {
+          userId: OWNER,
+          recipientUserId: OWNER,
+          studentIds: [CHILD],
+          kind: 'alert',
+        })
+      );
+
+      expect(send).not.toHaveBeenCalled();
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          recipientUserId: OWNER,
+          studentIds: [CHILD],
+          kind: 'alert',
+          status: 'failed',
+          failureReason: 'no_consent',
+        })
+      );
+    });
+  });
+
   describe('a text that is refused before the relay is asked', () => {
     it('for a number that is not a phone number', async () => {
       const send = jest.fn();
@@ -243,8 +312,16 @@ describe('GuardedSmsSender', () => {
       expect(refused.message).toBe(`SMS not sent: ${reason}`);
       // A caller that has only the code can still tell that the number is the trouble.
       expect(isSmsRecipientReason(refused.reason)).toBe(kind === 'recipient');
-      // Nothing was sent, so nothing is logged as sent.
-      expect(create).not.toHaveBeenCalled();
+      if (kind === 'unavailable') {
+        // The caller tries again; the one that gives up keeps the row.
+        expect(create).not.toHaveBeenCalled();
+      } else {
+        // Refused for good: one row, as failed, with the code and never as sent.
+        expect(create).toHaveBeenCalledTimes(1);
+        const row = create.mock.calls[0]![0] as Record<string, unknown>;
+        expect(row).toMatchObject({ channel: 'sms', status: 'failed', failureReason: reason });
+        expect(row['sentAt']).toBeUndefined();
+      }
     });
 
     it('records the opt-out when the relay says the number opted out', async () => {

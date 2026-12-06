@@ -1,7 +1,36 @@
 import { MongoQueue, type IJob } from '../../queue/MongoQueue';
 import { NotificationService, type IResolvedRecipient } from '../../service/NotificationService';
-import { Alert, AlertType, NotificationChannel, getErrorReporter } from '@scholaracle/contracts';
+import {
+  Alert,
+  AlertType,
+  NotificationChannel,
+  getErrorReporter,
+  type INotificationPayload,
+} from '@scholaracle/contracts';
 import { logger } from '../../logger';
+import type { MessageRecorder } from '../../messages/messageRecord';
+import { SmsNotSentError } from '../../sms/GuardedSmsSender';
+
+/** The channels a person's message history keeps. */
+const RECORDED_CHANNELS: ReadonlySet<string> = new Set([
+  NotificationChannel.EMAIL,
+  NotificationChannel.SMS,
+  NotificationChannel.PUSH,
+]);
+
+function recordedChannel(
+  channel: NotificationChannel | undefined
+): 'email' | 'sms' | 'push' | null {
+  return channel !== undefined && RECORDED_CHANNELS.has(channel)
+    ? (channel as 'email' | 'sms' | 'push')
+    : null;
+}
+
+/** Why an attempt broke, as a code: what an error says can name the recipient. */
+function failureCodeOf(error: unknown): string {
+  if (error instanceof SmsNotSentError) return error.reason;
+  return 'send_failed';
+}
 
 /** @deprecated Use resolveAllAlertRecipients. Resolved parent email/phone for delivery. */
 export interface IResolvedRecipients {
@@ -20,6 +49,12 @@ export interface INotificationWorkerConfig {
   readonly resolveParentRecipients?: (userId: string) => Promise<IResolvedRecipients>;
   /** When set, the worker also claims `guidance` jobs and re-checks LMS status at send time. */
   readonly processGuidanceJob?: (job: IJob) => Promise<void>;
+  /**
+   * Keeps each delivered or failed message in its recipient's history: one row per deliver
+   * job, written once it is settled (delivered, refused, or out of attempts). A delivery that
+   * keeps its own row (texts) says so in its result, and is not written again.
+   */
+  readonly messageRecorder?: MessageRecorder;
 }
 
 /**
@@ -36,6 +71,7 @@ export class NotificationWorker {
   ) => Promise<readonly IResolvedRecipient[]>;
   private readonly _resolveParentRecipients?: (userId: string) => Promise<IResolvedRecipients>;
   private readonly _processGuidanceJob?: (job: IJob) => Promise<void>;
+  private readonly _messageRecorder?: MessageRecorder;
   private _running = false;
   private _activeJobs = 0;
   private _notifyLoopPromise?: Promise<void>;
@@ -54,6 +90,7 @@ export class NotificationWorker {
     this._resolveAllAlertRecipients = config.resolveAllAlertRecipients;
     this._resolveParentRecipients = config.resolveParentRecipients;
     this._processGuidanceJob = config.processGuidanceJob;
+    this._messageRecorder = config.messageRecorder;
   }
 
   /**
@@ -180,10 +217,8 @@ export class NotificationWorker {
   private async _processDeliverJob(job: IJob): Promise<void> {
     const jobId = job._id.toString();
     const channel = job.data['channel'] as NotificationChannel | undefined;
+    const payload = job.data['notificationPayload'] as INotificationPayload | undefined;
     try {
-      const payload = job.data[
-        'notificationPayload'
-      ] as import('@scholaracle/contracts').INotificationPayload;
       if (!payload || channel == null) {
         throw new Error('Deliver job missing notificationPayload or channel');
       }
@@ -199,8 +234,26 @@ export class NotificationWorker {
           'notification not delivered'
         );
       }
+      const recorded = recordedChannel(channel);
+      if (this._messageRecorder && recorded !== null && result.recorded !== true) {
+        await this._messageRecorder.recordDelivery(payload, recorded, result);
+      }
       await this._queue.complete(jobId);
     } catch (error) {
+      // The last attempt: nothing tries again, so the history says it failed. An attempt
+      // that broke has no row yet (a text the gate refused for good comes back as a result).
+      const recorded = recordedChannel(channel);
+      if (
+        this._messageRecorder &&
+        payload &&
+        recorded !== null &&
+        job.attempts + 1 >= job.maxAttempts
+      ) {
+        await this._messageRecorder.recordDelivery(payload, recorded, {
+          success: false,
+          error: failureCodeOf(error),
+        });
+      }
       // What the error says can name the recipient: log its kind, not its text.
       logger.warn(
         {

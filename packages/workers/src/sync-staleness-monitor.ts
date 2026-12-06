@@ -1,6 +1,7 @@
 import { type Db, ObjectId } from 'mongodb';
-import type { IEmailTransport } from '@scholaracle/agents';
+import { MessageRecorder, studentIdsOf, type IEmailTransport } from '@scholaracle/agents';
 import { getErrorReporter } from '@scholaracle/contracts';
+import { CommunicationLogRepository } from '@scholaracle/database';
 import { logger } from './logger';
 
 // ---------------------------------------------------------------------------
@@ -193,6 +194,7 @@ export class SyncStalenessMonitor {
   private readonly _now: () => number;
   private _interval: ReturnType<typeof setInterval> | null = null;
   private _initialTimer: ReturnType<typeof setTimeout> | null = null;
+  private _recorder?: MessageRecorder;
 
   constructor(db: Db, transport: IEmailTransport, config: ISyncStalenessMonitorConfig) {
     this._db = db;
@@ -323,16 +325,44 @@ export class SyncStalenessMonitor {
       const email = recipient['email'] as string;
       const recipientName = (recipient['name'] as string) ?? 'Parent';
 
+      const message = buildStaleAlert(recipientName, staleSources, thresholdHours);
+      const row = {
+        userId: recipientKey,
+        recipientUserId: recipientKey,
+        channel: 'email' as const,
+        type: 'notification' as const,
+        subject: message.subject,
+        content: message.text,
+        htmlContent: message.html,
+        recipientEmail: email,
+        triggeredBy: 'scheduled' as const,
+        templateName: 'email_sync_stale',
+        kind: 'sync_stale' as const,
+        studentIds: studentIdsOf(staleSources.map((source) => source.key.split(':')[0])),
+      };
       try {
-        await this._sendStaleAlert(email, recipientName, staleSources, thresholdHours);
+        await this._transport.send({
+          to: email,
+          from: { email: this._fromEmail, name: this._fromName },
+          subject: message.subject,
+          text: message.text,
+          html: message.html,
+        });
         logger.info(
           { email, staleCount: staleSources.length, job: 'staleness-monitor' },
           'stale-sync alert sent'
         );
       } catch (err) {
         logger.error({ err, email, job: 'staleness-monitor' }, 'failed to send stale-sync alert');
+        await this._history().record({
+          ...row,
+          status: 'failed',
+          failedAt: new Date(now),
+          failureReason: err instanceof Error ? err.name : 'send_failed',
+        });
         continue;
       }
+      await this._history().record({ ...row, status: 'sent', sentAt: new Date(now) });
 
       try {
         await alerts.updateOne(
@@ -354,21 +384,27 @@ export class SyncStalenessMonitor {
     }
   }
 
-  private async _sendStaleAlert(
-    toEmail: string,
-    ownerName: string,
-    staleSources: readonly IStaleSourceLine[],
-    thresholdHours: number
-  ): Promise<void> {
-    const sourceLines = buildStaleSourceTextLines(staleSources);
-    const sourceHtmlLines = buildStaleSourceHtmlLines(staleSources);
-    const safeOwner = escapeHtml(ownerName);
-    const subject = `Scholarmancy: Sync has not run in ${thresholdHours}+ hours`;
+  /** Where each email is kept in the recipient's "Messages to you". */
+  private _history(): MessageRecorder {
+    this._recorder ??= new MessageRecorder(new CommunicationLogRepository(this._db));
+    return this._recorder;
+  }
+}
 
-    const guidance =
-      'Please open the app on your phone and run a sync for the affected student(s).';
+/** The stale-sync email for one person. */
+function buildStaleAlert(
+  ownerName: string,
+  staleSources: readonly IStaleSourceLine[],
+  thresholdHours: number
+): { readonly subject: string; readonly text: string; readonly html: string } {
+  const sourceLines = buildStaleSourceTextLines(staleSources);
+  const sourceHtmlLines = buildStaleSourceHtmlLines(staleSources);
+  const safeOwner = escapeHtml(ownerName);
+  const subject = `Scholarmancy: Sync has not run in ${thresholdHours}+ hours`;
 
-    const text = `Hi ${ownerName},
+  const guidance = 'Please open the app on your phone and run a sync for the affected student(s).';
+
+  const text = `Hi ${ownerName},
 
 We noticed the following data sources have not synced in over ${thresholdHours} hours:
 
@@ -380,7 +416,7 @@ If you believe this is an error, please contact support.
 
 — The Scholarmancy Team`;
 
-    const html = `<div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
+  const html = `<div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
   <h2 style="color: #d97706;">Sync Alert</h2>
   <p>Hi ${safeOwner},</p>
   <p>We noticed the following data sources have not synced in over <strong>${thresholdHours} hours</strong>:</p>
@@ -392,12 +428,5 @@ If you believe this is an error, please contact support.
   <p style="color: #6b7280; font-size: 14px; margin-top: 24px;">— The Scholarmancy Team</p>
 </div>`;
 
-    await this._transport.send({
-      to: toEmail,
-      from: { email: this._fromEmail, name: this._fromName },
-      subject,
-      text,
-      html,
-    });
-  }
+  return { subject, text, html };
 }

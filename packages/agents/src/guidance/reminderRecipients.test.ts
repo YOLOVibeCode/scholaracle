@@ -113,7 +113,12 @@ describe('createReminderRecipientResolver', () => {
 
       const to = await createReminderRecipientResolver(db)('student', home.studentId);
 
-      expect(to).toEqual({ email: home.studentEmail, pushUserId: home.studentUserId });
+      expect(to).toEqual({
+        email: home.studentEmail,
+        pushUserId: home.studentUserId,
+        // Their message history keeps what they were sent.
+        userId: home.studentUserId,
+      });
     });
 
     it('is reached by email alone when no phone is registered', async () => {
@@ -121,7 +126,7 @@ describe('createReminderRecipientResolver', () => {
 
       const to = await createReminderRecipientResolver(db)('student', home.studentId);
 
-      expect(to).toEqual({ email: home.studentEmail });
+      expect(to).toEqual({ email: home.studentEmail, userId: home.studentUserId });
     });
 
     it('cannot be reached when the parent has not set up a student login', async () => {
@@ -169,7 +174,7 @@ describe('createReminderRecipientResolver', () => {
 
       const to = await createReminderRecipientResolver(db)('parent', home.studentId);
 
-      expect(to).toEqual({ email: OWNER_EMAIL });
+      expect(to).toEqual({ email: OWNER_EMAIL, userId: home.ownerId });
     });
 
     it('gets a push on their own phone when they chose push for this student', async () => {
@@ -180,7 +185,7 @@ describe('createReminderRecipientResolver', () => {
 
       const to = await createReminderRecipientResolver(db)('parent', home.studentId);
 
-      expect(to).toEqual({ email: OWNER_EMAIL, pushUserId: home.ownerId });
+      expect(to).toEqual({ email: OWNER_EMAIL, pushUserId: home.ownerId, userId: home.ownerId });
     });
 
     it('gets no push when they chose push and no phone is registered', async () => {
@@ -190,7 +195,7 @@ describe('createReminderRecipientResolver', () => {
 
       const to = await createReminderRecipientResolver(db)('parent', home.studentId);
 
-      expect(to).toEqual({ email: OWNER_EMAIL });
+      expect(to).toEqual({ email: OWNER_EMAIL, userId: home.ownerId });
     });
 
     it('gets nothing when they turned alerts off for this student', async () => {
@@ -212,7 +217,7 @@ describe('createReminderRecipientResolver', () => {
 
       const to = await createReminderRecipientResolver(db)('parent', home.studentId);
 
-      expect(to).toEqual({ pushUserId: home.ownerId });
+      expect(to).toEqual({ pushUserId: home.ownerId, userId: home.ownerId });
     });
 
     it('gets nothing when they left missing work out of the alerts they want', async () => {
@@ -240,7 +245,7 @@ describe('createReminderRecipientResolver', () => {
 
       const to = await createReminderRecipientResolver(db)('parent', home.studentId);
 
-      expect(to).toEqual({ email: OWNER_EMAIL });
+      expect(to).toEqual({ email: OWNER_EMAIL, userId: home.ownerId });
     });
 
     it("never gets a push on the student's phone", async () => {

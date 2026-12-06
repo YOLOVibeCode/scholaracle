@@ -84,11 +84,17 @@ export * from './repositories/OAuthAccountRepository';
 export * from './repositories/StudentMagicTokenRepository';
 export * from './repositories/MagicLoginTokenRepository';
 
-export { JOB_RECORD_TTL_SECONDS, createIndexes, jobRecordTtlSeconds } from './indexes';
+export {
+  JOB_RECORD_TTL_SECONDS,
+  backfillCommunicationLogExpiry,
+  createIndexes,
+  jobRecordTtlSeconds,
+} from './indexes';
 
 export {
   ACCOUNT_DELETION_AUDIT_COLLECTION,
   EXTRA_USER_SCOPED_JOB_FILTER,
+  RECIPIENT_SCOPED_DELETION_COLLECTIONS,
   STUDENT_SCOPED_DELETION_COLLECTIONS,
   USER_SCOPED_DELETION_TARGETS,
   USER_ID_KEYED_DELETION_COLLECTIONS,

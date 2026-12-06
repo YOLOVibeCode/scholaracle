@@ -19,11 +19,17 @@ export class GlanceSender {
     private readonly _insightService?: GlanceInsightService
   ) {}
 
+  /**
+   * @param userId - the account whose glance setting this is (the row is kept under it)
+   * @param recipientUserId - the account that owns `recipientEmail`, when one does: the
+   *   glance is in that person's "Messages to you"
+   */
   async sendGlanceForStudent(
     userId: string,
     child: IGlanceChild,
     recipientEmail: string,
-    recipientType?: 'parent' | 'student'
+    recipientType?: 'parent' | 'student',
+    recipientUserId?: string
   ): Promise<void> {
     const { id: studentId, name: studentName } = child;
     const data = await fetchGlanceData(this._database, child, this._dashboardBaseUrl ?? '');
@@ -63,6 +69,22 @@ export class GlanceSender {
     });
 
     const text = `${studentName}'s daily snapshot. ${data.missingAssignments.length} missing assignment(s).`;
+    const row = {
+      userId,
+      ...(recipientUserId ? { recipientUserId } : {}),
+      channel: 'email' as const,
+      type: 'notification' as const,
+      subject,
+      content: text,
+      htmlContent: html,
+      recipientEmail,
+      triggeredBy: 'scheduled' as const,
+      templateName: 'email_glance',
+      kind: 'glance' as const,
+      studentIds: [studentId],
+      relatedEntityType: 'student',
+      relatedEntityId: studentId,
+    };
 
     try {
       await this._transport.send({
@@ -73,19 +95,9 @@ export class GlanceSender {
         html,
       });
       await this._commLogRepo.create({
-        userId,
-        channel: 'email' as const,
-        type: 'notification' as const,
-        subject,
-        content: text,
-        htmlContent: html,
-        recipientEmail,
+        ...row,
         status: 'sent' as const,
         sentAt: new Date(),
-        triggeredBy: 'scheduled',
-        templateName: 'email_glance',
-        relatedEntityType: 'student',
-        relatedEntityId: studentId,
       });
     } catch (err) {
       logger.error(
@@ -94,20 +106,10 @@ export class GlanceSender {
       );
       await this._commLogRepo
         .create({
-          userId,
-          channel: 'email' as const,
-          type: 'notification' as const,
-          subject,
-          content: text,
-          htmlContent: html,
-          recipientEmail,
+          ...row,
           status: 'failed' as const,
           failedAt: new Date(),
           failureReason: err instanceof Error ? err.message : String(err),
-          triggeredBy: 'scheduled',
-          templateName: 'email_glance',
-          relatedEntityType: 'student',
-          relatedEntityId: studentId,
         })
         .catch(() => {});
     }

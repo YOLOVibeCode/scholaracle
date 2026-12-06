@@ -135,3 +135,73 @@ describe('MagicLinkSender.sendSms', () => {
     });
   });
 });
+
+describe('MagicLinkSender: the history of the links it sent', () => {
+  const OWNER = '5f0000000000000000000001';
+  const ACCOUNT = '5f0000000000000000000002';
+  const CHILD = '5f00000000000000000000c1';
+  const from = { fromEmail: 'noreply@scholarmancy.test', fromName: 'Scholarmancy' };
+  const loginUrl = 'https://scholarmancy.test/magic?token=abc';
+
+  it('keeps an emailed link for the account with that address, as a sign-in link about the child', async () => {
+    const create = jest.fn().mockResolvedValue({});
+    const sender = new MagicLinkSender({ send: jest.fn() } as never, from, null, {
+      log: { create },
+      findUserIdByEmail: async (email) => (email === 'robin@example.com' ? ACCOUNT : undefined),
+    });
+
+    await sender.sendEmail({
+      to: 'Robin@Example.com',
+      loginUrl,
+      senderUserId: OWNER,
+      studentIds: [CHILD],
+    });
+
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: ACCOUNT,
+        recipientUserId: ACCOUNT,
+        kind: 'sign_in',
+        studentIds: [CHILD],
+        status: 'sent',
+        templateName: 'magic_link',
+      })
+    );
+  });
+
+  it('keeps a link to an address with no account under whoever sent it, for nobody', async () => {
+    const create = jest.fn().mockResolvedValue({});
+    const sender = new MagicLinkSender({ send: jest.fn() } as never, from, null, {
+      log: { create },
+      findUserIdByEmail: async () => undefined,
+    });
+
+    await sender.sendEmail({ to: 'pip@example.com', loginUrl, senderUserId: OWNER });
+
+    const row = create.mock.calls[0]![0] as Record<string, unknown>;
+    expect(row['userId']).toBe(OWNER);
+    expect(row['recipientUserId']).toBeUndefined();
+  });
+
+  it('hands a texted link to the gate with the account, the children and the kind', async () => {
+    const sendTransactional = jest.fn().mockResolvedValue({ messageId: 'SM1' });
+    const sender = new MagicLinkSender({ send: jest.fn() } as never, from, {
+      sendTransactional,
+    } as unknown as GuardedSmsSender);
+
+    await sender.sendSms({
+      to: '+15125550100',
+      loginUrl,
+      recipientUserId: ACCOUNT,
+      senderUserId: OWNER,
+      studentIds: [CHILD],
+    });
+
+    expect(sendTransactional.mock.calls[0]![2]).toMatchObject({
+      userId: ACCOUNT,
+      recipientUserId: ACCOUNT,
+      studentIds: [CHILD],
+      kind: 'sign_in',
+    });
+  });
+});

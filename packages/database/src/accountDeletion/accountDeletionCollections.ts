@@ -88,6 +88,13 @@ export const STUDENT_SCOPED_DELETION_COLLECTIONS = [
   'assignments',
 ] as const;
 
+/**
+ * Hard-deleted by `{ recipientUserId: userId }` as well: rows of what was sent to the person.
+ * A message to a co-parent can be kept under the owner's `userId`, or under nobody's account
+ * (a phone number); these go with the person who received them.
+ */
+export const RECIPIENT_SCOPED_DELETION_COLLECTIONS = ['communication_logs'] as const;
+
 /** Hard-deleted by `{ _id: userId }`: the row's id is the owner's user id. */
 export const USER_ID_KEYED_DELETION_COLLECTIONS = ['sync_staleness_alerts'] as const;
 

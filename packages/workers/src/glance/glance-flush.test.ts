@@ -247,6 +247,38 @@ describe('the 7 am email', () => {
       ['leo-tutor@example.com', 'Leo'],
       ['sam@example.com', 'Maya'],
     ]);
+
+    // Each email is in the history of the account its address belongs to; the tutor's
+    // address belongs to nobody's account, so that one is in nobody's "Messages to you".
+    const rows = await db
+      .collection('communication_logs')
+      .find({ userId: ids.dana, kind: 'glance' })
+      .toArray();
+    const byChild = new Map(rows.map((row) => [String(row['subject']).split("'s")[0], row]));
+    expect(byChild.get('Maya')).toMatchObject({
+      recipientUserId: ids.sam,
+      studentIds: [ids.maya],
+      status: 'sent',
+    });
+    expect(byChild.get('Leo')?.['recipientUserId']).toBeUndefined();
+  });
+
+  it("keeps each person's own glance in their history, about the child", async () => {
+    await flush();
+
+    const samRows = await db
+      .collection('communication_logs')
+      .find({ recipientUserId: ids.sam })
+      .toArray();
+    expect(samRows).toHaveLength(1);
+    expect(samRows[0]).toMatchObject({
+      userId: ids.sam,
+      kind: 'glance',
+      channel: 'email',
+      studentIds: [ids.maya],
+      recipientEmail: 's***@example.com',
+    });
+    expect(samRows[0]?.['expiresAt']).toBeInstanceOf(Date);
   });
 });
 

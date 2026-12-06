@@ -98,6 +98,34 @@ describe('SMSDelivery', () => {
       expect(meta).toMatchObject({ userId: 'account-1' });
     });
 
+    it('says who it went to, which child it is about and what it is, for the history', async () => {
+      const child = '5f00000000000000000000c1';
+      const result = await smsDelivery.deliver(
+        new Notification({
+          agentType: AgentType.PARENT,
+          studentId: child,
+          userId: '+15125550100',
+          recipientUserId: 'account-1',
+          subject: 's',
+          body: 'b',
+          priority: NotificationPriority.HIGH,
+          triggerType: 'missing_assignment',
+          triggerData: { studentName: 'Pip', missingCount: 3, missingItems: [] },
+          channels: [NotificationChannel.SMS],
+        })
+      );
+
+      const [, , meta] = mockGuarded.sendTransactional.mock.calls[0]!;
+      expect(meta).toMatchObject({
+        userId: 'account-1',
+        recipientUserId: 'account-1',
+        studentIds: [child],
+        kind: 'missing_summary',
+      });
+      // The gate wrote the row; the worker must not write a second.
+      expect(result.recorded).toBe(true);
+    });
+
     it('names no account when the job did not say whose text it is', async () => {
       await smsDelivery.deliver(textTo());
 
@@ -139,6 +167,8 @@ describe('SMSDelivery', () => {
           success: false,
           channel: NotificationChannel.SMS,
           error: reason,
+          // The gate kept its row as failed: nobody writes another.
+          recorded: true,
         });
       }
     );

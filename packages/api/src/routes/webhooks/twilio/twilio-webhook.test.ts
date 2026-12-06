@@ -308,6 +308,58 @@ describe('Twilio Webhooks (relay)', () => {
       expect(logAfterSecond?.['deliveredAt']).toEqual(deliveredAtFirst);
     });
 
+    async function textSent(providerId: string): Promise<void> {
+      await database.collection('communication_logs').insertOne({
+        userId: 'u1',
+        channel: 'sms',
+        type: 'notification',
+        subject: 'Test',
+        content: 'Hello',
+        recipientPhone: '+1***0001',
+        status: 'sent',
+        providerId,
+        triggeredBy: 'system',
+        createdAt: new Date(),
+      });
+    }
+
+    it("keeps Twilio's error code with a text that did not arrive", async () => {
+      await textSent('SM_UNDELIVERED_1');
+
+      await signedPost(app, '/api/webhooks/twilio/status', SMS_STATUS_WEBHOOK_URL, {
+        MessageSid: 'SM_UNDELIVERED_1',
+        MessageStatus: 'undelivered',
+        ErrorCode: '30003',
+        ErrorMessage: 'Unreachable destination handset +15005550001',
+      });
+
+      const row = await database
+        .collection('communication_logs')
+        .findOne({ providerId: 'SM_UNDELIVERED_1' });
+      expect(row).toMatchObject({ status: 'failed', failureReason: 'twilio_30003' });
+      // Twilio's words can name the number: only the code is kept.
+      expect(JSON.stringify(row)).not.toContain('5005550001');
+    });
+
+    it('never takes a delivered text back when a late "sent" or "queued" arrives', async () => {
+      await textSent('SM_LATE_1');
+      const post = (status: string): ReturnType<typeof signedPost> =>
+        signedPost(app, '/api/webhooks/twilio/status', SMS_STATUS_WEBHOOK_URL, {
+          MessageSid: 'SM_LATE_1',
+          MessageStatus: status,
+        });
+
+      await post('delivered');
+      await post('sent');
+      await post('queued');
+
+      const row = await database
+        .collection('communication_logs')
+        .findOne({ providerId: 'SM_LATE_1' });
+      expect(row?.['status']).toBe('delivered');
+      expect(row?.['deliveredAt']).toBeInstanceOf(Date);
+    });
+
     it('records opt-out when ErrorCode is 21610', async () => {
       const res = await signedPost(app, '/api/webhooks/twilio/status', SMS_STATUS_WEBHOOK_URL, {
         MessageSid: 'SM_OPT',
