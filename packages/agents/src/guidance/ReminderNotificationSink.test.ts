@@ -77,6 +77,34 @@ function only(jobs: readonly IQueuedJob[], channel: NotificationChannel): IQueue
   return found[0]!;
 }
 
+describe('ReminderNotificationSink: what the history keeps', () => {
+  it('names the account each copy goes to, and a nudge as a nudge', async () => {
+    const { sink, queue } = sinkFor({
+      email: 'pip@logins.example',
+      pushUserId: 'pip-login',
+      userId: 'pip-login',
+    });
+
+    await sink.send({ ...STUDENT_REMINDER, kind: 'nudge' });
+
+    const push = only(queue.jobs, NotificationChannel.PUSH).payload;
+    const email = only(queue.jobs, NotificationChannel.EMAIL).payload;
+    expect(push).toMatchObject({ recipientUserId: 'pip-login', messageKind: 'nudge' });
+    expect(email).toMatchObject({ recipientUserId: 'pip-login', messageKind: 'nudge' });
+  });
+
+  it('calls a ladder reminder a reminder', async () => {
+    const { sink, queue } = sinkFor({ email: 'owner@example.com', userId: 'owner-id' });
+
+    await sink.send(PARENT_REMINDER);
+
+    expect(only(queue.jobs, NotificationChannel.EMAIL).payload).toMatchObject({
+      recipientUserId: 'owner-id',
+      messageKind: 'reminder',
+    });
+  });
+});
+
 describe('ReminderNotificationSink', () => {
   it("sends a student's reminder to their phone and to their login email", async () => {
     const { sink, queue, asked } = sinkFor({

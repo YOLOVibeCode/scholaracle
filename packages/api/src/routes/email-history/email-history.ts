@@ -1,12 +1,12 @@
 import { Router, type Request, type Response } from 'express';
 import type { Db } from 'mongodb';
-import { CommunicationLogRepository, StudentRepository } from '@scholaracle/database';
 import {
-  AuthenticationError,
-  ForbiddenError,
-  NotFoundError,
-  ValidationError,
-} from '@scholaracle/contracts';
+  CommunicationLogRepository,
+  StudentRepository,
+  UserRepository,
+  type CommunicationLog,
+} from '@scholaracle/database';
+import { AuthenticationError, NotFoundError, ValidationError } from '@scholaracle/contracts';
 import type { CommunicationStatus } from '@scholaracle/database';
 import type { IEmailTransport } from '@scholaracle/agents';
 import type { IAuthenticatedRequest } from '../../middleware/auth';
@@ -23,11 +23,26 @@ export function emailHistoryRouter(config: IEmailHistoryRouterConfig): Router {
   const router = Router();
   const commLogRepo = new CommunicationLogRepository(config.database);
   const studentRepo = new StudentRepository(config.database);
+  const userRepo = new UserRepository(config.database);
+
+  /**
+   * One email the caller may open or resend: kept under their account, or sent to them.
+   * Another adult's email about the same child is not theirs.
+   */
+  const ownEmail = async (id: string, userId: string): Promise<CommunicationLog | null> => {
+    if (!/^[a-f0-9]{24}$/i.test(id)) return null;
+    return (
+      (await commLogRepo.findByIdAndUserId(id, userId)) ??
+      (await commLogRepo.findOwnById(id, userId))
+    );
+  };
 
   /**
    * GET /api/email-history
    * List email communication logs (paginated).
-   * Optional ?studentId= to filter by student (shows all parents' emails for that student).
+   * Optional ?studentId= to filter by student: the caller's own emails about that child
+   * (sent to them, or kept under their account before recipients were recorded), never
+   * another adult's.
    */
   router.get(
     '/',
@@ -43,7 +58,8 @@ export function emailHistoryRouter(config: IEmailHistoryRouterConfig): Router {
       const status = (req.query['status'] as CommunicationStatus) || undefined;
       const studentId = (req.query['studentId'] as string) || undefined;
 
-      let canResend = true;
+      // Every row listed is the caller's own, and a resend goes to their own address.
+      const canResend = true;
 
       let result;
       if (studentId) {
@@ -51,8 +67,7 @@ export function emailHistoryRouter(config: IEmailHistoryRouterConfig): Router {
         if (!student || !student.hasAccess(userId)) {
           throw new NotFoundError('Student not found');
         }
-        canResend = student.canAdmin(userId);
-        result = await commLogRepo.findByStudentPaginated(studentId, {
+        result = await commLogRepo.findOwnAboutStudentPaginated(userId, studentId, {
           status,
           channel: 'email',
           page,
@@ -105,19 +120,7 @@ export function emailHistoryRouter(config: IEmailHistoryRouterConfig): Router {
         throw new AuthenticationError('Unauthorized');
       }
 
-      // Try user-owned first, then check if user has access via student
-      let log = await commLogRepo.findByIdAndUserId(req.params['id'] ?? '', userId);
-      if (!log) {
-        // Check if this is a student-scoped log the user has access to
-        const fullLog = await commLogRepo.findById(req.params['id'] ?? '');
-        if (fullLog?.relatedEntityId) {
-          const student = await studentRepo.findById(fullLog.relatedEntityId);
-          if (student && student.hasAccess(userId)) {
-            log = fullLog;
-          }
-        }
-      }
-
+      const log = await ownEmail(req.params['id'] ?? '', userId);
       if (!log) {
         throw new NotFoundError('Email not found');
       }
@@ -144,7 +147,8 @@ export function emailHistoryRouter(config: IEmailHistoryRouterConfig): Router {
 
   /**
    * POST /api/email-history/:id/resend
-   * Resend an email. Only account owners or admin shared parents can resend.
+   * Resend one of the caller's own emails, to the caller's current address. The address on
+   * the row is masked when it is written, so it is never sent to.
    */
   router.post(
     '/:id/resend',
@@ -155,37 +159,18 @@ export function emailHistoryRouter(config: IEmailHistoryRouterConfig): Router {
         throw new AuthenticationError('Unauthorized');
       }
 
-      // Find the original log
-      let log = await commLogRepo.findByIdAndUserId(req.params['id'] ?? '', userId);
-      let canResend = true;
-
-      if (!log) {
-        // Check student-scoped access
-        const fullLog = await commLogRepo.findById(req.params['id'] ?? '');
-        if (fullLog?.relatedEntityId) {
-          const student = await studentRepo.findById(fullLog.relatedEntityId);
-          if (student && student.hasAccess(userId)) {
-            canResend = student.canAdmin(userId);
-            log = fullLog;
-          }
-        }
-      }
-
-      if (!log) {
+      const log = await ownEmail(req.params['id'] ?? '', userId);
+      if (!log || log.channel !== 'email') {
         throw new NotFoundError('Email not found');
-      }
-
-      if (!canResend) {
-        throw new ForbiddenError('Only account owners can resend emails');
       }
 
       if (!log.htmlContent && !log.content) {
         throw new ValidationError('No email content available to resend');
       }
 
-      const recipientEmail = log.recipientEmail;
-      if (!recipientEmail) {
-        throw new ValidationError('No recipient email found');
+      const recipientEmail = (await userRepo.findById(userId))?.email?.trim() ?? '';
+      if (!recipientEmail.includes('@')) {
+        throw new ValidationError('No email address on your account');
       }
 
       // Send the email
@@ -199,7 +184,8 @@ export function emailHistoryRouter(config: IEmailHistoryRouterConfig): Router {
 
       // Create a new comm log for the resend
       await commLogRepo.create({
-        userId: log.userId,
+        userId,
+        recipientUserId: userId,
         channel: 'email',
         type: 'notification',
         subject: log.subject ?? 'Scholarmancy Digest (Resent)',
@@ -210,6 +196,8 @@ export function emailHistoryRouter(config: IEmailHistoryRouterConfig): Router {
         sentAt: new Date(),
         triggeredBy: 'user_action',
         templateName: 'email_digest_resend',
+        kind: log.kind ?? 'other',
+        ...(log.studentIds.length > 0 ? { studentIds: log.studentIds } : {}),
         relatedEntityType: log.relatedEntityType,
         relatedEntityId: log.relatedEntityId,
       });

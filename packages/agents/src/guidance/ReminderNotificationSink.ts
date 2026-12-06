@@ -20,6 +20,8 @@ export interface IReminderRecipient {
   readonly email?: string;
   /** The user whose registered phones get the push. Set only when there is a phone. */
   readonly pushUserId?: string;
+  /** The person's account: their message history keeps what they were sent. */
+  readonly userId?: string;
 }
 
 export type ReminderRecipientResolver = (
@@ -76,7 +78,9 @@ export class ReminderNotificationSink implements INotificationSink {
         studentId: input.studentId,
         ...(assignmentExternalId !== '' && { assignmentExternalId }),
       },
+      messageKind: input.kind ?? 'reminder',
     };
+    const recipientUserId = to.userId?.trim() ?? '';
 
     const pushUserId = to.pushUserId?.trim() ?? '';
     if (pushUserId !== '') {
@@ -86,6 +90,7 @@ export class ReminderNotificationSink implements INotificationSink {
         ...base,
         id: randomUUID(),
         userId: pushUserId,
+        recipientUserId: pushUserId,
         studentId: input.studentId,
         body: input.body,
         channels: [NotificationChannel.PUSH],
@@ -99,6 +104,7 @@ export class ReminderNotificationSink implements INotificationSink {
         ...base,
         id: randomUUID(),
         userId: email,
+        ...(recipientUserId !== '' && { recipientUserId }),
         // EmailDelivery turns a studentId into a "View in Dashboard" button. That page is
         // the parent's, so a student's email goes out without one.
         studentId: forStudent ? '' : input.studentId,

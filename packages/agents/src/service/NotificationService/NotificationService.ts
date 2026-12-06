@@ -104,7 +104,9 @@ export interface INotificationServiceSmsDigestOptions {
     userId: string,
     phone: string,
     subject: string,
-    body: string
+    body: string,
+    /** The child the alert is about; the summary's history row names the children. */
+    studentId?: string
   ) => Promise<void>;
   /**
    * For a text that goes at once: the time before which this person is not to be texted
@@ -215,7 +217,8 @@ export class NotificationService {
       recipient.userId,
       recipient.parentPhone,
       parentNotification.subject,
-      parentNotification.body
+      parentNotification.body,
+      parentNotification.studentId
     );
     deliveryResults.push({
       success: true,
@@ -340,6 +343,9 @@ export class NotificationService {
       triggerData: notification.triggerData,
       channels: notification.channels,
       actions: notification.actions,
+      messageKind: notification.messageKind,
+      relatedEntityType: notification.relatedEntityType,
+      relatedEntityId: notification.relatedEntityId,
     });
   }
 
@@ -479,7 +485,16 @@ export class NotificationService {
             ? (recipient.parentEmail ?? notification.userId)
             : notification.userId;
 
-        const payload: INotificationPayload = { ...basePayload, userId: to };
+        // The person's account goes with the copy, so its history row is theirs.
+        const recipientUserId =
+          channel === NotificationChannel.EMAIL && recipient.parentEmail && recipient.userId
+            ? recipient.userId
+            : undefined;
+        const payload: INotificationPayload = {
+          ...basePayload,
+          userId: to,
+          ...(recipientUserId !== undefined ? { recipientUserId } : {}),
+        };
         const jobId = await queue.add(
           'deliver',
           'deliver-one',
@@ -524,11 +539,17 @@ export class NotificationService {
     if (!sendsAtOnce(alert) && recipient.delivery !== 'now') {
       const kept =
         recipient.delivery === 'digest'
-          ? await this._deferSmsToDigest(recipient, basePayload.subject, basePayload.body)
+          ? await this._deferSmsToDigest(
+              recipient,
+              basePayload.subject,
+              basePayload.body,
+              basePayload.studentId
+            )
           : await this._tryDeferSmsToDigestEnqueue(
               recipient,
               basePayload.subject,
-              basePayload.body
+              basePayload.body,
+              basePayload.studentId
             );
       if (kept) return null;
     }
@@ -554,7 +575,7 @@ export class NotificationService {
     userId: string,
     notBefore: Date | null = null
   ): Promise<string> {
-    const payload: INotificationPayload = { ...basePayload, userId };
+    const payload: INotificationPayload = { ...basePayload, userId, recipientUserId: userId };
     return queue.add(
       'deliver',
       'deliver-one',
@@ -579,11 +600,12 @@ export class NotificationService {
   private async _deferSmsToDigest(
     recipient: IResolvedRecipient,
     subject: string,
-    body: string
+    body: string,
+    studentId?: string
   ): Promise<boolean> {
     const enqueue = this._smsDigestOptions?.enqueueSmsForDigest;
     if (!recipient.userId || !recipient.parentPhone || !enqueue) return false;
-    await enqueue(recipient.userId, recipient.parentPhone, subject, body);
+    await enqueue(recipient.userId, recipient.parentPhone, subject, body, studentId);
     return true;
   }
 
@@ -591,7 +613,8 @@ export class NotificationService {
   private async _tryDeferSmsToDigestEnqueue(
     recipient: IResolvedRecipient,
     subject: string,
-    body: string
+    body: string,
+    studentId?: string
   ): Promise<boolean> {
     if (
       !recipient.userId ||
@@ -606,7 +629,8 @@ export class NotificationService {
       recipient.userId,
       recipient.parentPhone,
       subject,
-      body
+      body,
+      studentId
     );
     return true;
   }
@@ -721,6 +745,9 @@ export class NotificationService {
       triggerData?: unknown;
       /** The account the reminder is for; what is logged about a text is logged for it. */
       recipientUserId?: string;
+      /** What the reminder is about, kept on its history row (e.g. `agenda_item` + its id). */
+      relatedEntityType?: string;
+      relatedEntityId?: string;
     }
   ): Promise<DeliveryResult> {
     const notif = new Notification({
@@ -734,6 +761,9 @@ export class NotificationService {
       triggerType: 'agenda_remind',
       triggerData: options?.triggerData,
       channels: [channel === 'email' ? NotificationChannel.EMAIL : NotificationChannel.SMS],
+      messageKind: 'reminder',
+      relatedEntityType: options?.relatedEntityType,
+      relatedEntityId: options?.relatedEntityId,
     });
     const ch = channel === 'email' ? NotificationChannel.EMAIL : NotificationChannel.SMS;
     return this._deliveryRouter.route(notif, ch);

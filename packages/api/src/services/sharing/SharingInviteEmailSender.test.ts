@@ -130,3 +130,88 @@ describe('SharingInviteEmailSender', () => {
     ]);
   });
 });
+
+describe('SharingInviteEmailSender: the history of what it sent', () => {
+  const OWNER = '5f0000000000000000000001';
+  const INVITEE = '5f0000000000000000000002';
+  const CHILD = '5f00000000000000000000c1';
+  const from = { fromEmail: 'hello@scholarmancy.test', fromName: 'Scholarmancy' };
+  const invite = {
+    to: 'sky.quill@example.com',
+    inviterName: 'Robin',
+    studentNames: ['Pip'],
+    inviteUrl: 'https://scholarmancy.test/magic?token=t',
+    baseUrl: 'https://scholarmancy.test',
+    expiresInDays: 7,
+    studentIds: [CHILD],
+    senderUserId: OWNER,
+  };
+
+  it("keeps an invitation in the invitee's history when they have an account", async () => {
+    const create = jest.fn().mockResolvedValue({});
+    const sender = new SharingInviteEmailSender(
+      { send: jest.fn().mockResolvedValue({ messageId: 'm' }) } as unknown as IEmailTransport,
+      from,
+      { log: { create }, findUserIdByEmail: async () => INVITEE }
+    );
+
+    await sender.sendInvite(invite);
+
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: INVITEE,
+        recipientUserId: INVITEE,
+        kind: 'invite',
+        studentIds: [CHILD],
+        status: 'sent',
+        recipientEmail: 'sky.quill@example.com',
+      })
+    );
+  });
+
+  it('keeps it under the inviter, for nobody’s messages, when the invitee has no account', async () => {
+    const create = jest.fn().mockResolvedValue({});
+    const sender = new SharingInviteEmailSender(
+      { send: jest.fn().mockResolvedValue({ messageId: 'm' }) } as unknown as IEmailTransport,
+      from,
+      { log: { create }, findUserIdByEmail: async () => undefined }
+    );
+
+    await sender.sendInvite(invite);
+
+    const row = create.mock.calls[0]![0] as Record<string, unknown>;
+    expect(row['userId']).toBe(OWNER);
+    expect(row['recipientUserId']).toBeUndefined();
+  });
+
+  it("keeps the owner's notice that an adult left in the owner's history, even when it failed", async () => {
+    const create = jest.fn().mockResolvedValue({});
+    const failure = new Error('relay down');
+    const sender = new SharingInviteEmailSender(
+      { send: jest.fn().mockRejectedValue(failure) } as unknown as IEmailTransport,
+      from,
+      { log: { create } }
+    );
+
+    await expect(
+      sender.sendLeftNotice({
+        to: 'robin@example.com',
+        leaverName: 'Sky',
+        studentName: 'Pip',
+        baseUrl: 'https://scholarmancy.test',
+        recipientUserId: OWNER,
+        studentId: CHILD,
+      })
+    ).rejects.toBe(failure);
+
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        recipientUserId: OWNER,
+        studentIds: [CHILD],
+        kind: 'other',
+        status: 'failed',
+        failureReason: 'Error',
+      })
+    );
+  });
+});

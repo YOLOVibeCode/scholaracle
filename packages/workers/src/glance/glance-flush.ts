@@ -122,14 +122,46 @@ export async function flushGlanceEmails(
           timeZone: tz,
           ownerUserId,
         };
+        const ownerEmail = await ownerEmailOf(ownerUserId);
         for (const recipientEmail of recipients) {
-          await glanceSender.sendGlanceForStudent(userId, child, recipientEmail);
+          await glanceSender.sendGlanceForStudent(
+            userId,
+            child,
+            recipientEmail,
+            undefined,
+            accountOfAddress(recipientEmail, [
+              { email: user.email, userId },
+              { email: ownerEmail, userId: ownerUserId },
+              ...student.sharedWith
+                .filter((person) => person.status === 'accepted')
+                .map((person) => ({ email: person.email, userId: person.userId })),
+            ])
+          );
         }
       }
     } catch (err) {
       logger.error({ err, userId: String(doc._id), job: 'glance-email' }, 'error processing user');
     }
   }
+}
+
+/**
+ * The account an address belongs to among the people who may get this child's glance (the
+ * account whose setting it is, the owner, the adults the child is shared with). Undefined
+ * for any other address, such as the child's own alert address.
+ */
+function accountOfAddress(
+  address: string,
+  people: readonly { readonly email?: string; readonly userId?: string }[]
+): string | undefined {
+  const wanted = normalizeEmail(address);
+  return people.find(
+    (person) =>
+      person.userId !== undefined &&
+      person.userId !== '' &&
+      person.email !== undefined &&
+      normalizeEmail(person.email) === wanted
+  )?.userId;
 }
 
 /** Who may get a child's email: the owner, adults the child is shared with, and its alert address. */

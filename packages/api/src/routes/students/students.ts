@@ -918,14 +918,21 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
         contact.userId ? null : contact.email
       );
 
+      // The link signs this contact in, wherever it is sent: it is theirs in the history.
+      const history = {
+        ...(contact.userId ? { recipientUserId: contact.userId } : {}),
+        senderUserId: userId,
+        studentIds: [student._id!.toString()],
+      };
       if (channel === 'email') {
         await config.magicLinkSender.sendEmail({
           to,
           loginUrl: issued.loginUrl,
           recipientName: contact.name,
+          ...history,
         });
       } else {
-        await config.magicLinkSender.sendSms({ to, loginUrl: issued.loginUrl });
+        await config.magicLinkSender.sendSms({ to, loginUrl: issued.loginUrl, ...history });
       }
 
       res.status(200).json({ success: true, expiresAt: issued.expiresAt.toISOString() });

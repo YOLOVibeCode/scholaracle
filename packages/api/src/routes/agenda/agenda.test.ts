@@ -1,9 +1,22 @@
 import request from 'supertest';
 import express, { type Express } from 'express';
 import { MongoClient, type Db } from 'mongodb';
-import { resolveModelForRole, SmsNotSentError } from '@scholaracle/agents';
+import {
+  DeliveryRouter,
+  GuardedSmsSender,
+  NotificationService,
+  SMSDelivery,
+  resolveModelForRole,
+  SmsNotSentError,
+  type NoctusoftSmsRelayClient,
+} from '@scholaracle/agents';
 import { AuthService } from '@scholaracle/auth';
-import { SlcBindingRepository, StudentRepository } from '@scholaracle/database';
+import {
+  CommunicationLogRepository,
+  SlcBindingRepository,
+  StudentRepository,
+} from '@scholaracle/database';
+import type { ISmsConsentRepository } from '@scholaracle/interfaces';
 import { agendaRouter } from './agenda';
 import { createErrorHandler } from '../../middleware/errorHandler';
 import { logger } from '../../logger';
@@ -588,8 +601,112 @@ describe('Agenda API', () => {
         }),
         // The reminder goes to an address; what is logged about it belongs to the account.
         recipientUserId: account?._id.toString(),
+        // And it is kept as a reminder about this item.
+        relatedEntityType: 'agenda_item',
+        relatedEntityId: 'item-sms-1',
       }
     );
+    // An email keeps its row here: one, for the account, as a reminder, with the address masked.
+    const rows = await database
+      .collection('communication_logs')
+      .find({ relatedEntityId: 'item-sms-1' })
+      .toArray();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      userId: account?._id.toString(),
+      recipientUserId: account?._id.toString(),
+      kind: 'reminder',
+      channel: 'email',
+      status: 'sent',
+      recipientEmail: 'a***@test.com',
+    });
+  });
+
+  describe('a text reminder through the real text gate', () => {
+    const PHONE = '+15125550100';
+    let relaySend: jest.Mock;
+
+    function realTextApp(consented: boolean): Express {
+      relaySend = jest.fn().mockResolvedValue({ messageSid: 'SMagenda', captured: false });
+      const gate = new GuardedSmsSender(
+        { send: relaySend } as unknown as NoctusoftSmsRelayClient,
+        {
+          hasActiveConsent: jest.fn().mockResolvedValue(consented),
+          recordOptOut: jest.fn(),
+        } as unknown as ISmsConsentRepository,
+        new CommunicationLogRepository(database)
+      );
+      const service = new NotificationService([], new DeliveryRouter([new SMSDelivery(gate)]));
+      const remindApp = express();
+      remindApp.use(express.json());
+      remindApp.use('/api/agenda', agendaRouter({ database, notificationService: service }));
+      remindApp.use(createErrorHandler());
+      return remindApp;
+    }
+
+    const remind = (remindApp: Express, itemId: string): Promise<{ status: number }> =>
+      request(remindApp)
+        .post('/api/agenda/remind')
+        .set('Authorization', `Bearer ${testToken}`)
+        .send({ itemId, channel: 'sms', title: 'Permission slip' });
+
+    beforeAll(async () => {
+      await database
+        .collection('users')
+        .updateOne({ email: 'agenda@test.com' }, { $set: { phone: PHONE } });
+    });
+
+    beforeEach(async () => {
+      await database
+        .collection('communication_logs')
+        .deleteMany({ relatedEntityId: /^item-gate-/ });
+    });
+
+    it('keeps one row for a text that went out, masked, for the account, as a reminder', async () => {
+      const account = await database.collection('users').findOne({ email: 'agenda@test.com' });
+
+      const res = await remind(realTextApp(true), 'item-gate-sent');
+
+      expect(res.status).toBe(200);
+      expect(relaySend).toHaveBeenCalledTimes(1);
+      const rows = await database
+        .collection('communication_logs')
+        .find({ relatedEntityId: 'item-gate-sent' })
+        .toArray();
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        userId: account?._id.toString(),
+        recipientUserId: account?._id.toString(),
+        kind: 'reminder',
+        channel: 'sms',
+        status: 'sent',
+        providerId: 'SMagenda',
+        relatedEntityType: 'agenda_item',
+        recipientPhone: '+1***0100',
+      });
+      expect(JSON.stringify(rows)).not.toContain('5125550100');
+    });
+
+    it('keeps one failed row for a text the gate refused, and the hourly limit still holds', async () => {
+      const refused = await remind(realTextApp(false), 'item-gate-refused');
+      expect(refused.status).toBe(409);
+      const rows = await database
+        .collection('communication_logs')
+        .find({ relatedEntityId: 'item-gate-refused' })
+        .toArray();
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ status: 'failed', failureReason: 'no_consent' });
+
+      // A refused text does not count; one that went out does.
+      const textingApp = realTextApp(true);
+      expect((await remind(textingApp, 'item-gate-refused')).status).toBe(200);
+      expect((await remind(textingApp, 'item-gate-refused')).status).toBe(429);
+      expect(
+        await database
+          .collection('communication_logs')
+          .countDocuments({ relatedEntityId: 'item-gate-refused' })
+      ).toBe(2);
+    });
   });
 
   describe('a reminder that did not go out', () => {

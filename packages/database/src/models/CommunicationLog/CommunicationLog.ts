@@ -1,4 +1,5 @@
 import type { ObjectId } from 'mongodb';
+import type { MessageKind } from '@scholaracle/contracts';
 
 /**
  * Communication channel types.
@@ -40,6 +41,18 @@ export interface ICommunicationLogData {
   // Recipient
   readonly recipientEmail?: string;
   readonly recipientPhone?: string;
+  /**
+   * The account that received it, when it went to a person with an account. Their
+   * "Messages to you" lists rows by this; their account's deletion removes them. `userId`
+   * stays the row's owner for older readers: the recipient, or else who caused the send.
+   */
+  readonly recipientUserId?: string;
+  /** The children the message was about (student ids). */
+  readonly studentIds?: readonly string[];
+  /** What the message was. Rows written before kinds were recorded have none. */
+  readonly kind?: MessageKind;
+  /** The alert it came from, when there was one. */
+  readonly alertId?: string;
 
   // Delivery Status
   readonly status: CommunicationStatus;
@@ -61,6 +74,8 @@ export interface ICommunicationLogData {
   readonly providerResponse?: Record<string, unknown>;
 
   readonly createdAt?: Date;
+  /** When the database removes the row (TTL index). Set on create: a year after `createdAt`. */
+  readonly expiresAt?: Date;
 }
 
 /**
@@ -78,6 +93,10 @@ export class CommunicationLog {
   public readonly templateName?: string;
   public readonly recipientEmail?: string;
   public readonly recipientPhone?: string;
+  public readonly recipientUserId?: string;
+  public readonly studentIds: readonly string[];
+  public readonly kind?: MessageKind;
+  public readonly alertId?: string;
   public readonly status: CommunicationStatus;
   public readonly sentAt?: Date;
   public readonly deliveredAt?: Date;
@@ -92,6 +111,7 @@ export class CommunicationLog {
   public readonly providerId?: string;
   public readonly providerResponse: Record<string, unknown>;
   public readonly createdAt: Date;
+  public readonly expiresAt?: Date;
 
   constructor(data: ICommunicationLogData, id?: ObjectId) {
     this._id = id;
@@ -105,6 +125,10 @@ export class CommunicationLog {
     this.templateName = data.templateName;
     this.recipientEmail = data.recipientEmail;
     this.recipientPhone = data.recipientPhone;
+    this.recipientUserId = data.recipientUserId;
+    this.studentIds = data.studentIds ?? [];
+    this.kind = data.kind;
+    this.alertId = data.alertId;
     this.status = data.status;
     this.sentAt = data.sentAt;
     this.deliveredAt = data.deliveredAt;
@@ -119,6 +143,7 @@ export class CommunicationLog {
     this.providerId = data.providerId;
     this.providerResponse = data.providerResponse ?? {};
     this.createdAt = data.createdAt ?? new Date();
+    this.expiresAt = data.expiresAt;
   }
 
   /**

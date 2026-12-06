@@ -99,6 +99,7 @@ export class NudgePublisher implements INudgePublisher {
         body: `${title} — your parent asked you to pick this up. Open the worksheet.`,
         deepLink: studentAssignmentPath(assignmentExternalId),
         assignmentExternalId,
+        kind: 'nudge',
       }));
     } catch (error) {
       await release();

@@ -15,6 +15,7 @@ import { householdSourcesRouter } from './routes/household/householdSources';
 import { integrationsRouter } from './routes/integrations/integrations';
 import { alertsApiRouter } from './routes/alerts-api/alerts-api';
 import { emailHistoryRouter } from './routes/email-history/email-history';
+import { myMessagesRouter } from './routes/me/messages';
 import { settingsRouter } from './routes/settings/settings';
 import { consentsRouter } from './routes/consents/consents';
 import { authMiddleware } from './middleware/auth';
@@ -40,12 +41,14 @@ import {
   AdminPasswordResetTokenRepository,
   AdminRevokedTokenRepository,
   AdminStepUpChallengeRepository,
+  CommunicationLogRepository,
   OAuthAccountRepository,
   PasswordResetTokenRepository,
   RefreshTokenRepository,
   SessionRepository,
   StudentRepository,
   SourceInviteRepository,
+  UserRepository,
   createIndexes,
   jobRecordTtlSeconds,
 } from '@scholaracle/database';
@@ -471,17 +474,22 @@ export function createApp(config: IServerConfig = {}, database?: Db): Express {
       fromName: magicFromName,
       guardedSmsSender,
     } = notificationInit;
+    const messageLog = new CommunicationLogRepository(database);
+    const findUserIdByEmail = async (email: string): Promise<string | undefined> =>
+      (await new UserRepository(database).findByEmail(email))?._id?.toString();
     const magicLinkSender = new MagicLinkSender(
       magicEmailTransport,
       { fromEmail: magicFromEmail, fromName: magicFromName },
-      guardedSmsSender
+      guardedSmsSender,
+      { log: messageLog, findUserIdByEmail }
     );
     // Sharing invitations ride the same transport as magic links, so the accept button in the
     // mail points at the /magic route this server actually serves (sharing-spec D5).
-    const sharingEmailSender = new SharingInviteEmailSender(magicEmailTransport, {
-      fromEmail: magicFromEmail,
-      fromName: magicFromName,
-    });
+    const sharingEmailSender = new SharingInviteEmailSender(
+      magicEmailTransport,
+      { fromEmail: magicFromEmail, fromName: magicFromName },
+      { log: messageLog, findUserIdByEmail }
+    );
     // ONE sharing graph for the process: /api/students/:id/contacts*, /parents* and /api/sharing
     // share the magic-link issuer, SMS opt-in, rate limiter, audit trail and web origin.
     const sharing = new SharingService({ database, baseUrl, emailSender: sharingEmailSender });
@@ -604,6 +612,13 @@ export function createApp(config: IServerConfig = {}, database?: Db): Express {
         fromEmail,
         fromName,
       })
+    );
+    // "Messages to you": every email, text and push sent to the caller (owner or shared adult).
+    app.use(
+      '/api/me/messages',
+      authMiddleware(authService),
+      requireParent,
+      myMessagesRouter({ database })
     );
     // Settings API routes
     app.use(

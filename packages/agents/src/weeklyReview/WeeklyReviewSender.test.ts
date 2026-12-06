@@ -540,6 +540,12 @@ describe('WeeklyReviewSender', () => {
         .filter((j) => j.channel === NotificationChannel.SMS)
         .map((j) => j.payload.recipientUserId)
     ).toEqual([home.ownerId.toString(), undefined]);
+    // An adult's email copy names their account too: it is in their "Messages to you".
+    expect(
+      adults
+        .filter((j) => j.channel === NotificationChannel.EMAIL)
+        .map((j) => j.payload.recipientUserId)
+    ).toEqual([home.ownerId.toString()]);
     for (const job of adults) {
       expect(job.payload).toMatchObject({
         studentId: home.studentId.toString(),

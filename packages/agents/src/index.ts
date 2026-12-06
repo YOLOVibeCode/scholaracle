@@ -20,6 +20,7 @@ export * from './scheduler';
 export * from './queue';
 export * from './worker';
 export * from './recipient-resolver';
+export * from './messages';
 export * from './sms';
 export * from './ai';
 export * from './studio';

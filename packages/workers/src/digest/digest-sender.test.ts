@@ -228,6 +228,9 @@ describe('DigestSender', () => {
     expect(mockCommLogRepo.create).toHaveBeenCalledWith(
       expect.objectContaining({
         userId: 'user-123',
+        // The digest is for this person: it is in their "Messages to you".
+        recipientUserId: 'user-123',
+        kind: 'digest',
         channel: 'email',
         status: 'sent',
         recipientEmail: 'parent@test.com',

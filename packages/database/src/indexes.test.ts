@@ -1,5 +1,10 @@
 import { MongoClient, type Db } from 'mongodb';
-import { JOB_RECORD_TTL_SECONDS, createIndexes, jobRecordTtlSeconds } from './indexes';
+import {
+  JOB_RECORD_TTL_SECONDS,
+  backfillCommunicationLogExpiry,
+  createIndexes,
+  jobRecordTtlSeconds,
+} from './indexes';
 
 interface IIndexInfo {
   readonly name: string;
@@ -56,6 +61,29 @@ describe('createIndexes', () => {
 
   it('is idempotent', async () => {
     await expect(createIndexes(database)).resolves.toBeUndefined();
+  });
+
+  it('removes message rows when they expire, and finds a person’s messages by recipient', async () => {
+    const indexes = await indexesOf('communication_logs');
+    const ttl = indexes.find((i) => Object.keys(i.key).join(',') === 'expiresAt');
+    const byRecipient = indexes.find(
+      (i) => i.key['recipientUserId'] === 1 && i.key['createdAt'] === -1
+    );
+    expect(ttl?.expireAfterSeconds).toBe(0);
+    expect(byRecipient).toBeDefined();
+  });
+
+  it('gives rows written before expiry the same year, once', async () => {
+    const logs = database.collection('communication_logs');
+    const createdAt = new Date('2026-06-01T00:00:00.000Z');
+    const { insertedId } = await logs.insertOne({ userId: 'legacy', createdAt });
+
+    expect(await backfillCommunicationLogExpiry(database)).toBe(1);
+    expect(await backfillCommunicationLogExpiry(database)).toBe(0);
+
+    const stored = await logs.findOne({ _id: insertedId });
+    expect(stored?.['expiresAt']).toEqual(new Date('2027-06-01T00:00:00.000Z'));
+    await logs.deleteOne({ _id: insertedId });
   });
 });
 

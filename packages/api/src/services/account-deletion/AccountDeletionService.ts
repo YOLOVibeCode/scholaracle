@@ -4,6 +4,7 @@ import { ObjectId } from 'mongodb';
 import {
   ACCOUNT_DELETION_AUDIT_COLLECTION,
   EXTRA_USER_SCOPED_JOB_FILTER,
+  RECIPIENT_SCOPED_DELETION_COLLECTIONS,
   STUDENT_SCOPED_DELETION_COLLECTIONS,
   USER_ID_KEYED_DELETION_COLLECTIONS,
   USER_SCOPED_DELETION_TARGETS,
@@ -65,6 +66,9 @@ async function purgeCollectionsForUser(db: Db, userId: string): Promise<void> {
     }
     const filter = userIdMatchFilter(userId, target.userIdAsObjectId === true, target.userIdField);
     await db.collection(target.name).deleteMany(filter);
+  }
+  for (const name of RECIPIENT_SCOPED_DELETION_COLLECTIONS) {
+    await db.collection(name).deleteMany({ recipientUserId: userId });
   }
   for (const name of USER_ID_KEYED_DELETION_COLLECTIONS) {
     await db.collection<{ _id: string }>(name).deleteMany({ _id: userId });

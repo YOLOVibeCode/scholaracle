@@ -9,11 +9,18 @@ import {
 import { hasPushDevice } from '../push/hasPushDevice';
 import type { IReminderRecipient, ReminderRecipientResolver } from './ReminderNotificationSink';
 
-function recipient(email: string | undefined, pushUserId: string | undefined): IReminderRecipient {
+function recipient(
+  email: string | undefined,
+  pushUserId: string | undefined,
+  userId: string
+): IReminderRecipient {
   const address = email?.trim() ?? '';
+  const hasPush = pushUserId !== undefined && pushUserId !== '';
+  if (address === '' && !hasPush) return {};
   return {
     ...(address !== '' && { email: address }),
-    ...(pushUserId !== undefined && pushUserId !== '' && { pushUserId }),
+    ...(hasPush && { pushUserId }),
+    userId,
   };
 }
 
@@ -32,7 +39,7 @@ async function studentRecipient(
   const loginId = student.studentLogin?.userId ?? '';
   const login = await findUser(users, loginId);
   if (login === null || login.role !== 'student' || login.isSuspended) return {};
-  return recipient(login.email, hasPushDevice(login) ? loginId : undefined);
+  return recipient(login.email, hasPushDevice(login) ? loginId : undefined, loginId);
 }
 
 /** The alert type a parent's ladder reminder is: work past its due date and still open. */
@@ -61,7 +68,8 @@ async function parentRecipient(
   const wantsPush = prefs.alertChannels.includes('push');
   return recipient(
     wantsEmail ? owner.email : undefined,
-    wantsPush && hasPushDevice(owner) ? ownerId : undefined
+    wantsPush && hasPushDevice(owner) ? ownerId : undefined,
+    ownerId
   );
 }
 

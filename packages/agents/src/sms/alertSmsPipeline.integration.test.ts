@@ -114,7 +114,8 @@ describe('alert SMS pipeline (comm log)', () => {
     await delivery.deliver(notification);
 
     const sent = relaySend.mock.calls.at(-1)![1] as string;
-    const logs = await new CommunicationLogRepository(db).findByUserId(PHONE);
+    // With no account on the notification, the row is kept under the masked number.
+    const logs = await new CommunicationLogRepository(db).findByUserId('+1***0100');
     const logged = logs.find((l) => l.providerId === 'SMtest' && l.content === sent);
     expect(logged).toBeDefined();
     expect(sent.length).toBeLessThanOrEqual(160);
