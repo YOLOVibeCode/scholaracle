@@ -24,6 +24,7 @@ import type {
 import { openURL } from 'expo-linking';
 import { connectedSourceStore, type IConnectedSource } from '../sources/ConnectedSourceStore';
 import { providerDisplayName } from '../sync/syncAllByPortalAccount';
+import { SyncChangeMark, SyncChangesSummary } from '../components/SyncChangeMark';
 
 const MANAGE_SOURCES_URL = 'https://scholarmancy.com/dashboard/sources';
 
@@ -31,6 +32,8 @@ interface IDashboardData {
   readonly assignments: IAssignmentItem[];
   readonly overallGPA: number | null;
   readonly grades: readonly ICourseGrade[];
+  /** Course grades and assignments the latest sync changed, for "3 changes since…". */
+  readonly changesSinceLastSync?: number;
   readonly recentRuns: ISyncRunItem[];
   readonly materials: IStudentMaterialsResponse;
 }
@@ -90,6 +93,7 @@ export function DashboardScreen({
           assignments: assignmentsRes,
           overallGPA: gradesRes.overallGPA ?? null,
           grades: gradesRes.courseGrades,
+          changesSinceLastSync: gradesRes.changesSinceLastSync,
           recentRuns: runsRes,
           materials: materialsRes,
         });
@@ -210,6 +214,9 @@ export function DashboardScreen({
         </TouchableOpacity>
       </View>
 
+      {/* One quiet line; the lists below keep their order (missing first). */}
+      <SyncChangesSummary count={data?.changesSinceLastSync} testID="text-sync-changes" />
+
       <View style={styles.tabs}>
         {(['grades', 'assignments', 'documents', 'runs'] as const).map((tab) => (
           <TouchableOpacity
@@ -283,6 +290,7 @@ export function DashboardScreen({
                   </Text>
                   {isTappable && <Text style={styles.chevron}>›</Text>}
                 </View>
+                <SyncChangeMark mark={item} testID="mark-assignment-sync-change" />
                 {item.courseName && <Text style={styles.cardSub}>{item.courseName}</Text>}
                 {item.dueAt && <Text style={styles.cardSub}>Due: {formatDate(item.dueAt)}</Text>}
               </TouchableOpacity>
@@ -323,6 +331,7 @@ export function DashboardScreen({
                 </Text>
                 <Text style={styles.chevron}>›</Text>
               </View>
+              <SyncChangeMark mark={item} testID="mark-course-sync-change" />
               <Text style={styles.cardSub}>
                 {item.gradedAssignments}/{item.totalAssignments} graded
                 {item.missingAssignments > 0 && (

@@ -1,4 +1,8 @@
-import type { StudentAccess } from '@scholaracle/contracts';
+import type {
+  ICourseGradeChangeMark,
+  ISyncChangeMark,
+  StudentAccess,
+} from '@scholaracle/contracts';
 import { apiClient } from './client';
 
 export interface ISchoolMessageAttachment {
@@ -85,7 +89,8 @@ export interface IRubricScore {
   readonly comments?: string;
 }
 
-export interface ICourseAssignment {
+/** `ISyncChangeMark`: the latest sync of this row's source changed it ("New", "Now missing"…). */
+export interface ICourseAssignment extends ISyncChangeMark {
   readonly externalId: string;
   readonly title: string;
   readonly dueAt?: string;
@@ -114,7 +119,11 @@ export interface ICourseAssignment {
 export type RiskLevel = 'none' | 'low' | 'medium' | 'high' | 'critical';
 export type GradeSource = 'sis' | 'lms' | 'computed' | 'none';
 
-export interface ICourseGrade {
+/**
+ * `ICourseGradeChangeMark`: the latest sync added this course ('new') or moved its grade
+ * ('grade', with `changeDirection` up/down).
+ */
+export interface ICourseGrade extends ICourseGradeChangeMark {
   readonly courseExternalId: string;
   readonly courseName: string;
   /** Legacy alias; prefer officialGrade. Missing when the portal sent no percent. */
@@ -153,6 +162,8 @@ export interface IStudentGradesResponse {
   readonly courseGrades: readonly ICourseGrade[];
   readonly atRiskCourses: number;
   readonly aiOverview?: string;
+  /** Course grades and assignments the latest sync of their source changed (each once). */
+  readonly changesSinceLastSync?: number;
 }
 
 export interface IActionAsset {
@@ -166,7 +177,8 @@ export interface IActionAsset {
   readonly contentHash?: string;
 }
 
-export interface IActionItem {
+/** `ISyncChangeMark`: the latest sync of this assignment's source changed it. */
+export interface IActionItem extends ISyncChangeMark {
   readonly assignmentExternalId: string;
   readonly title: string;
   readonly dueAt?: string;
@@ -180,6 +192,8 @@ export interface IActionItem {
     readonly currentGrade?: number;
     readonly letterGrade?: string;
     readonly riskLevel: string;
+    /** The course grade's own latest-sync mark (kind 'new' or 'grade', with a direction). */
+    readonly gradeChange?: ICourseGradeChangeMark;
   };
   readonly assets: readonly IActionAsset[];
   readonly materials: readonly IActionAsset[];
@@ -202,6 +216,8 @@ export interface IActionBoardResponse {
   readonly studentId: string;
   readonly studentName: string;
   readonly buckets: readonly IActionBucket[];
+  /** This child's assignments and course grades the latest sync changed (each once). */
+  readonly changesSinceLastSync?: number;
 }
 
 export type WorkflowAssignmentStatus =

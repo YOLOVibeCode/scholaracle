@@ -17,6 +17,7 @@ import { AssignmentTable } from '@/components/dashboard/students/AssignmentTable
 import { CourseGradeSummaryCard } from '@/components/dashboard/students/CourseGradeSummaryCard';
 import { CourseSchedulePanel } from '@/components/dashboard/students/CourseSchedulePanel';
 import { AssignmentDetailDrawer } from '@/components/dashboard/students/AssignmentDetailDrawer';
+import { SyncChangesSummary } from '@/components/dashboard/SyncChangeMark';
 
 export default function StudentGradesPage() {
   const params = useParams();
@@ -139,6 +140,11 @@ export default function StudentGradesPage() {
                 View trends
               </Link>
             </p>
+            <SyncChangesSummary
+              count={data.changesSinceLastSync}
+              className="mt-1"
+              data-testid="grades-page-changes-summary"
+            />
           </div>
         </div>
 

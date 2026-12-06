@@ -5,6 +5,7 @@ import type { ICourseGrade, ICourseAssignment } from '@/lib/api/students';
 import { GradeTrendChart } from './GradeTrendChart';
 import { gradeTextColor } from '@/lib/grade-colors';
 import { SourceTag } from '@/components/dashboard/SourceTag';
+import { SyncChangeMark } from '@/components/dashboard/SyncChangeMark';
 import {
   courseNumericGrade,
   formatCourseGradePrimary,
@@ -85,6 +86,7 @@ export function CourseGradeSummaryCard({ course, studentId }: CourseGradeSummary
         <h2 className="mb-3 flex flex-wrap items-center gap-2 text-lg font-semibold">
           {course.courseName}
           <SourceTag sources={course.sources} />
+          <SyncChangeMark mark={course} data-testid="course-summary-sync-change" />
         </h2>
         <div className="flex flex-wrap items-baseline gap-4">
           <span

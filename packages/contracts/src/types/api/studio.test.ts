@@ -440,6 +440,27 @@ describe('IWeekView — student review (R1)', () => {
     counts: { owed: 1, due: 1, done: 1 },
   };
 
+  it('accepts the optional latest-sync mark on items, and rejects an unknown kind', () => {
+    const marked: IWeekView = {
+      ...WEEK,
+      owed: [{ ...OWED, changedSinceLastSync: true, changeKind: 'missing' }],
+      doneThisWeek: [{ ...DONE, changedSinceLastSync: false }],
+    };
+    const parsed = parseWeekView(JSON.parse(JSON.stringify(marked)) as unknown);
+    expect(parsed.owed[0]).toMatchObject({ changedSinceLastSync: true, changeKind: 'missing' });
+    expect(parsed.doneThisWeek[0]?.changedSinceLastSync).toBe(false);
+    // Unmarked items parse as before, with no mark keys added.
+    expect(parseWeekView(JSON.parse(JSON.stringify(WEEK)) as unknown).owed[0]).not.toHaveProperty(
+      'changedSinceLastSync'
+    );
+    expect(() =>
+      parseWeekView({ ...marked, owed: [{ ...OWED, changeKind: 'gradebook' }] } as unknown)
+    ).toThrow(/changeKind/);
+    expect(() =>
+      parseWeekView({ ...marked, owed: [{ ...OWED, changedSinceLastSync: 'yes' }] } as unknown)
+    ).toThrow(/changedSinceLastSync/);
+  });
+
   it('pins the wire keys', () => {
     expect(WEEK_VIEW_KEYS).toEqual(['encouragement', 'owed', 'days', 'doneThisWeek', 'counts']);
     expect(WEEK_ITEM_KEYS).toEqual([
@@ -452,6 +473,8 @@ describe('IWeekView — student review (R1)', () => {
       'needs',
       'primaryCtaLabel',
       'warning',
+      'changedSinceLastSync',
+      'changeKind',
     ]);
     expect(WEEK_DAY_LABELS).toEqual([
       'Today',

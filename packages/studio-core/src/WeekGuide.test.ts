@@ -581,3 +581,49 @@ describe('ISP — studio-core stays host-agnostic', () => {
     expect(src).not.toMatch(/mongodb/);
   });
 });
+
+describe('WeekGuide — latest-sync mark', () => {
+  it('carries the mark onto owed, day and done items without moving them', async () => {
+    const view = await load(
+      [
+        task({
+          assignmentExternalId: 'owed',
+          kind: 'missing',
+          dueAt: '2026-01-20T16:00:00.000Z',
+          changedSinceLastSync: true,
+          changeKind: 'missing',
+        }),
+        task({
+          assignmentExternalId: 'friday',
+          dueAt: '2026-01-30T16:00:00.000Z',
+          changedSinceLastSync: false,
+        }),
+      ],
+      [
+        done({
+          assignmentExternalId: 'turned-in',
+          doneAt: '2026-01-28T16:00:00.000Z',
+          changedSinceLastSync: true,
+          changeKind: 'status',
+        }),
+      ]
+    );
+    expect(view.owed[0]).toMatchObject({ changedSinceLastSync: true, changeKind: 'missing' });
+    const friday = view.days
+      .flatMap((d) => d.items)
+      .find((i) => i.assignmentExternalId === 'friday');
+    expect(friday?.changedSinceLastSync).toBe(false);
+    expect(friday?.changeKind).toBeUndefined();
+    expect(view.doneThisWeek[0]).toMatchObject({
+      changedSinceLastSync: true,
+      changeKind: 'status',
+    });
+  });
+
+  it('adds nothing for a source that sends no mark', async () => {
+    const view = await load([
+      task({ assignmentExternalId: 'plain', kind: 'missing', dueAt: '2026-01-20T16:00:00.000Z' }),
+    ]);
+    expect(view.owed[0]).not.toHaveProperty('changedSinceLastSync');
+  });
+});

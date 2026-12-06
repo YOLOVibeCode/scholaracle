@@ -1,4 +1,5 @@
 import type {
+  ISyncChangeMark,
   IStudentSession,
   ITodayView,
   IWeekView,
@@ -28,7 +29,8 @@ export interface IWin {
   readonly courseName: string;
 }
 
-export interface IOpenTask {
+/** Carries the latest-sync mark (`ISyncChangeMark`) through to the studio views. */
+export interface IOpenTask extends ISyncChangeMark {
   readonly kind: OpenTaskKind;
   readonly assignmentExternalId: string;
   readonly title: string;
@@ -43,7 +45,7 @@ export interface IOpenTask {
 }
 
 /** Portal says turned in or graded. Carries no score. */
-export interface IDoneTask {
+export interface IDoneTask extends ISyncChangeMark {
   readonly assignmentExternalId: string;
   readonly title: string;
   readonly courseName: string;

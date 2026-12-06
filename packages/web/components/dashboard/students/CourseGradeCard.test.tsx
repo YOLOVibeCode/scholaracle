@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { CourseGradeCard } from './CourseGradeCard';
 import type { ICourseGrade } from '@/lib/api/students';
 
@@ -48,5 +48,50 @@ describe('CourseGradeCard', () => {
     const card = screen.getByTestId('course-grade-card-c-alg');
     expect(card).toHaveTextContent('A');
     expect(card).toHaveTextContent('94%');
+  });
+
+  it('marks a grade the latest sync moved, with an arrow and words for a screen reader', () => {
+    render(
+      <CourseGradeCard
+        studentId="s-1"
+        course={course({
+          letterGrade: 'B',
+          officialGrade: 84,
+          riskLevel: 'medium',
+          changedSinceLastSync: true,
+          changeKind: 'grade',
+          changeDirection: 'down',
+        })}
+      />
+    );
+    const card = screen.getByTestId('course-grade-card-c-alg');
+    const mark = within(card).getByTestId('course-grade-card-sync-change');
+    expect(mark).toHaveTextContent('Grade updated ↓');
+    expect(
+      within(mark).getByText('Changed in the latest sync: Grade updated, went down')
+    ).toBeInTheDocument();
+    // The grade and the risk badge are still the main things on the card.
+    expect(card).toHaveTextContent('84%');
+    expect(within(card).getByText('At risk')).toBeInTheDocument();
+  });
+
+  it('marks a course that is new in the latest sync', () => {
+    render(
+      <CourseGradeCard
+        studentId="s-1"
+        course={course({ letterGrade: 'A', changedSinceLastSync: true, changeKind: 'new' })}
+      />
+    );
+    expect(screen.getByTestId('course-grade-card-sync-change')).toHaveTextContent('New');
+  });
+
+  it('shows no mark when the latest sync did not change the course', () => {
+    render(
+      <CourseGradeCard
+        studentId="s-1"
+        course={course({ letterGrade: 'A', changedSinceLastSync: false })}
+      />
+    );
+    expect(screen.queryByTestId('course-grade-card-sync-change')).toBeNull();
   });
 });

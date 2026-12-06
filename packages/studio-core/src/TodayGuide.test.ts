@@ -248,3 +248,20 @@ describe('ISP — studio-core stays host-agnostic', () => {
     expect(src).not.toMatch(/IStudentGradesResponse/);
   });
 });
+
+describe('TodayGuide — latest-sync mark', () => {
+  it('carries the mark onto the next step and also-today', async () => {
+    const view = await new TodayGuide(
+      fakeSource(
+        [],
+        [
+          { ...CELL_DIVISION, changedSinceLastSync: true, changeKind: 'missing' },
+          { ...VOCAB, changedSinceLastSync: false },
+        ]
+      )
+    ).load(SESSION_OFF);
+    expect(view.next).toMatchObject({ changedSinceLastSync: true, changeKind: 'missing' });
+    expect(view.alsoToday[0]).toMatchObject({ changedSinceLastSync: false });
+    expect(view.alsoToday[0]).not.toHaveProperty('changeKind');
+  });
+});

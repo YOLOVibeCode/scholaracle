@@ -192,3 +192,145 @@ describe('nudgeFailureMessage', () => {
     expect(nudgeFailureMessage(undefined)).toBe(NOT_SENT);
   });
 });
+
+describe('ActionBoard latest-sync marks', () => {
+  const MISSING_OLD = 'casey-missing-old';
+  const MISSING_NEW = 'casey-missing-new';
+  const DUE_MOVED = 'casey-due-moved';
+  const DUE_SAME = 'casey-due-same';
+
+  function markedBoard(changesSinceLastSync?: number): IActionBoardResponse {
+    const attention = [
+      item(MISSING_OLD, 'Lab report'),
+      item(MISSING_NEW, 'Reading log', { changedSinceLastSync: true, changeKind: 'missing' }),
+    ];
+    const dueSoon = [
+      item(DUE_MOVED, 'Essay outline', {
+        status: 'unknown',
+        isOverdue: false,
+        changedSinceLastSync: true,
+        changeKind: 'due',
+        course: {
+          externalId: 'casey-english',
+          name: 'English 9',
+          currentGrade: 88,
+          riskLevel: 'none',
+          gradeChange: { changedSinceLastSync: true, changeKind: 'grade', changeDirection: 'up' },
+        },
+      }),
+      item(DUE_SAME, 'Vocab quiz', {
+        status: 'unknown',
+        isOverdue: false,
+        changedSinceLastSync: false,
+      }),
+    ];
+    return {
+      studentId: STUDENT,
+      studentName: 'Casey Example',
+      buckets: [
+        {
+          id: 'needs_attention',
+          label: 'Needs attention',
+          count: attention.length,
+          items: attention,
+        },
+        { id: 'due_soon', label: 'Due soon', count: dueSoon.length, items: dueSoon },
+      ],
+      ...(changesSinceLastSync === undefined ? {} : { changesSinceLastSync }),
+    };
+  }
+
+  beforeEach(() => {
+    mockGetBoard.mockReset();
+    mockNudge.mockReset();
+  });
+
+  it('says how many things the latest sync changed for this child', async () => {
+    mockGetBoard.mockResolvedValue(markedBoard(3));
+    await renderBoard();
+    expect(screen.getByTestId('action-board-changes-summary')).toHaveTextContent(
+      '3 changes since the last sync'
+    );
+  });
+
+  it('uses the singular for one change', async () => {
+    mockGetBoard.mockResolvedValue(markedBoard(1));
+    await renderBoard();
+    expect(screen.getByTestId('action-board-changes-summary')).toHaveTextContent(
+      /^1 change since the last sync$/
+    );
+  });
+
+  it('shows no summary line when nothing changed or the server sent no count', async () => {
+    mockGetBoard.mockResolvedValue(markedBoard(0));
+    const { unmount } = render(<ActionBoard studentId={STUDENT} />);
+    await screen.findByTestId('action-board');
+    expect(screen.queryByTestId('action-board-changes-summary')).toBeNull();
+    unmount();
+
+    mockGetBoard.mockResolvedValue(markedBoard(undefined));
+    await renderBoard();
+    expect(screen.queryByTestId('action-board-changes-summary')).toBeNull();
+  });
+
+  it('marks only the changed items, with words for a screen reader', async () => {
+    mockGetBoard.mockResolvedValue(markedBoard(3));
+    await renderBoard();
+
+    expect(within(row(MISSING_NEW)).getByTestId('action-item-sync-change')).toHaveTextContent(
+      'Now missing'
+    );
+    expect(
+      within(row(MISSING_NEW)).getByText('Changed in the latest sync: Now missing')
+    ).toBeInTheDocument();
+    expect(within(row(DUE_MOVED)).getByTestId('action-item-sync-change')).toHaveTextContent(
+      'Due date changed'
+    );
+    expect(within(row(MISSING_OLD)).queryByTestId('action-item-sync-change')).toBeNull();
+    expect(within(row(DUE_SAME)).queryByTestId('action-item-sync-change')).toBeNull();
+    // The status badge, the more important thing, is still there on the marked item.
+    expect(within(row(MISSING_NEW)).getByText('missing')).toBeInTheDocument();
+  });
+
+  it('puts an arrow by the course grade when the latest sync moved it', async () => {
+    mockGetBoard.mockResolvedValue(markedBoard(3));
+    await renderBoard();
+
+    const arrow = within(row(DUE_MOVED)).getByTestId('action-item-course-grade-change');
+    expect(arrow).toHaveTextContent('↑');
+    expect(
+      within(arrow).getByText('Changed in the latest sync: Grade updated, went up')
+    ).toBeInTheDocument();
+    expect(within(row(DUE_SAME)).queryByTestId('action-item-course-grade-change')).toBeNull();
+  });
+
+  it('keeps the importance order: marked items are not moved up', async () => {
+    mockGetBoard.mockResolvedValue(markedBoard(3));
+    await renderBoard();
+
+    const buckets = screen
+      .getAllByTestId(/^action-bucket-(needs_attention|due_soon)$/)
+      .map((el) => el.getAttribute('data-testid'));
+    expect(buckets).toEqual(['action-bucket-needs_attention', 'action-bucket-due_soon']);
+
+    const rows = screen
+      .getAllByTestId(/^action-item-casey-/)
+      .map((el) => el.getAttribute('data-testid'));
+    expect(rows).toEqual([
+      `action-item-${MISSING_OLD}`,
+      `action-item-${MISSING_NEW}`,
+      `action-item-${DUE_MOVED}`,
+      `action-item-${DUE_SAME}`,
+    ]);
+  });
+
+  it('still shows the summary on the compact household board', async () => {
+    mockGetBoard.mockResolvedValue(markedBoard(2));
+    render(<ActionBoard studentId={STUDENT} compact />);
+    await screen.findByTestId('action-board');
+    expect(screen.getByTestId('action-board-changes-summary')).toHaveTextContent(
+      '2 changes since the last sync'
+    );
+    expect(within(row(MISSING_NEW)).getByTestId('action-item-sync-change')).toBeInTheDocument();
+  });
+});

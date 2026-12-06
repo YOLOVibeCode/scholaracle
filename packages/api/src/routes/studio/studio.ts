@@ -110,6 +110,14 @@ async function describeAssignment(
   return name !== undefined ? { ...base, courseName: name } : base;
 }
 
+/**
+ * `?marks=1`: the client wants each item's latest-sync mark (`changedSinceLastSync`,
+ * `changeKind`). Opt-in, because app builds already installed parse these views strictly.
+ */
+function wantsSyncMarks(req: Request): boolean {
+  return req.query['marks'] === '1';
+}
+
 export function studioRouter(config: IStudioRouterConfig): Router {
   const router = Router();
   const studentRepository = new StudentRepository(config.database);
@@ -139,6 +147,7 @@ export function studioRouter(config: IStudioRouterConfig): Router {
           jwtSecret: config.jwtSecret,
           now: clock(),
           timeZone,
+          includeSyncMarks: wantsSyncMarks(req),
         })
       );
       const view = await guide.load(session);
@@ -164,6 +173,7 @@ export function studioRouter(config: IStudioRouterConfig): Router {
           jwtSecret: config.jwtSecret,
           now,
           timeZone,
+          includeSyncMarks: wantsSyncMarks(req),
         }),
         { timeZone }
       );

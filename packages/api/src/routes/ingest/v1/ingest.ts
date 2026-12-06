@@ -51,6 +51,11 @@ import {
   UserRepository,
   AlertRepository,
   getCurrentSemesterStart,
+  assignmentChange,
+  gradeSnapshotChange,
+  syncChangeFields,
+  type IRowChange,
+  type ISyncChangeFields,
 } from '@scholaracle/database';
 import {
   AlertType,
@@ -68,7 +73,15 @@ import { assertIngestBindingsForOps } from '../../../services/ingest/assertInges
 import { attachStudentDataSourcesFromBindings } from '../../../services/ingest/attachStudentDataSourcesFromBindings';
 import { IngestMissingBindingError } from '../../../services/ingest/IngestMissingBindingError';
 import { INGEST_MISSING_BINDING_CODE } from '@scholaracle/contracts';
-import type { MongoQueue } from '@scholaracle/agents';
+import {
+  INGEST_REACT_JOB_NAME,
+  INGEST_REACT_JOB_TYPE,
+  INGEST_REACT_MAX_WAIT_MS,
+  INGEST_REACT_QUIET_MS,
+  ingestReactJobKey,
+  type IIngestReactBatchItem,
+  type MongoQueue,
+} from '@scholaracle/agents';
 import { AssetRepository } from '../../../services/assets/AssetRepository';
 import type { IAssignmentMatch, ISourceCourse } from '@scholaracle/connector';
 import {
@@ -101,8 +114,16 @@ export interface IIngestV1RouterConfig {
   readonly database: Db;
   readonly jwtSecret?: string;
   readonly connectorJwtSecret?: string;
-  /** When set, enqueue notify jobs after creating alerts so notifications are delivered. */
+  /**
+   * When set, a run's `/complete` queues the account's after-sync react job here (the
+   * account reacts once its sync's runs have stopped landing and been joined), and that job
+   * queues the notify jobs. Without a queue (tests, scripts) the account reacts inline.
+   */
   readonly queue?: MongoQueue;
+  /** Quiet window / cap for the react job. Defaults: env, else 5 and 30 minutes. */
+  readonly reactTiming?: Partial<IIngestReactTiming>;
+  /** The clock the react job is scheduled by. Tests inject it. */
+  readonly clock?: () => Date;
   /** Asset blob store for post-ingest vision dedupe. */
   readonly assetStore?: IAssetStore;
   /**
@@ -402,10 +423,12 @@ export interface IAlertBaseline {
 export async function generateAlertsFromIngestedAssignments(params: {
   readonly database: Db;
   readonly userId: string;
-  readonly queue?: MongoQueue;
+  readonly queue?: Pick<MongoQueue, 'add'>;
   /** The clock. Tests inject it. */
   readonly now?: Date;
   readonly baseline?: IAlertBaseline;
+  /** Several sources' first syncs reacted to at once (the after-sync react job). */
+  readonly baselines?: readonly IAlertBaseline[];
 }): Promise<void> {
   const userRepo = new UserRepository(params.database);
   const alertRepo = new AlertRepository(params.database);
@@ -556,11 +579,16 @@ export async function generateAlertsFromIngestedAssignments(params: {
     string,
     { studentName: string; items: Record<string, unknown>[] }
   >();
+  const baselines = [
+    ...(params.baseline !== undefined ? [params.baseline] : []),
+    ...(params.baselines ?? []),
+  ];
   const isBaselineItem = (provider: unknown, studentExtId: string): boolean =>
-    params.baseline !== undefined &&
-    provider === params.baseline.provider &&
-    (params.baseline.studentExternalIds === undefined ||
-      params.baseline.studentExternalIds.has(studentExtId));
+    baselines.some(
+      (baseline) =>
+        provider === baseline.provider &&
+        (baseline.studentExternalIds === undefined || baseline.studentExternalIds.has(studentExtId))
+    );
 
   for (const doc of dueSoon) {
     const dueAt = doc['record']?.dueAt as string | undefined;
@@ -739,6 +767,66 @@ export async function generateAlertsFromIngestedAssignments(params: {
 }
 
 /**
+ * The join/AI step after a sync (material matching, vision describe), behind the account's
+ * server-AI consent. Its failures never stop the sync's reaction: a budget hit is reported
+ * back, anything else is logged.
+ */
+export async function runPostIngestStep(params: {
+  readonly database: Db;
+  readonly userId: string;
+  readonly assetStore?: IAssetStore;
+}): Promise<{ readonly aiBudgetHit: boolean }> {
+  try {
+    await runPostIngestIntelligence({
+      database: params.database,
+      userId: params.userId,
+      assetStore: params.assetStore,
+    });
+    return { aiBudgetHit: false };
+  } catch (err: unknown) {
+    if (err instanceof AiBudgetError) return { aiBudgetHit: true };
+    logger.error({ err, userId: params.userId }, 'MaterialMatcher post-ingest intelligence failed');
+    return { aiBudgetHit: false };
+  }
+}
+
+/** A batch item's baseline, as the react job keeps it (JSON), back to an alert baseline. */
+export function alertBaselineFromBatch(
+  baseline: IIngestReactBatchItem['baseline']
+): IAlertBaseline | undefined {
+  if (baseline === undefined || typeof baseline.provider !== 'string') return undefined;
+  const ids = Array.isArray(baseline.studentExternalIds)
+    ? baseline.studentExternalIds.filter((id): id is string => typeof id === 'string')
+    : [];
+  return {
+    provider: baseline.provider,
+    ...(ids.length > 0 ? { studentExternalIds: new Set(ids) } : {}),
+  };
+}
+
+/** How long the account waits for a sync's runs to stop landing (env-tunable for E2E). */
+export interface IIngestReactTiming {
+  readonly quietMs: number;
+  readonly maxWaitMs: number;
+}
+
+function envMs(name: string, fallback: number): number {
+  const raw = process.env[name];
+  if (raw === undefined || raw.trim() === '') return fallback;
+  const value = Number(raw);
+  return Number.isFinite(value) && value >= 0 ? value : fallback;
+}
+
+export function resolveIngestReactTiming(
+  override?: Partial<IIngestReactTiming>
+): IIngestReactTiming {
+  const quietMs = override?.quietMs ?? envMs('INGEST_REACT_QUIET_MS', INGEST_REACT_QUIET_MS);
+  const maxWaitMs =
+    override?.maxWaitMs ?? envMs('INGEST_REACT_MAX_WAIT_MS', INGEST_REACT_MAX_WAIT_MS);
+  return { quietMs, maxWaitMs: Math.max(maxWaitMs, quietMs) };
+}
+
+/**
  * The alert baseline for a committed run: set when it is its source's first committed run.
  * Unknown sources (no row) are not treated as new, so nothing is held back by mistake.
  */
@@ -871,11 +959,39 @@ async function logDataQuality(params: {
   }
 }
 
+/** Which sync is writing, so rows it changes carry its mark (`syncChanges`). */
+interface IApplyOpsChangeContext {
+  readonly runId: string;
+  readonly at: Date;
+  /**
+   * False on a source's first sync: everything it reads is new to Scholarmancy, not new at
+   * school, so rows are not marked "new" (changes to rows already there still are).
+   */
+  readonly markNew: boolean;
+}
+
+/** The change fields to `$set` for an upsert, or none when nothing a parent cares about changed. */
+function changeFieldsFor(
+  context: IApplyOpsChangeContext | undefined,
+  change: IRowChange | null
+): Partial<ISyncChangeFields> {
+  if (context === undefined || change === null) return {};
+  if (change.kind === 'new' && !context.markNew) return {};
+  return syncChangeFields(change, context.runId, context.at);
+}
+
+/** A row's record as it stood, or undefined when there was no live row (a new item). */
+function liveRecord(existing: Document | null): Record<string, unknown> | undefined {
+  if (existing === null || existing['deletedAt'] != null) return undefined;
+  return (existing['record'] as Record<string, unknown> | undefined) ?? {};
+}
+
 async function applyOps(params: {
   readonly database: Db;
   readonly userId: string;
   readonly sourceId?: string;
   readonly ops: readonly ISlcDeltaOp[];
+  readonly change?: IApplyOpsChangeContext;
 }): Promise<void> {
   const assetRepo = params.sourceId ? new AssetRepository(params.database) : null;
 
@@ -987,16 +1103,37 @@ async function applyOps(params: {
           teacherFeedback: record['teacherFeedback'],
         };
 
+        // What changed that a parent cares about (new, missing, grade, ...). A re-observation
+        // that changes nothing leaves the row's last change mark as it was.
+        const changeFields = changeFieldsFor(
+          params.change,
+          assignmentChange(liveRecord(existing), record)
+        );
+
         if (changed) {
           const updateWithHistory = {
-            $set: { ...baseFilter, ...commonFields, deletedAt: null, record: op.record },
+            $set: {
+              ...baseFilter,
+              ...commonFields,
+              ...changeFields,
+              deletedAt: null,
+              record: op.record,
+            },
             $push: { _history: { $each: [historyEntry], $slice: -100 } },
           };
           await collection.updateOne(baseFilter, updateWithHistory as never, { upsert: true });
         } else {
           await collection.updateOne(
             baseFilter,
-            { $set: { ...baseFilter, ...commonFields, deletedAt: null, record: op.record } },
+            {
+              $set: {
+                ...baseFilter,
+                ...commonFields,
+                ...changeFields,
+                deletedAt: null,
+                record: op.record,
+              },
+            },
             { upsert: true }
           );
         }
@@ -1088,6 +1225,26 @@ async function applyOps(params: {
         }
 
         // Post-commit vision runs in runVisionDescribeByContentHash (deduped by content hash).
+      } else if (op.entity === 'gradeSnapshot' && op.record) {
+        // A course grade: mark it when it is new or moved (and which way).
+        const existing = await collection.findOne(baseFilter);
+        const changeFields = changeFieldsFor(
+          params.change,
+          gradeSnapshotChange(liveRecord(existing), op.record as Record<string, unknown>)
+        );
+        await collection.updateOne(
+          baseFilter,
+          {
+            $set: {
+              ...baseFilter,
+              ...commonFields,
+              ...changeFields,
+              deletedAt: null,
+              record: op.record,
+            },
+          },
+          { upsert: true }
+        );
       } else {
         await collection.updateOne(
           baseFilter,
@@ -1498,19 +1655,35 @@ export function ingestV1Router(config: IIngestV1RouterConfig): Router {
         'ingest envelope enrichment'
       );
 
+      const envelopeSource = envelope.source?.sourceId;
+      const appliedAt = config.clock?.() ?? new Date();
       await applyOps({
         database: config.database,
         userId: dataUserId,
-        sourceId: envelope.source?.sourceId,
+        sourceId: envelopeSource,
         ops: prepared.ops,
+        change: {
+          runId,
+          at: appliedAt,
+          markNew:
+            envelopeSource !== undefined &&
+            envelopeSource !== '' &&
+            (await runRepo.hasCommittedRunBefore(dataUserId, envelopeSource, runId)),
+        },
       });
 
+      // Reminders keep their own times; one that would run before this sync has landed and
+      // been joined waits a quiet window (the workers hold it further while the react waits).
       await scheduleGuidanceJobsFromOps({
         queue: config.queue,
         database: config.database,
         userId: dataUserId,
         timezone: envelope.run.timezone,
         ops: prepared.ops,
+        now: appliedAt,
+        notBefore: new Date(
+          appliedAt.getTime() + resolveIngestReactTiming(config.reactTiming).quietMs
+        ),
       });
 
       await logDataQuality({
@@ -1680,32 +1853,68 @@ export function ingestV1Router(config: IIngestV1RouterConfig): Router {
           }
         }
       }
-      // Generate user-facing alerts from ingested tasks (value loop). On a source's first
-      // successful sync its backlog is recorded without messaging anyone.
-      await generateAlertsFromIngestedAssignments({
-        database: config.database,
+      // The account reacts (join/AI step, then missing-work alerts and their messages) once,
+      // after every source of this sync has landed: each run pushes the account's one react
+      // job back until the runs stop landing (capped). On a source's first successful sync
+      // its backlog is recorded without messaging anyone.
+      const baseline = await alertBaselineForRun({
+        runRepo,
+        sourceRepo,
         userId: runDataUserId,
-        queue: config.queue,
-        baseline: await alertBaselineForRun({
-          runRepo,
-          sourceRepo,
-          userId: runDataUserId,
-          runId,
-        }),
+        runId,
       });
       let budgetNotice: readonly string[] | undefined;
-      try {
-        await runPostIngestIntelligence({
+      if (config.queue) {
+        const timing = resolveIngestReactTiming(config.reactTiming);
+        const item: IIngestReactBatchItem = {
+          runId,
+          ...(baseline !== undefined
+            ? {
+                baseline: {
+                  provider: baseline.provider,
+                  ...(baseline.studentExternalIds !== undefined
+                    ? { studentExternalIds: [...baseline.studentExternalIds] }
+                    : {}),
+                },
+              }
+            : {}),
+        };
+        const queued = await config.queue.addDebounced({
+          type: INGEST_REACT_JOB_TYPE,
+          name: INGEST_REACT_JOB_NAME,
+          key: ingestReactJobKey(runDataUserId),
+          data: { userId: runDataUserId },
+          item,
+          quietMs: timing.quietMs,
+          maxWaitMs: timing.maxWaitMs,
+          ...(config.clock !== undefined ? { now: config.clock() } : {}),
+        });
+        // The last react's AI step hit the relay budget (sticky until one gets through).
+        if (queued.data['aiBudgetHitAt'] instanceof Date) {
+          budgetNotice = [ERROR_CODES.AI_BUDGET];
+        }
+        logger.info(
+          {
+            runId,
+            reactJobId: queued.jobId,
+            reactAt: queued.scheduledFor.toISOString(),
+            queuedBehindRun: queued.isQueuedBehindRun,
+          },
+          'ingest: account reacts after the joined view'
+        );
+      } else {
+        // No queue to wait on: react now, in the same order the react job does.
+        const post = await runPostIngestStep({
           database: config.database,
           userId: runDataUserId,
           assetStore: config.assetStore,
         });
-      } catch (err: unknown) {
-        if (err instanceof AiBudgetError) {
-          budgetNotice = [ERROR_CODES.AI_BUDGET];
-        } else {
-          logger.error({ err, runId }, 'MaterialMatcher post-ingest intelligence failed');
-        }
+        if (post.aiBudgetHit) budgetNotice = [ERROR_CODES.AI_BUDGET];
+        await generateAlertsFromIngestedAssignments({
+          database: config.database,
+          userId: runDataUserId,
+          baseline,
+        });
       }
       res.status(200).json({
         success: true,
