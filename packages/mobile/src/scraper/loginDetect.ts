@@ -101,6 +101,16 @@ export function describeSyncFailure(params: {
       canSignInAgain: false,
     };
   }
+  // The reader ran but the page held nothing to read: usually the portal never reached its
+  // home page after sign-in. Say so in words, not the pipeline's code.
+  if (reason === 'ZERO_ROWS') {
+    return {
+      kind: 'portal',
+      title: `Nothing to read in ${portal}`,
+      message: `Signed in, but ${portal} did not open the student’s page, so there was nothing to read. Try Sync again. If it keeps happening, send the report from Runs.`,
+      canSignInAgain: true,
+    };
+  }
   if (params.phase === 'STUDENT_MISMATCH') {
     return {
       kind: 'student-mismatch',
