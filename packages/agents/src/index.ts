@@ -22,6 +22,7 @@ export * from './worker';
 export * from './recipient-resolver';
 export * from './messages';
 export * from './sms';
+export * from './textSummary';
 export * from './ai';
 export * from './studio';
 export * from './weeklyReview';

@@ -15,6 +15,7 @@ import {
   collapseSkywardMissingRows,
   getCurrentSemesterStart,
   isPastTermSkywardWork,
+  stillCountsAsMissing,
   DEFAULT_OWNER_ALERT_CHANNELS,
   accountTextsOn,
   effectiveOwnerAlertPrefs,
@@ -386,20 +387,16 @@ function determineActionBucket(
   const gradedAtMs = docGradedAt ? new Date(docGradedAt).getTime() : 0;
 
   if (item.status === 'missing') {
-    if (termEndDates && item.termExternalId) {
-      const endDate = termEndDates.get(item.termExternalId);
-      if (endDate) {
-        const todayYMD = new Date(nowMs).toISOString().slice(0, 10);
-        if (endDate < todayYMD) return 'caught_up';
-      }
-    }
-    if (
-      semesterStartYmd !== undefined &&
-      isPastTermSkywardWork(item.assignmentExternalId, item.dueAt, semesterStartYmd)
-    ) {
-      return 'caught_up';
-    }
-    return 'needs_attention';
+    // The one missing-work rule the texted summaries count by as well.
+    const counts = stillCountsAsMissing(
+      {
+        assignmentExternalId: item.assignmentExternalId,
+        dueAt: item.dueAt,
+        termExternalId: item.termExternalId,
+      },
+      { termEndDates: termEndDates ?? new Map(), semesterStartYmd, now: new Date(nowMs) }
+    );
+    return counts ? 'needs_attention' : 'caught_up';
   }
   if (item.status === 'late') return 'needs_attention';
   // A student who tapped "Need help" lands here even if the item is merely due soon (R3).

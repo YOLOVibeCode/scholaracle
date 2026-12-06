@@ -96,6 +96,34 @@ describe('GuardedSmsSender', () => {
       );
     });
 
+    it('is logged once, under the id its link opens, with the summary it carries', async () => {
+      const send = jest.fn().mockResolvedValue({ messageSid: 'SM0123456789', captured: false });
+      const { repo, create } = commLogRepo();
+      const sender = new GuardedSmsSender(relayThat(send), consentRepo(), repo);
+      const summary = { generatedAt: '2026-12-04T22:00:00.000Z', children: [] };
+      const body =
+        'Scholarmancy: Kit 2 missing. scholarmancy.com/s/Ab3xK9pQ2z Reply STOP to opt out.';
+
+      await sender.sendTransactional(PHONE, body, {
+        recipientUserId: 'account-1',
+        kind: 'text_summary',
+        logId: '65a000000000000000000001',
+        summary,
+      });
+
+      // Neither the brand nor the STOP words are added twice.
+      expect(send).toHaveBeenCalledWith(PHONE, body);
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: '65a000000000000000000001',
+          kind: 'text_summary',
+          summary,
+          content: body,
+        })
+      );
+    });
+
     it('goes out under the brand name, with the way to opt out', async () => {
       const send = jest.fn().mockResolvedValue({ messageSid: 'SM0123456789', captured: false });
       const { repo, create } = commLogRepo();

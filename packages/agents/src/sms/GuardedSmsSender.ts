@@ -4,6 +4,7 @@ import {
   SCHOLARMANCY_SMS_PURPOSE,
   TWILIO_OPT_OUT_ERROR_CODE,
   maskPhone,
+  type ITextSummaryPayload,
   type MessageKind,
 } from '@scholaracle/contracts';
 import type { ISmsConsentRepository } from '@scholaracle/interfaces';
@@ -38,6 +39,13 @@ export interface IGuardedSmsSendMeta {
   readonly subject?: string;
   readonly templateName?: string;
   readonly triggeredBy?: CommunicationTrigger;
+  /**
+   * The id the text's history row is written under, chosen before it is sent: a texted
+   * summary carries a short link to its own record. The row is still written once, here.
+   */
+  readonly logId?: string;
+  /** A texted summary's detail per child, kept on its row for the page its link opens. */
+  readonly summary?: ITextSummaryPayload;
 }
 
 /**
@@ -250,6 +258,7 @@ export class GuardedSmsSender {
   ): Omit<ICommunicationLogData, 'status'> {
     const studentIds = meta.studentIds?.filter((id) => id !== '') ?? [];
     return {
+      ...(meta.logId ? { id: meta.logId } : {}),
       // Never the number itself: the repository masks `recipientPhone`, not `userId`.
       userId: meta.userId ?? meta.recipientUserId ?? maskPhone(to),
       ...(meta.recipientUserId ? { recipientUserId: meta.recipientUserId } : {}),
@@ -263,6 +272,7 @@ export class GuardedSmsSender {
       kind: meta.kind ?? 'other',
       ...(studentIds.length > 0 ? { studentIds } : {}),
       ...(meta.alertId ? { alertId: meta.alertId } : {}),
+      ...(meta.summary ? { summary: meta.summary } : {}),
       ...(meta.relatedEntityType && meta.relatedEntityId
         ? { relatedEntityType: meta.relatedEntityType, relatedEntityId: meta.relatedEntityId }
         : studentIds[0] !== undefined

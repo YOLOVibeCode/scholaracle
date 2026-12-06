@@ -31,6 +31,18 @@ function sendsAtOnce(alert: Alert): boolean {
   return IMMEDIATE_ALERT_TYPES.has(alert.type);
 }
 
+/**
+ * Alert types whose texts always wait out the person's quiet hours, whatever their severity
+ * and the "let urgent alerts through" choice. Missing work is raised as critical, but a text
+ * about it at night helps nobody: it goes when quiet hours end.
+ */
+const TEXTS_WAIT_FOR_MORNING: ReadonlySet<string> = new Set([AlertType.MISSING_ASSIGNMENT]);
+
+/** The severity a text's quiet-hours check is asked with (see TEXTS_WAIT_FOR_MORNING). */
+function quietHoursSeverity(alert: Alert): string {
+  return TEXTS_WAIT_FOR_MORNING.has(alert.type) ? 'info' : alert.severity;
+}
+
 export interface IResolvedRecipient {
   parentEmail?: string;
   parentPhone?: string;
@@ -526,7 +538,8 @@ export class NotificationService {
   /**
    * One text for this person, to their own number. It is kept for their daily text summary
    * when they have one, unless the alert is one that goes at once. A text that goes at once
-   * still waits until their quiet hours end.
+   * still waits until their quiet hours end; one about missing work waits even when the
+   * person lets urgent alerts through (TEXTS_WAIT_FOR_MORNING).
    *
    * @returns the deliver job's id, or null when the text was kept for the summary
    */
@@ -554,7 +567,10 @@ export class NotificationService {
       if (kept) return null;
     }
     const notBefore =
-      (await this._smsDigestOptions?.getTextNotBefore?.(recipient.userId, alert.severity)) ?? null;
+      (await this._smsDigestOptions?.getTextNotBefore?.(
+        recipient.userId,
+        quietHoursSeverity(alert)
+      )) ?? null;
     const payload: INotificationPayload = {
       ...basePayload,
       userId: recipient.parentPhone,

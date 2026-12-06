@@ -100,7 +100,8 @@ function MessageHeader({ message }: { readonly message: IMessageDetail }) {
           <MessageFailureReason message={message} />
         </dd>
       </dl>
-      {message.students.length > 0 && (
+      {/* A summary's detail below has each child's board link with what is missing. */}
+      {message.students.length > 0 && !message.summary && (
         <div className="flex flex-wrap gap-2" data-testid="message-board-links">
           {message.students.map((child) => (
             <Button key={child.id} asChild variant="outline" size="sm">

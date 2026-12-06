@@ -59,6 +59,11 @@ describe('createIndexes', () => {
     expect(indexes.find((i) => i.key['recipientUserId'] === 1)).toBeDefined();
   });
 
+  it('keeps one daily-text-summary row per person', async () => {
+    const indexes = await indexesOf('text_summary_state');
+    expect(indexes.find((i) => i.key['userId'] === 1)?.unique).toBe(true);
+  });
+
   it('is idempotent', async () => {
     await expect(createIndexes(database)).resolves.toBeUndefined();
   });

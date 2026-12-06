@@ -327,6 +327,90 @@ describe('GET /api/me/messages', () => {
       expect((await open(tokens.owner, 'not-an-id')).status).toBe(404);
     });
 
+    describe('a texted summary', () => {
+      const child = (studentId: string, name: string): Record<string, unknown> => ({
+        studentId,
+        name,
+        missingTotal: 3,
+        missingNew: 1,
+        items: [
+          {
+            title: 'Lab report',
+            course: 'Biology',
+            dueAt: '2026-12-02T18:00:00.000Z',
+            daysAgo: 2,
+            isNew: true,
+          },
+          { title: 'Cell diagram', course: 'Biology', daysAgo: 14, isNew: false },
+        ],
+      });
+      const summaryRow = (to: string): ICommunicationLogData =>
+        row({
+          userId: to,
+          recipientUserId: to,
+          channel: 'sms',
+          kind: 'text_summary',
+          subject: 'Daily text summary',
+          content:
+            'Scholarmancy: Pip 3 missing (1 new), Wren 3. scholarmancy.com/s/Ab3xK9pQ2z Reply STOP to opt out.',
+          recipientPhone: '+15125550100',
+          studentIds: [children.shared, children.ownerOnly],
+          summary: {
+            generatedAt: '2026-12-04T22:00:00.000Z',
+            children: [child(children.shared, 'Pip'), child(children.ownerOnly, 'Wren')] as never,
+          },
+        });
+
+      it('carries what was missing for each child, new work marked', async () => {
+        const id = (await logs.create(summaryRow(people.owner)))._id!.toString();
+
+        const res = await open(tokens.owner, id);
+
+        expect(res.status).toBe(200);
+        expect(res.body.data.kind).toBe('text_summary');
+        expect(res.body.data.summary?.generatedAt).toBe('2026-12-04T22:00:00.000Z');
+        expect(
+          res.body.data.summary?.children.map((c) => [
+            c.studentId,
+            c.name,
+            c.missingTotal,
+            c.missingNew,
+          ])
+        ).toEqual([
+          [children.shared, 'Pip', 3, 1],
+          [children.ownerOnly, 'Wren', 3, 1],
+        ]);
+        expect(res.body.data.summary?.children[0]?.items).toEqual([
+          {
+            title: 'Lab report',
+            course: 'Biology',
+            dueAt: '2026-12-02T18:00:00.000Z',
+            daysAgo: 2,
+            isNew: true,
+          },
+          { title: 'Cell diagram', course: 'Biology', daysAgo: 14, isNew: false },
+        ]);
+      });
+
+      it('leaves out a child the reader can no longer see', async () => {
+        // Sent when Wren was still shared with the co-parent.
+        const id = (await logs.create(summaryRow(people.coParent)))._id!.toString();
+
+        const res = await open(tokens.coParent, id);
+
+        expect(res.status).toBe(200);
+        expect(res.body.data.summary?.children.map((c) => c.studentId)).toEqual([children.shared]);
+        expect(JSON.stringify(res.body.data.summary)).not.toContain('Wren');
+        expect(res.body.data.students.map((s) => s.firstName)).toEqual(['Pip']);
+      });
+
+      it('has no summary for a message that carries none', async () => {
+        const ids = await seedHousehold();
+        const res = await open(tokens.owner, ids['toOwner'] ?? '');
+        expect(res.body.data).not.toHaveProperty('summary');
+      });
+    });
+
     it('masks a text’s number', async () => {
       const ids = await seedHousehold();
 
