@@ -1,7 +1,14 @@
 import type { Db, Collection } from 'mongodb';
 import { ObjectId } from 'mongodb';
 
-export type MagicLoginKind = 'student' | 'sharedParent' | 'inviteGroup';
+/**
+ * - student: a child's QR code or sent sign-in link
+ * - sharedParent: a sent sign-in link for a shared adult (or a pending invitee)
+ * - inviteGroup: a sharing invitation across several students
+ * - parentLink: minted when a parent (owner or shared adult) taps a short link that signs them
+ *   in; bound to that parent's userId, 24 h, once
+ */
+export type MagicLoginKind = 'student' | 'sharedParent' | 'inviteGroup' | 'parentLink';
 
 /** Payload of a consumed invite-group token: the invited address and the students it covers. */
 export interface IInviteGroupTokenPayload {
@@ -18,7 +25,7 @@ export type MagicLoginConsumeResult =
 
 /**
  * Discriminated payload stored in the token document.
- * - student: bound to a userId
+ * - student, parentLink: bound to a userId
  * - sharedParent (accepted): bound to a userId, and to the student the link was sent for
  * - sharedParent (pending invite): bound to studentId + inviteEmail; no userId yet
  * - inviteGroup: bound to inviteEmail + studentIds[] (one invitation across several students)

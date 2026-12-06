@@ -65,6 +65,14 @@ describe('accountDeletionCollections manifest', () => {
     expect(USER_ID_KEYED_DELETION_COLLECTIONS).toEqual(['sync_staleness_alerts']);
   });
 
+  it('removes the short links sent to the person, by the recipient field', () => {
+    expect(USER_SCOPED_DELETION_TARGETS).toContainEqual({
+      name: 'short_links',
+      userIdAsObjectId: true,
+      userIdField: 'recipientUserId',
+    });
+  });
+
   it('names no collection twice across the lists', () => {
     const all = [
       ...USER_SCOPED_DELETION_TARGETS.map((t) => t.name),
