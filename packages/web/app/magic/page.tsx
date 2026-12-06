@@ -7,11 +7,18 @@
  * Mobile   → tries scholarmancy://magic?token=<token> (opens app if installed).
  *            After 1.5 s, if still on page, shows where to get the app, or the
  *            web sign-in when that phone has no app to get (lib/app-downloads).
+ *
+ * /magic?token=xxx&redirect=/some/page — a link that opens a page of the site. Every device
+ * signs in on the web and goes on to that page: the app cannot open it, and handing it the
+ * one-time token would spend it on the app's home screen. A redirect that is not a safe path on
+ * this site is ignored. (Short links from texts skip this page and open /login?magic= directly,
+ * so the app's link to /magic cannot catch them.)
  */
 
 import { Suspense, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
+import { isSafeRelativePath } from '@scholaracle/contracts';
 import {
   APP_DOWNLOADS,
   NO_APP_NOTE,
@@ -105,15 +112,28 @@ function AppNotInstalled({ token, platform }: IAppNotInstalledProps): React.Reac
   );
 }
 
+/** The page to open after signing in, when the link names a safe one. */
+function redirectFrom(value: string | null): string | null {
+  return isSafeRelativePath(value) ? value : null;
+}
+
 function MagicRouter(): React.ReactElement {
   const searchParams = useSearchParams();
   const router = useRouter();
   const token = searchParams.get('token') ?? '';
+  const redirect = redirectFrom(searchParams.get('redirect'));
   const [showInstall, setShowInstall] = useState(false);
 
   useEffect(() => {
     if (!token) {
-      router.replace('/login');
+      router.replace(redirect === null ? '/login' : `/login?redirect=${encodeURIComponent(redirect)}`);
+      return;
+    }
+
+    if (redirect !== null) {
+      router.replace(
+        `/login?magic=${encodeURIComponent(token)}&redirect=${encodeURIComponent(redirect)}`
+      );
       return;
     }
 
@@ -131,9 +151,9 @@ function MagicRouter(): React.ReactElement {
     // the app may have opened and be using it.
     const timer = setTimeout(() => setShowInstall(true), 1500);
     return () => clearTimeout(timer);
-  }, [token, router]);
+  }, [token, redirect, router]);
 
-  if (!showInstall) {
+  if (!showInstall || redirect !== null) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#f8f9fa]">
         <div className="flex flex-col items-center gap-3 text-center">

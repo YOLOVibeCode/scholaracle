@@ -14,14 +14,28 @@ export interface IRateLimiter {
   reset(key: string): void;
 }
 
+/** Past this many keys, a consume first drops the buckets whose window has ended. */
+const SWEEP_ABOVE_KEYS = 10_000;
+
 /**
  * In-memory rate limiter (process-local). Good for dev/test; swap with Redis later.
+ *
+ * Keys come from the visitor's address, which a public route cannot trust, so ended windows
+ * are swept once there are many keys: a stream of made-up addresses cannot grow it forever.
  */
 export class MemoryRateLimiter implements IRateLimiter {
   private readonly buckets = new Map<string, { count: number; resetAt: number }>();
 
+  /** How many keys are held now (for tests). */
+  get size(): number {
+    return this.buckets.size;
+  }
+
   consume(key: string, windowMs: number, max: number): IRateLimitResult {
     const now = Date.now();
+    if (this.buckets.size > SWEEP_ABOVE_KEYS) {
+      this._sweep(now);
+    }
     const existing = this.buckets.get(key);
 
     if (!existing || existing.resetAt <= now) {
@@ -40,6 +54,14 @@ export class MemoryRateLimiter implements IRateLimiter {
 
   reset(key: string): void {
     this.buckets.delete(key);
+  }
+
+  private _sweep(now: number): void {
+    for (const [key, bucket] of this.buckets) {
+      if (bucket.resetAt <= now) {
+        this.buckets.delete(key);
+      }
+    }
   }
 }
 

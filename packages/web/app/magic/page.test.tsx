@@ -9,11 +9,12 @@ import MagicPage from './page';
 import { APP_DOWNLOADS } from '@/lib/app-downloads';
 
 const replace = jest.fn();
+let params: Record<string, string> = {};
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn(), replace }),
   useSearchParams: () => ({
-    get: (key: string) => (key === 'token' ? 'tok-123' : null),
+    get: (key: string) => params[key] ?? null,
   }),
 }));
 jest.mock('next/link', () => {
@@ -68,6 +69,7 @@ describe('MagicPage', () => {
   beforeEach(() => {
     jest.useFakeTimers();
     replace.mockClear();
+    params = { token: 'tok-123' };
     // jsdom logs "Not implemented: navigation" when the page tries scholarmancy://
     consoleError = jest.spyOn(console, 'error').mockImplementation(() => undefined);
   });
@@ -82,6 +84,49 @@ describe('MagicPage', () => {
     render(<MagicPage />);
 
     expect(replace).toHaveBeenCalledWith('/login?magic=tok-123');
+  });
+
+  describe('a link that opens a page (a short link from a text)', () => {
+    const target = '/dashboard/students/abc?board=needs_attention#action-board';
+
+    it.each([
+      ['a computer', MAC],
+      ['an iPhone', IPHONE],
+      ['an Android phone', ANDROID],
+    ])('on %s, signs in on the web and keeps the page to open', (_label, userAgent) => {
+      setUserAgent(userAgent);
+      params = { token: 'tok-123', redirect: target };
+      renderAndWaitForFallback();
+
+      expect(replace).toHaveBeenCalledWith(
+        `/login?magic=tok-123&redirect=${encodeURIComponent(target)}`
+      );
+      // The app is never handed the token: it cannot open the page.
+      expect(screen.queryByTestId('button-magic-open-app')).toBeNull();
+    });
+
+    it.each([
+      ['an absolute URL', 'https://evil.example/x'],
+      ['a protocol-relative URL', '//evil.example'],
+      ['javascript:', 'javascript:alert(1)'],
+      ['a backslash', '/\\evil.example'],
+    ])('ignores a redirect that is %s', (_label, redirect) => {
+      setUserAgent(MAC);
+      params = { token: 'tok-123', redirect };
+      render(<MagicPage />);
+
+      expect(replace).toHaveBeenCalledWith('/login?magic=tok-123');
+    });
+
+    it('without a token, still goes on to sign in and back to the page', () => {
+      setUserAgent(MAC);
+      params = { redirect: '/dashboard/students/abc' };
+      render(<MagicPage />);
+
+      expect(replace).toHaveBeenCalledWith(
+        `/login?redirect=${encodeURIComponent('/dashboard/students/abc')}`
+      );
+    });
   });
 
   it('on an iPhone without the app, offers the download that exists today', () => {

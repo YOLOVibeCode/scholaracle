@@ -10,10 +10,15 @@ import EditStudentPage from './page';
 import { studentsApi, type IStudent } from '@/lib/api/students';
 
 jest.mock('@/lib/api/students');
+const mockSearch = { params: new URLSearchParams() };
+const mockReplace = jest.fn();
 jest.mock('next/navigation', () => ({
-  useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
+  useRouter: () => ({ push: jest.fn(), replace: mockReplace }),
   useParams: () => ({ id: 'student-1' }),
-  useSearchParams: () => ({ get: () => null, toString: () => '' }),
+  useSearchParams: () => ({
+    get: (key: string) => mockSearch.params.get(key),
+    toString: () => mockSearch.params.toString(),
+  }),
 }));
 jest.mock('next/link', () => {
   return function MockLink({ href, children, ...rest }: { href: string; children: React.ReactNode; [k: string]: unknown }) {
@@ -36,6 +41,53 @@ const OWNED: IStudent = {
 describe('EditStudentPage (TDD / ISP)', () => {
   beforeEach(() => {
     mockGetById.mockResolvedValue(OWNED);
+    mockSearch.params = new URLSearchParams();
+    mockReplace.mockClear();
+  });
+
+  describe('the action board (?board=, from reminder and summary texts)', () => {
+    const scrollIntoView = jest.fn();
+
+    beforeEach(() => {
+      scrollIntoView.mockClear();
+      Element.prototype.scrollIntoView = scrollIntoView;
+    });
+
+    it('shows the board on the overview, with the id links point at', async () => {
+      render(<EditStudentPage />);
+      await waitFor(() => expect(screen.getByTestId('student-tabs')).toBeTruthy());
+      const board = screen.getByTestId('student-action-board');
+      expect(board.id).toBe('action-board');
+      expect(document.getElementById('tabpanel-overview')?.contains(board)).toBe(true);
+      expect(scrollIntoView).not.toHaveBeenCalled();
+    });
+
+    it('?board=needs_attention opens the board tab and scrolls to the board', async () => {
+      mockSearch.params = new URLSearchParams('board=needs_attention&tab=grades');
+      render(<EditStudentPage />);
+      await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1));
+      expect(screen.getByTestId('tab-overview').getAttribute('aria-selected')).toBe('true');
+      expect(scrollIntoView.mock.contexts[0]).toBe(document.getElementById('action-board'));
+    });
+
+    it('ignores a board value it does not know', async () => {
+      mockSearch.params = new URLSearchParams('board=everything&tab=grades');
+      render(<EditStudentPage />);
+      await waitFor(() =>
+        expect(screen.getByTestId('tab-grades').getAttribute('aria-selected')).toBe('true')
+      );
+      expect(scrollIntoView).not.toHaveBeenCalled();
+    });
+
+    it('drops the board link from the address when another tab is chosen', async () => {
+      mockSearch.params = new URLSearchParams('board=needs_attention');
+      render(<EditStudentPage />);
+      await waitFor(() => expect(screen.getByTestId('tab-activity')).toBeTruthy());
+      fireEvent.click(screen.getByTestId('tab-activity'));
+      expect(mockReplace).toHaveBeenCalledWith('/dashboard/students/student-1?tab=activity', {
+        scroll: false,
+      });
+    });
   });
 
   it('renders tablist with active tab having distinct styling (bg-primary)', async () => {

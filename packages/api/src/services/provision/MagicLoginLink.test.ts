@@ -265,6 +265,61 @@ describe('MagicLoginLink', () => {
     });
   });
 
+  // ── parentLink kind (a short link that signs a parent in) ──────────────────
+
+  describe('parentLink kind', () => {
+    it('lives 24 h, works once, and is stored only as its hash', async () => {
+      const frozen = new Date('2026-12-01T18:00:00.000Z');
+      const issued = await issuer(() => frozen).issueForParentLink(parentUserId);
+
+      expect(issued.expiresAt.getTime() - frozen.getTime()).toBe(SENT_MAGIC_TTL_MS);
+      const stored = await database.collection('magic_login_tokens').find({}).toArray();
+      expect(stored).toHaveLength(1);
+      expect(stored[0]?.['kind']).toBe('parentLink');
+      expect(stored[0]?.['userId']?.toString()).toBe(parentUserId);
+      expect(stored[0]?.['tokenHash']).toBe(sha256(issued.token));
+      expect(JSON.stringify(stored)).not.toContain(issued.token);
+      expect(qrPayloads).toEqual([]);
+
+      const later = issuer(() => new Date(frozen.getTime() + 23 * 60 * MINUTE_MS));
+      expect(await later.consume(issued.token)).toEqual({ userId: parentUserId });
+      expect(await later.consume(issued.token)).toBeNull();
+    });
+
+    it('is refused after 24 h', async () => {
+      const frozen = new Date('2026-12-01T18:00:00.000Z');
+      const issued = await issuer(() => frozen).issueForParentLink(parentUserId);
+      const dayLater = issuer(() => new Date(frozen.getTime() + SENT_MAGIC_TTL_MS));
+      expect(await dayLater.consume(issued.token)).toBeNull();
+    });
+
+    it("leaves the parent's other unused links working", async () => {
+      const magic = issuer();
+      const first = await magic.issueForParentLink(parentUserId);
+      const second = await magic.issueForParentLink(parentUserId);
+      expect(await magic.consume(first.token)).toEqual({ userId: parentUserId });
+      expect(await magic.consume(second.token)).toEqual({ userId: parentUserId });
+    });
+
+    it('signs in no suspended account, no child account and no missing account', async () => {
+      const magic = issuer();
+      await users.update(parentUserId, { isSuspended: true });
+      await expect(magic.issueForParentLink(parentUserId)).rejects.toBeInstanceOf(NotFoundError);
+
+      await provisioner.invite(studentId, 'nora@example.com');
+      const child = await students.findById(studentId);
+      const childUserId = child?.studentLogin?.userId ?? '';
+      expect(childUserId).not.toBe('');
+      await expect(magic.issueForParentLink(childUserId)).rejects.toBeInstanceOf(NotFoundError);
+
+      await expect(magic.issueForParentLink('5f0000000000000000000000')).rejects.toBeInstanceOf(
+        NotFoundError
+      );
+      await expect(magic.issueForParentLink('not-an-id')).rejects.toBeInstanceOf(NotFoundError);
+      expect(await database.collection('magic_login_tokens').countDocuments()).toBe(0);
+    });
+  });
+
   it('never logs the raw token', () => {
     const src = require('fs').readFileSync(
       require('path').join(__dirname, 'MagicLoginLink.ts'),

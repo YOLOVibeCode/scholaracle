@@ -83,6 +83,7 @@ export * from './repositories/SessionRepository';
 export * from './repositories/OAuthAccountRepository';
 export * from './repositories/StudentMagicTokenRepository';
 export * from './repositories/MagicLoginTokenRepository';
+export * from './repositories/ShortLinkRepository';
 
 export { JOB_RECORD_TTL_SECONDS, createIndexes, jobRecordTtlSeconds } from './indexes';
 

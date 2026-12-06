@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import type { Db } from 'mongodb';
+import { ObjectId, type Db } from 'mongodb';
 import { qrPngDataUrl } from '@scholaracle/auth';
 import {
   NotFoundError,
@@ -30,6 +30,12 @@ export interface IMagicLoginLinkIssued {
 
 export type MagicConsumeResult = MagicLoginConsumeResult;
 
+/** A one-time sign-in token for a parent, handed out by a short link (never stored raw). */
+export interface IParentLinkToken {
+  readonly token: string;
+  readonly expiresAt: Date;
+}
+
 /**
  * How a child's sign-in link reaches them, which decides how long it lives and where it opens:
  * - `qr`: shown on the parent's screen and scanned on the spot by the child's iPad camera. Short
@@ -59,6 +65,7 @@ function hashToken(raw: string): string {
  *
  * - issueForStudent: a child's QR code (15 min) or emailed/texted link (24 h)
  * - issueForContact: 24-h email/SMS link for accepted or pending-invite shared parents
+ * - issueForParentLink: 24-h token for a parent who tapped a signing-in short link
  * - consume: returns userId (for bound accounts) or pendingInvite payload
  */
 export class MagicLoginLink {
@@ -163,6 +170,28 @@ export class MagicLoginLink {
     });
   }
 
+  /**
+   * A one-time sign-in for a parent account (the owner or a shared adult), minted when they tap a
+   * short link that signs them in (`parentLink`). Lives SENT_MAGIC_TTL_MS (24 h), works once, and
+   * is stored hashed; the raw token is returned only to put in that one redirect. Consumed through
+   * POST /api/auth/magic like every other link.
+   *
+   * Unlike the sent links, it does not replace the parent's other unused ones: each short link
+   * mints its own, and two links opened together must both work.
+   *
+   * @throws NotFoundError when the account is missing, suspended or not a parent's.
+   */
+  public async issueForParentLink(userId: string): Promise<IParentLinkToken> {
+    const user = ObjectId.isValid(userId) ? await this._users.findById(userId) : null;
+    if (user === null || user.isSuspended || user.role !== 'parent') {
+      throw new NotFoundError('Account not found');
+    }
+    const { raw, expiresAt } = await this._mintRaw(this._sentTtlMs, async (tokenHash, at) => {
+      await this._tokens.createForUser('parentLink', userId, tokenHash, at);
+    });
+    return { token: raw, expiresAt };
+  }
+
   /** Drop every unused invitation link (group or legacy per-student) for this email + student. */
   public async invalidateInviteTokens(inviteEmail: string, studentId: string): Promise<void> {
     await this._tokens.invalidateUnusedForInviteEmailAndStudent(inviteEmail, studentId);
@@ -180,14 +209,23 @@ export class MagicLoginLink {
     return this._tokens.consumeValid(hashToken(rawToken), this._now());
   }
 
+  /** A fresh 32-byte token; only its SHA-256 hash is handed to `store`. */
+  private async _mintRaw(
+    ttlMs: number,
+    store: (tokenHash: string, expiresAt: Date) => Promise<void>
+  ): Promise<{ raw: string; expiresAt: Date }> {
+    const raw = randomBytes(32).toString('base64url');
+    const expiresAt = new Date(this._now().getTime() + ttlMs);
+    await store(hashToken(raw), expiresAt);
+    return { raw, expiresAt };
+  }
+
   private async _mintToken(
     ttlMs: number,
     store: (tokenHash: string, expiresAt: Date) => Promise<void>,
     opens: 'magicRouter' | 'webSignIn' = 'magicRouter'
   ): Promise<IMagicLoginLinkIssued> {
-    const raw = randomBytes(32).toString('base64url');
-    const expiresAt = new Date(this._now().getTime() + ttlMs);
-    await store(hashToken(raw), expiresAt);
+    const { raw, expiresAt } = await this._mintRaw(ttlMs, store);
     // /magic routes mobile devices to the native app (or the install page); web browsers are
     // redirected to /login?magic= from that page. A QR code goes straight to /login?magic=, which
     // the web consumes through POST /api/auth/magic like every other link.
