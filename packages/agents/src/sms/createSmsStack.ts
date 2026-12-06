@@ -1,6 +1,12 @@
 import type { Db } from 'mongodb';
-import { CommunicationLogRepository, SmsConsentRepository } from '@scholaracle/database';
+import {
+  CommunicationLogRepository,
+  ShortLinkService,
+  SmsConsentRepository,
+  shortLinkWebOrigin,
+} from '@scholaracle/database';
 import { SMSDelivery } from '../delivery/SMSDelivery/SMSDelivery';
+import { MissingSummaryTextComposer } from '../textSummary/MissingSummaryTextComposer';
 import { GuardedSmsSender } from './GuardedSmsSender';
 import { NoctusoftSmsRelayClient } from './NoctusoftSmsRelayClient';
 import { resolveSmsAppEnv, type SmsAppEnv } from './smsAppEnv';
@@ -34,7 +40,13 @@ export function createSmsStack(
   const commLogs = new CommunicationLogRepository(database);
   const relay = new NoctusoftSmsRelayClient(key, { appEnv });
   const guardedSender = new GuardedSmsSender(relay, consentRepository, commLogs);
-  const smsDelivery = new SMSDelivery(guardedSender);
+  // New missing work is texted as a summary with a short link to its own record.
+  const smsDelivery = new SMSDelivery(guardedSender, {
+    missingSummary: new MissingSummaryTextComposer(
+      database,
+      new ShortLinkService({ database, webOrigin: shortLinkWebOrigin(env) })
+    ),
+  });
   return { guardedSender, smsDelivery, consentRepository, appEnv };
 }
 

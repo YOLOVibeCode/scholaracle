@@ -2,6 +2,7 @@
 
 import type { IMessageDetail } from '@scholaracle/contracts';
 import { EmailHtmlFrame } from './EmailHtmlFrame';
+import { TextSummaryBlock } from './TextSummaryBlock';
 import { kindLabel } from '@/lib/messages/messageWords';
 
 /** The message exactly as it went out: an email's HTML in its frame, or the text. */
@@ -29,16 +30,28 @@ export function MessageAsSent({ message }: { readonly message: IMessageDetail })
 /**
  * The body of a message's page, by what the message is.
  *
- * Every kind shows the message as it was sent today. A texted summary's link lands on this
- * page, so a later change adds a structured block for `text_summary` and `missing_summary`
- * (what is missing, per child) as its own case here, above or instead of the text. Nothing
- * else on the page needs to change for that.
+ * Every kind shows the message as it was sent. A texted summary (`text_summary`,
+ * `missing_summary`) whose record kept its detail shows that first: what is missing for each
+ * child, new work marked, and the way to the child's board. That is where its short link lands.
  */
 export function MessageDetailBody({ message }: { readonly message: IMessageDetail }) {
   switch (message.kind) {
-    // case 'text_summary':
-    // case 'missing_summary':
-    //   return <SummaryBlock message={message} />;
+    case 'text_summary':
+    case 'missing_summary':
+      if (message.summary) {
+        return (
+          <div className="space-y-6">
+            <TextSummaryBlock summary={message.summary} />
+            <div className="space-y-2">
+              <h2 className="text-sm font-medium text-muted-foreground">
+                The {message.channel === 'email' ? 'email' : 'text'} as it was sent
+              </h2>
+              <MessageAsSent message={message} />
+            </div>
+          </div>
+        );
+      }
+      return <MessageAsSent message={message} />;
     default:
       return <MessageAsSent message={message} />;
   }

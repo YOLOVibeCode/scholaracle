@@ -58,6 +58,12 @@ export class SmsDigestPendingRepository {
     return result.deletedCount;
   }
 
+  /** Remove every item that has waited since before `createdBefore`: it is no longer news. */
+  async deleteOlderThan(createdBefore: Date): Promise<number> {
+    const result = await this._collection.deleteMany({ createdAt: { $lt: createdBefore } });
+    return result.deletedCount;
+  }
+
   /** Get distinct userIds that have pending items (for digest flush job). */
   async getDistinctUserIds(): Promise<string[]> {
     const ids = await this._collection.distinct('userId', {});

@@ -22,6 +22,16 @@ export interface ISettingsDigestSchedule {
   };
 }
 
+/** When the daily text summary goes out on a school day when nothing else says. */
+export const TEXT_SUMMARY_DEFAULT_TIME = '16:00';
+
+const CLOCK_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/** A time of day as Settings saves it: `HH:mm`, 24-hour, 00:00 to 23:59. */
+export function isClockTime(value: unknown): value is string {
+  return typeof value === 'string' && CLOCK_TIME.test(value);
+}
+
 export interface ISettingsNotifications {
   readonly push: boolean;
   readonly email: boolean;
@@ -29,6 +39,11 @@ export interface ISettingsNotifications {
   readonly inApp?: boolean;
   readonly quietHours?: ISettingsQuietHours;
   readonly digestSchedule?: ISettingsDigestSchedule;
+  /**
+   * HH:mm in the account's time zone: when the daily text summary goes out on a school day
+   * (TEXT_SUMMARY_DEFAULT_TIME when never set). Quiet hours still hold it.
+   */
+  readonly textSummaryTime?: string;
 }
 
 export interface ISettingsAlertTypePref {

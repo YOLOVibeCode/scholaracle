@@ -15,6 +15,7 @@ import {
   isMessageKind,
   maskEmail,
   maskPhone,
+  readTextSummaryPayload,
   type IMessageChild,
   type IMessageDetail,
   type IMessageDetailResponse,
@@ -23,6 +24,7 @@ import {
   type MessageChannel,
   type MessageKind,
   type MessageStatus,
+  type ITextSummaryPayload,
 } from '@scholaracle/contracts';
 import { firstNameOf, messageKindOf } from '@scholaracle/agents';
 import type { IAuthenticatedRequest } from '../../middleware/auth';
@@ -109,6 +111,25 @@ function maskedRecipient(log: CommunicationLog): string | undefined {
 
 function iso(date: Date | undefined): string | undefined {
   return date instanceof Date ? date.toISOString() : undefined;
+}
+
+/**
+ * A texted summary's detail, with only the children the reader can see now, each named as
+ * they are now. Undefined for a row that has none.
+ */
+function visibleSummary(
+  log: CommunicationLog,
+  children: ReadonlyMap<string, string>
+): ITextSummaryPayload | undefined {
+  const stored = readTextSummaryPayload(log.summary);
+  if (stored === null) return undefined;
+  return {
+    generatedAt: stored.generatedAt,
+    children: stored.children.flatMap((child) => {
+      const firstName = children.get(child.studentId);
+      return firstName === undefined ? [] : [{ ...child, name: firstName }];
+    }),
+  };
 }
 
 /**
@@ -213,8 +234,14 @@ export function myMessagesRouter(config: IMyMessagesRouterConfig): Router {
       if (!log) {
         throw new NotFoundError('Message not found');
       }
-      const children = await visibleChildren(userId, studentIdsOfRow(log));
+      const children = await visibleChildren(userId, [
+        ...studentIdsOfRow(log),
+        ...(readTextSummaryPayload(log.summary)
+          ?.children.map((child) => child.studentId)
+          .filter((id) => OBJECT_ID.test(id)) ?? []),
+      ]);
       const to = maskedRecipient(log);
+      const summary = visibleSummary(log, children);
       const detail: IMessageDetail = {
         ...summaryOf(log, children),
         content: log.content ?? '',
@@ -222,6 +249,7 @@ export function myMessagesRouter(config: IMyMessagesRouterConfig): Router {
           ? { html: sanitizeEmailHtml(log.htmlContent) }
           : {}),
         ...(to !== undefined ? { to } : {}),
+        ...(summary !== undefined ? { summary } : {}),
       };
       const body: IMessageDetailResponse = { success: true, data: detail };
       res.status(200).json(body);

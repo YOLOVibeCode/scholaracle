@@ -243,6 +243,42 @@ describe('Settings API Routes', () => {
     });
   });
 
+  describe('the daily text summary time', () => {
+    const put = (body: unknown): request.Test =>
+      request(app).put('/api/settings').set('Authorization', `Bearer ${testToken}`).send(body);
+    const get = (): request.Test =>
+      request(app).get('/api/settings').set('Authorization', `Bearer ${testToken}`);
+
+    it('is 16:00 until the person picks another', async () => {
+      const response = await get();
+      expect(response.status).toBe(200);
+      expect(response.body.notifications.textSummaryTime).toBe('16:00');
+    });
+
+    it('keeps the time the person picked, and keeps it through other saves', async () => {
+      const saved = await put({ notifications: { textSummaryTime: '17:45' } });
+      expect(saved.status).toBe(200);
+      expect(saved.body.notifications.textSummaryTime).toBe('17:45');
+
+      await put({ notifications: { sms: true } });
+
+      expect((await get()).body.notifications.textSummaryTime).toBe('17:45');
+    });
+
+    it.each(['25:00', '16:60', '4pm', '9:30', '', 1600])(
+      'refuses %p, and saves nothing',
+      async (time) => {
+        await put({ notifications: { textSummaryTime: '07:15' } });
+
+        const response = await put({ notifications: { textSummaryTime: time, sms: true } });
+
+        expect(response.status).toBe(400);
+        expect(response.body.code).toBe('VALIDATION_ERROR');
+        expect((await get()).body.notifications.textSummaryTime).toBe('07:15');
+      }
+    );
+  });
+
   describe('PUT /api/settings/notifications', () => {
     it('should update only notification preferences', async () => {
       const updateData = {

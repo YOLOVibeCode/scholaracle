@@ -30,6 +30,8 @@ export interface INotificationSettings {
     readonly enabled: boolean;
     readonly time: string;
   };
+  /** HH:mm: when the daily text summary goes out on a school day. */
+  readonly textSummaryTime?: string;
 }
 
 export interface IDigestSlotApi {
@@ -87,6 +89,8 @@ export interface IUserSettings {
       readonly enabled: boolean;
       readonly time: string;
     };
+    /** HH:mm: when the daily text summary goes out on a school day (16:00 unless chosen). */
+    readonly textSummaryTime?: string;
   };
   readonly alerts: {
     readonly gradeDrop: number;

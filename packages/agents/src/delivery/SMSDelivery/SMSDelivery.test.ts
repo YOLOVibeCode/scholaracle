@@ -135,6 +135,100 @@ describe('SMSDelivery', () => {
     });
   });
 
+  describe('new missing work', () => {
+    const CHILD = '5f00000000000000000000c1';
+    const missingWork = (recipientUserId?: string): Notification =>
+      new Notification({
+        agentType: AgentType.PARENT,
+        studentId: CHILD,
+        userId: '+15125550100',
+        ...(recipientUserId !== undefined ? { recipientUserId } : {}),
+        subject: 's',
+        body: 'b',
+        priority: NotificationPriority.HIGH,
+        triggerType: 'missing_assignment',
+        triggerData: { studentName: 'Pip Example', missingCount: 2, missingItems: [] },
+        channels: [NotificationChannel.SMS],
+      });
+    const composed = {
+      body: 'Scholarmancy: Pip 2 new missing (5 total). scholarmancy.com/s/Ab3xK9pQ2z Reply STOP to opt out.',
+      logId: '65a000000000000000000009',
+      summary: { generatedAt: '2026-12-04T22:00:00.000Z', children: [] },
+    };
+
+    it('goes as the summary text, its record under the id its link opens', async () => {
+      const compose = jest.fn().mockResolvedValue(composed);
+      const delivery = new SMSDelivery(mockGuarded as unknown as GuardedSmsSender, {
+        missingSummary: { compose },
+      });
+
+      const result = await delivery.deliver(missingWork('5f00000000000000000000a1'));
+
+      expect(compose).toHaveBeenCalledWith({
+        recipientUserId: '5f00000000000000000000a1',
+        studentId: CHILD,
+        triggerData: expect.objectContaining({ missingCount: 2 }),
+      });
+      expect(mockGuarded.sendTransactional).toHaveBeenCalledTimes(1);
+      expect(mockGuarded.sendTransactional).toHaveBeenCalledWith(
+        '+15125550100',
+        composed.body,
+        expect.objectContaining({
+          recipientUserId: '5f00000000000000000000a1',
+          studentIds: [CHILD],
+          kind: 'missing_summary',
+          templateName: 'sms_missing_summary',
+          logId: composed.logId,
+          summary: composed.summary,
+        })
+      );
+      expect(result).toMatchObject({ success: true, recorded: true });
+    });
+
+    it.each([
+      ['cannot be built', jest.fn().mockResolvedValue(null)],
+      ['fails to be built', jest.fn().mockRejectedValue(new Error('database down'))],
+    ])('goes as the alert text when the summary %s', async (_what, compose) => {
+      jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const delivery = new SMSDelivery(mockGuarded as unknown as GuardedSmsSender, {
+        missingSummary: { compose },
+      });
+
+      await delivery.deliver(missingWork('5f00000000000000000000a1'));
+
+      const [, body, meta] = mockGuarded.sendTransactional.mock.calls[0]!;
+      expect(body).toBe(
+        'Scholarmancy: Pip has 2 new missing assignments in a class. Details: https://scholarmancy.com/alerts Reply STOP to opt out.'
+      );
+      expect(meta).not.toHaveProperty('logId');
+    });
+
+    it('is not built for a text with no account to link to, nor for other alerts', async () => {
+      const compose = jest.fn().mockResolvedValue(composed);
+      const delivery = new SMSDelivery(mockGuarded as unknown as GuardedSmsSender, {
+        missingSummary: { compose },
+      });
+
+      await delivery.deliver(missingWork());
+      await delivery.deliver(
+        new Notification({
+          agentType: AgentType.PARENT,
+          studentId: CHILD,
+          userId: '+15125550100',
+          recipientUserId: '5f00000000000000000000a1',
+          subject: 's',
+          body: 'b',
+          priority: NotificationPriority.HIGH,
+          triggerType: 'grade_drop',
+          triggerData: { studentName: 'Pip', course: 'Math' },
+          channels: [NotificationChannel.SMS],
+        })
+      );
+
+      expect(compose).not.toHaveBeenCalled();
+    });
+  });
+
   describe('a text that is not sent', () => {
     const text = (): Notification =>
       new Notification({

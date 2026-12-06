@@ -26,7 +26,7 @@ import {
   type IEmailDigestPendingItem,
 } from '@scholaracle/database';
 import { flushEmailDigests } from './digest/digest-flush';
-import { SmsDigestFlusher } from './digest/sms-digest-flush';
+import { TextSummaryFlusher } from './digest/text-summary-flush';
 import { flushGlanceEmails } from './glance/glance-flush';
 import { EmailDelivery, SendGridTransport, SmtpTransport } from '@scholaracle/agents';
 import type { IEmailTransport } from '@scholaracle/agents';
@@ -80,9 +80,6 @@ function getSendGridConfig(config: IWorkerConfig): {
     fromName: config.sendGridFromName ?? process.env['SENDGRID_FROM_NAME'] ?? 'Scholarmancy',
   };
 }
-
-/** Default UTC hour to send daily SMS and email digest (6 PM). */
-const DIGEST_UTC_HOUR = 18;
 
 function smsWebOrigin(): string {
   return (
@@ -420,16 +417,12 @@ export async function startWorker(config: IWorkerConfig = {}): Promise<void> {
   notificationWorker.start();
 
   if (smsStack) {
-    const smsDigests = new SmsDigestFlusher(database, smsStack.guardedSender, {
-      webOrigin: smsWebOrigin(),
-    });
+    // Each person's daily text summary goes at their own time on their school days.
+    const textSummaries = new TextSummaryFlusher(database, smsStack.guardedSender);
     safeInterval(
-      'sms-digest',
+      'text-summary',
       async () => {
-        const now = new Date();
-        if (now.getUTCHours() === DIGEST_UTC_HOUR) {
-          await smsDigests.flush(now);
-        }
+        await textSummaries.flush(new Date());
       },
       60_000
     );
