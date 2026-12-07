@@ -1,6 +1,8 @@
 import type { Db } from 'mongodb';
 import {
   INGEST_REACT_JOB_TYPE,
+  createReminderSink,
+  sendStudentMissingHeadsUp,
   type IIngestReactBatchItem,
   type IJob,
   type MongoQueue,
@@ -47,6 +49,19 @@ export interface IIngestReactDeps {
   readonly assetStore?: IAssetStore;
   /** The clock. Tests inject it. */
   readonly clock?: () => Date;
+  /** The site's address for the links in a student's email. Default: BASE_URL, then the site. */
+  readonly webOrigin?: string;
+  /** Tells a student about new missing work. Tests replace it; the default is the real sink. */
+  readonly tellStudent?: (studentId: string) => Promise<unknown>;
+}
+
+function defaultWebOrigin(): string {
+  return (
+    process.env['BASE_URL'] ||
+    process.env['WEB_URL'] ||
+    process.env['NEXT_PUBLIC_APP_URL'] ||
+    'https://scholarmancy.com'
+  );
 }
 
 function batchItems(job: IJob): readonly IIngestReactBatchItem[] {
@@ -89,13 +104,39 @@ export async function processIngestReactJob(job: IJob, deps: IIngestReactDeps): 
     });
   }
 
-  await generateAlertsFromIngestedAssignments({
+  const found = await generateAlertsFromIngestedAssignments({
     database: deps.database,
     userId,
     queue: deps.queue,
     baselines,
     now,
   });
+  // A child with a student login hears about new missing work right after the sync (once per
+  // sync per child). The adults hear in the daily summary, or at once when it is serious (the
+  // escalation rule, run by the workers from the events the alerts step recorded).
+  const sink = createReminderSink({
+    database: deps.database,
+    queue: deps.queue,
+    webOrigin: deps.webOrigin ?? defaultWebOrigin(),
+  });
+  const tellStudent =
+    deps.tellStudent ??
+    ((studentId: string): Promise<unknown> =>
+      sendStudentMissingHeadsUp(
+        { database: deps.database, sink, clock: { now: () => now } },
+        studentId
+      ));
+  for (const child of found) {
+    try {
+      await tellStudent(child.studentId);
+    } catch (err: unknown) {
+      // The sync's other messages stand: a failed heads-up is logged, never retried as a react.
+      logger.warn(
+        { err, job: 'ingest-react', jobId: job._id.toString() },
+        'student heads-up failed'
+      );
+    }
+  }
   logger.info(
     {
       job: 'ingest-react',

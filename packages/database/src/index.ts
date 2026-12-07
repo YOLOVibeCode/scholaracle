@@ -43,6 +43,7 @@ export * from './repositories/CourseTutorialOverrideRepository';
 export * from './repositories/CouponRepository';
 export * from './repositories/SmsDigestPendingRepository';
 export * from './repositories/TextSummaryStateRepository';
+export * from './repositories/MissingEscalationRepository';
 export * from './repositories/EmailDigestPendingRepository';
 export * from './repositories/AiUsageRepository';
 export * from './repositories/WebhookEventRepository';

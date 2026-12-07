@@ -79,6 +79,7 @@ import {
   INGEST_REACT_MAX_WAIT_MS,
   INGEST_REACT_QUIET_MS,
   ingestReactJobKey,
+  recordEscalationEvent,
   type IIngestReactBatchItem,
   type MongoQueue,
 } from '@scholaracle/agents';
@@ -420,6 +421,12 @@ export interface IAlertBaseline {
   readonly studentExternalIds?: ReadonlySet<string>;
 }
 
+/** The children a react found newly missing work for, and how many items each. */
+export interface IReactNewMissing {
+  readonly studentId: string;
+  readonly count: number;
+}
+
 export async function generateAlertsFromIngestedAssignments(params: {
   readonly database: Db;
   readonly userId: string;
@@ -429,13 +436,13 @@ export async function generateAlertsFromIngestedAssignments(params: {
   readonly baseline?: IAlertBaseline;
   /** Several sources' first syncs reacted to at once (the after-sync react job). */
   readonly baselines?: readonly IAlertBaseline[];
-}): Promise<void> {
+}): Promise<IReactNewMissing[]> {
   const userRepo = new UserRepository(params.database);
   const alertRepo = new AlertRepository(params.database);
   const studentRepo = new StudentRepository(params.database);
 
   const user = await userRepo.findById(params.userId);
-  if (!user) return;
+  if (!user) return [];
 
   const reconciliationMatches = await runAssignmentReconciliation({
     database: params.database,
@@ -740,6 +747,12 @@ export async function generateAlertsFromIngestedAssignments(params: {
     }
   }
 
+  // Serious missing work (many new items for one child) is also recorded for the workers'
+  // escalation rule, which texts parents at once, whatever they chose for texts.
+  for (const [studentId, group] of newMissingByStudent) {
+    await recordEscalationEvent(params.database, { studentId, items: group.items, at: now });
+  }
+
   // One message per child for this sync's newly missing work, not one per assignment.
   if (params.queue) {
     for (const [studentId, group] of newMissingByStudent) {
@@ -764,6 +777,10 @@ export async function generateAlertsFromIngestedAssignments(params: {
         });
     }
   }
+  return [...newMissingByStudent].map(([studentId, group]) => ({
+    studentId,
+    count: group.items.length,
+  }));
 }
 
 /**
