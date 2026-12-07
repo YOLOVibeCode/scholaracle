@@ -28,6 +28,8 @@ import {
 import { flushEmailDigests } from './digest/digest-flush';
 import { TextSummaryFlusher } from './digest/text-summary-flush';
 import { flushGlanceEmails } from './glance/glance-flush';
+import { MissingWorkEscalator } from '@scholaracle/agents';
+import { ShortLinkService } from '@scholaracle/database';
 import { EmailDelivery, SendGridTransport, SmtpTransport } from '@scholaracle/agents';
 import type { IEmailTransport } from '@scholaracle/agents';
 import {
@@ -423,6 +425,20 @@ export async function startWorker(config: IWorkerConfig = {}): Promise<void> {
       'text-summary',
       async () => {
         await textSummaries.flush(new Date());
+      },
+      60_000
+    );
+    // Serious missing work (3+ new for one child in a sync, or still missing after 2 school
+    // days) is texted at once, even to people who keep their texts for the summary.
+    const escalator = new MissingWorkEscalator(
+      database,
+      smsStack.guardedSender,
+      new ShortLinkService({ database })
+    );
+    safeInterval(
+      'missing-escalation',
+      async () => {
+        await escalator.sweep(new Date());
       },
       60_000
     );

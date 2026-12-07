@@ -28,3 +28,11 @@ export * from './ai';
 export * from './studio';
 export * from './weeklyReview';
 export { firstNameOf } from './text/firstName';
+export * from './escalation';
+export {
+  sendStudentMissingHeadsUp,
+  studentHeadsUpBody,
+  STUDENT_MESSAGES_PER_DAY,
+  type StudentHeadsUpOutcome,
+  type IStudentHeadsUpDeps,
+} from './guidance/StudentMissingHeadsUp';

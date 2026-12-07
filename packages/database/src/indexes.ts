@@ -370,6 +370,14 @@ export async function createIndexes(database: Db): Promise<void> {
   // The daily text summary: one row per person.
   await database.collection('text_summary_state').createIndex({ userId: 1 }, { unique: true });
 
+  // Escalation texts for serious missing work: events (TTL) and one claim per person, child, day.
+  const escalationEvents = database.collection('missing_escalation_events');
+  await escalationEvents.createIndex({ createdAt: 1 });
+  await escalationEvents.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+  const escalationClaims = database.collection('missing_escalation_claims');
+  await escalationClaims.createIndex({ userId: 1, studentId: 1, day: 1 }, { unique: true });
+  await escalationClaims.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+
   // Short personal links in texts (/s/<code>): looked up by code, removed by the database after
   // their 30 days, and deleted with the recipient's account.
   const shortLinks = database.collection('short_links');

@@ -208,3 +208,16 @@ export interface IMessageDetailResponse {
   readonly success: true;
   readonly data: IMessageDetail;
 }
+
+/**
+ * When missing work is serious enough to text a parent at once, even one who keeps their
+ * texts for the daily summary. Either rule is enough; both are adjustable here.
+ *
+ * - at least this many items newly missing for one child in one react after a sync;
+ * - or an item still missing this many school days after it first went missing.
+ */
+export const ESCALATION_MIN_NEW = 3;
+export const ESCALATION_STILL_MISSING_SCHOOL_DAYS = 2;
+
+/** The most new items an escalation event keeps (to mark them on the record); counts are exact. */
+export const ESCALATION_MAX_EVENT_ITEMS = 25;

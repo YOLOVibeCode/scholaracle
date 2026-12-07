@@ -64,6 +64,17 @@ describe('createIndexes', () => {
     expect(indexes.find((i) => i.key['userId'] === 1)?.unique).toBe(true);
   });
 
+  it('allows one escalation claim per person, child and day, and expires both collections', async () => {
+    const claims = await indexesOf('missing_escalation_claims');
+    expect(
+      claims.find((i) => i.key['userId'] === 1 && i.key['studentId'] === 1 && i.key['day'] === 1)
+        ?.unique
+    ).toBe(true);
+    expect(claims.find((i) => i.key['expiresAt'] === 1)?.expireAfterSeconds).toBe(0);
+    const events = await indexesOf('missing_escalation_events');
+    expect(events.find((i) => i.key['expiresAt'] === 1)?.expireAfterSeconds).toBe(0);
+  });
+
   it('is idempotent', async () => {
     await expect(createIndexes(database)).resolves.toBeUndefined();
   });
