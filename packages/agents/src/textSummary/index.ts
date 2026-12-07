@@ -1,8 +1,10 @@
 export {
   buildDailySummarySmsBody,
+  buildEscalationSmsBody,
   buildMissingSyncSmsBody,
   smsLinkText,
   summaryTextOrder,
+  type EscalationTextReason,
   type ISummaryTextLine,
 } from './textSummaryText';
 export {

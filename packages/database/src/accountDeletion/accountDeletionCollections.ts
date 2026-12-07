@@ -67,6 +67,8 @@ export const USER_SCOPED_DELETION_TARGETS: readonly UserScopedDeletionTarget[] =
   { name: 'sms_digest_pending' },
   // When this person's daily text summary last went out.
   { name: 'text_summary_state' },
+  // Which days this person was texted about which child's serious missing work.
+  { name: 'missing_escalation_claims' },
   { name: 'ai_usage' },
   { name: 'repair_proposals' },
   { name: 'admin_notes' },
@@ -91,6 +93,7 @@ export const STUDENT_SCOPED_DELETION_COLLECTIONS = [
   // The reminder ladder's record of what it sent, and its two-a-day count.
   'guidance_sends',
   'guidance_student_days',
+  'missing_escalation_events',
   'student_login_audit',
   'shared_parent_transfer_confirmations',
   // Written by older versions of the server. Nothing writes them now.

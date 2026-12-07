@@ -3,6 +3,7 @@ import { isGsm7 } from '../sms/gsm7';
 import { SMS_SEGMENT_LIMIT } from '../sms/alertSmsTemplates';
 import {
   buildDailySummarySmsBody,
+  buildEscalationSmsBody,
   buildMissingSyncSmsBody,
   smsLinkText,
   summaryTextOrder,
@@ -161,5 +162,41 @@ describe('summaryTextOrder', () => {
     expect(
       summaryTextOrder([line('A', 1), line('B', 1, 1), line('C', 1)]).map((l) => l.name)
     ).toEqual(['B', 'A', 'C']);
+  });
+});
+
+describe('buildEscalationSmsBody', () => {
+  it('says how many are new and how many in all, in one segment the gate leaves alone', () => {
+    const body = buildEscalationSmsBody(
+      { name: 'Cornelius Example', missingTotal: 6, missingNew: 4 },
+      LINK
+    );
+
+    expect(body).toBe(`Scholarmancy: Cornelius has 4 new missing (6 total). ${TAIL}`);
+    expectOneSegment(body);
+  });
+
+  it('says it is still missing, not new, for the school-day rule', () => {
+    const body = buildEscalationSmsBody(
+      { name: 'Cornelius Example', missingTotal: 5, missingNew: 2 },
+      LINK,
+      { kind: 'still_missing', schoolDays: 2 }
+    );
+
+    expect(body).toBe(
+      `Scholarmancy: Cornelius has 2 still missing after 2 school days (5 total). ${TAIL}`
+    );
+    expectOneSegment(body);
+  });
+
+  it('shortens a long name before a count', () => {
+    const body = buildEscalationSmsBody(
+      { name: 'Bartholomew-Maximilian Example', missingTotal: 12, missingNew: 11 },
+      LINK,
+      { kind: 'still_missing', schoolDays: 2 }
+    );
+
+    expect(body).toContain('11 still missing after 2 school days (12 total)');
+    expectOneSegment(body);
   });
 });

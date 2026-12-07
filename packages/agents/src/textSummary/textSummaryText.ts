@@ -148,3 +148,41 @@ export function buildMissingSyncSmsBody(line: ISummaryTextLine, url: string): st
     `${PREFIX}${shortenSmsValue(textName(line.name), MIN_NAME_LENGTH)} ${fresh} new missing (${total} total). ${url.trim()}${STOP}`
   );
 }
+
+/** Why an escalation text goes at once. */
+export type EscalationTextReason =
+  /** Several items went missing in one sync: "has 4 new missing (6 total)". */
+  | { readonly kind: 'many_new' }
+  /** Work is still missing after some school days: "has 2 still missing after 2 school days". */
+  | { readonly kind: 'still_missing'; readonly schoolDays: number };
+
+/**
+ * The text that goes at once for serious missing work, even to a person who keeps their
+ * texts for the daily summary:
+ *
+ *   "Scholarmancy: Cornelius has 4 new missing (6 total). scholarmancy.com/s/Ab3xK9pQ2z Reply STOP to opt out."
+ *   "Scholarmancy: Cornelius has 2 still missing after 2 school days (6 total). scholarmancy.com/s/... "
+ *
+ * @param line - the child; `missingNew` is how many the reason is about (new, or still missing)
+ */
+export function buildEscalationSmsBody(
+  line: ISummaryTextLine,
+  url: string,
+  reason: EscalationTextReason = { kind: 'many_new' }
+): string {
+  const about = Math.max(1, count(line.missingNew));
+  const total = Math.max(about, count(line.missingTotal));
+  const link = smsLinkText(url);
+  const what =
+    reason.kind === 'many_new'
+      ? `${about} new missing`
+      : `${about} still missing after ${Math.max(1, count(reason.schoolDays))} school days`;
+  const text = fitNames(
+    [textName(line.name)],
+    ([name]) => `${PREFIX}${name} has ${what} (${total} total). ${link}${STOP}`
+  );
+  return (
+    text ??
+    `${PREFIX}${shortenSmsValue(textName(line.name), MIN_NAME_LENGTH)} has ${what} (${total} total). ${url.trim()}${STOP}`
+  );
+}

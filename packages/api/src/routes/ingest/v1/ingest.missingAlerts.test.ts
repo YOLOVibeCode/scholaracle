@@ -88,6 +88,7 @@ describe('Ingest v1: missing-work messages', () => {
       'revoked_connector_tokens',
       'slc_assignments',
       'alerts',
+      'missing_escalation_events',
       'jobs',
     ]) {
       await database.collection(name).deleteMany({});
@@ -134,7 +135,8 @@ describe('Ingest v1: missing-work messages', () => {
     connectorToken: string,
     sourceId: string,
     studentExternalId: string,
-    missing: readonly string[]
+    missing: readonly string[],
+    tellStudent?: (studentId: string) => Promise<unknown>
   ): Promise<void> {
     await request(app)
       .post('/api/ingest/v1/sources')
@@ -188,7 +190,7 @@ describe('Ingest v1: missing-work messages', () => {
     // The account reacts in the after-sync job, not in the response.
     await new Promise((resolve) => setImmediate(resolve));
     expect(notifyJobs()).toHaveLength(notifiedBefore);
-    await new IngestReactRunner({ database, queue }).drain();
+    await new IngestReactRunner({ database, queue, tellStudent }).drain();
     // Notify jobs are queued without awaiting the react.
     await new Promise((resolve) => setImmediate(resolve));
   }
@@ -268,5 +270,61 @@ describe('Ingest v1: missing-work messages', () => {
       const relatedData = alertOf(byChild.get(child)!)['relatedData'] as Record<string, unknown>;
       expect(relatedData['missingCount']).toBe(2);
     }
+  });
+
+  describe('the escalation rule: many new items for one child in one react', () => {
+    const events = (): Promise<Record<string, unknown>[]> =>
+      database.collection('missing_escalation_events').find({}).toArray();
+
+    it('records an event for the workers at 3 new items, with the exact count', async () => {
+      const { userId, connectorToken } = await connect('escalate-3@test.com');
+      const child = await addChild(userId, 'Casey Example', 'src-aeries');
+      await sync(connectorToken, 'src-aeries', child, ['a1']);
+
+      await sync(connectorToken, 'src-aeries', child, ['a1', 'a2', 'a3', 'a4']);
+
+      const rows = await events();
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ studentId: child, newCount: 3 });
+      expect((rows[0]?.['items'] as unknown[]).length).toBe(3);
+    });
+
+    it('records nothing at 2 new items', async () => {
+      const { userId, connectorToken } = await connect('escalate-2@test.com');
+      const child = await addChild(userId, 'Casey Example', 'src-aeries');
+      await sync(connectorToken, 'src-aeries', child, ['a1']);
+
+      await sync(connectorToken, 'src-aeries', child, ['a1', 'a2', 'a3']);
+
+      expect(await events()).toHaveLength(0);
+    });
+
+    it("records nothing for a source's first-sync backlog, however large", async () => {
+      const { userId, connectorToken } = await connect('escalate-backlog@test.com');
+      const child = await addChild(userId, 'Casey Example', 'src-aeries');
+
+      await sync(connectorToken, 'src-aeries', child, ['a1', 'a2', 'a3', 'a4', 'a5']);
+
+      expect(await events()).toHaveLength(0);
+    });
+
+    it('tells the student login once per child per react, for children with new work only', async () => {
+      const { userId, connectorToken } = await connect('student-first@test.com');
+      const child = await addChild(userId, 'Casey Example', 'src-aeries');
+      await sync(connectorToken, 'src-aeries', child, ['a1']);
+      const told: string[] = [];
+
+      // The react itself, with the heads-up replaced: no real message is made.
+      await sync(connectorToken, 'src-aeries', child, ['a1', 'a2'], (id) => {
+        told.push(id);
+        return Promise.resolve();
+      });
+      await sync(connectorToken, 'src-aeries', child, ['a1', 'a2'], (id) => {
+        told.push(id);
+        return Promise.resolve();
+      });
+
+      expect(told).toEqual([child]);
+    });
   });
 });
