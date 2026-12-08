@@ -6,6 +6,11 @@ import {
   jobRecordTtlSeconds,
 } from './indexes';
 
+// createIndexes builds every collection's indexes, and several tests here start from an empty
+// database each time. That passes 5 s on a slow CI runner (it failed main's deploy gate on
+// 2026-12-07 with no code at fault), so this file gets more room than the Jest default.
+jest.setTimeout(30_000);
+
 interface IIndexInfo {
   readonly name: string;
   readonly key: Record<string, number>;
