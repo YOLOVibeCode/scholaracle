@@ -82,6 +82,20 @@ export function slcAssignmentRowKey(row: SlcRow): string {
  * missing ones: the gradebook rows decide.
  */
 export function hiddenSkywardRowKeys(rows: readonly SlcRow[]): Set<string> {
+  return new Set(skywardHideReasons(rows).keys());
+}
+
+/** Why a Skyward row does not count. */
+export type SkywardHideReason =
+  /** The source's latest sync did not refresh this missing-list row: Skyward stopped listing it. */
+  | 'stale-list-row'
+  /** The gradebook row for the same work has its own status, so the list row gives way. */
+  | 'gradebook-decides'
+  /** The list row stands for the work, so the gradebook row for it is hidden instead. */
+  | 'duplicate-gradebook-row';
+
+/** `hiddenSkywardRowKeys` with the reason each row is hidden. */
+export function skywardHideReasons(rows: readonly SlcRow[]): Map<string, SkywardHideReason> {
   const latestBySource = new Map<string, number>();
   const gradebookByWork = new Map<string, SlcRow[]>();
   const missingList: SlcRow[] = [];
@@ -101,12 +115,12 @@ export function hiddenSkywardRowKeys(rows: readonly SlcRow[]): Set<string> {
     gradebookByWork.set(work, [...(gradebookByWork.get(work) ?? []), row]);
   }
 
-  const hidden = new Set<string>();
+  const hidden = new Map<string, SkywardHideReason>();
   for (const row of missingList) {
     const seen = observedMs(row);
     const latest = latestBySource.get(sourceKey(row));
     if (latest !== undefined && seen < latest) {
-      hidden.add(slcAssignmentRowKey(row));
+      hidden.set(slcAssignmentRowKey(row), 'stale-list-row');
       continue;
     }
     const gradebook = gradebookByWork.get(workKey(row)) ?? [];
@@ -117,9 +131,9 @@ export function hiddenSkywardRowKeys(rows: readonly SlcRow[]): Set<string> {
         !UNDECIDED_GRADEBOOK_STATUSES.has(text(recordOf(g)['status']).trim().toLowerCase())
     );
     if (gradebookDecides) {
-      hidden.add(slcAssignmentRowKey(row));
+      hidden.set(slcAssignmentRowKey(row), 'gradebook-decides');
     } else {
-      for (const g of gradebook) hidden.add(slcAssignmentRowKey(g));
+      for (const g of gradebook) hidden.set(slcAssignmentRowKey(g), 'duplicate-gradebook-row');
     }
   }
   return hidden;
