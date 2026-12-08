@@ -378,6 +378,11 @@ export async function createIndexes(database: Db): Promise<void> {
   await escalationClaims.createIndex({ userId: 1, studentId: 1, day: 1 }, { unique: true });
   await escalationClaims.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
+  // Why each alert was sent, held, kept for a digest or skipped, per person and channel (60 days).
+  const decisions = database.collection('notification_decisions');
+  await decisions.createIndex({ studentId: 1, at: -1 });
+  await decisions.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+
   // Short personal links in texts (/s/<code>): looked up by code, removed by the database after
   // their 30 days, and deleted with the recipient's account.
   const shortLinks = database.collection('short_links');

@@ -94,6 +94,8 @@ export const STUDENT_SCOPED_DELETION_COLLECTIONS = [
   'guidance_sends',
   'guidance_student_days',
   'missing_escalation_events',
+  // Why alerts about this child were sent, held or skipped, for every adult.
+  'notification_decisions',
   'student_login_audit',
   'shared_parent_transfer_confirmations',
   // Written by older versions of the server. Nothing writes them now.
@@ -106,7 +108,11 @@ export const STUDENT_SCOPED_DELETION_COLLECTIONS = [
  * A message to a co-parent can be kept under the owner's `userId`, or under nobody's account
  * (a phone number); these go with the person who received them.
  */
-export const RECIPIENT_SCOPED_DELETION_COLLECTIONS = ['communication_logs'] as const;
+export const RECIPIENT_SCOPED_DELETION_COLLECTIONS = [
+  'communication_logs',
+  // Why each alert was sent, held or skipped for this person.
+  'notification_decisions',
+] as const;
 
 /** Hard-deleted by `{ _id: userId }`: the row's id is the owner's user id. */
 export const USER_ID_KEYED_DELETION_COLLECTIONS = ['sync_staleness_alerts'] as const;

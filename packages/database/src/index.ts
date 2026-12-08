@@ -96,6 +96,8 @@ export {
   type IMissingWorkContext,
 } from './helpers/missingWork';
 
+export * from './repositories/NotificationDecisionRepository';
+
 // Auth
 export * from './repositories/PasswordResetTokenRepository';
 export * from './repositories/RefreshTokenRepository';

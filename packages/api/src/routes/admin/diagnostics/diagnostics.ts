@@ -6,7 +6,11 @@ import type { Db } from 'mongodb';
 import { ObjectId } from 'mongodb';
 import { AdminAuthService } from '@scholaracle/auth';
 import { resolveStudentTimeZone, slcQueryForChild } from '@scholaracle/agents';
-import { StudentRepository, explainMissingWork } from '@scholaracle/database';
+import {
+  NotificationDecisionRepository,
+  StudentRepository,
+  explainMissingWork,
+} from '@scholaracle/database';
 import { ValidationError } from '@scholaracle/contracts';
 import { adminAuthMiddleware } from '../../../middleware/adminAuth';
 import { asyncHandler } from '../../../middleware/asyncHandler';
@@ -651,6 +655,59 @@ export function createDiagnosticsRouter(config: IDiagnosticsRouterConfig): Route
         now,
       });
       res.status(200).json({ success: true, studentId, asOf: now.toISOString(), explanation });
+    })
+  );
+
+  /**
+   * GET /api/admin/diagnostics/explain-message/:studentId?days=7
+   * Why alerts about a child were sent, held, kept for a digest or skipped, per person and
+   * channel, beside the sends that actually went out. Ids and codes only: no addresses, numbers
+   * or message text.
+   */
+  router.get(
+    '/explain-message/:studentId',
+    asyncHandler(async (req: Request, res: Response) => {
+      const { studentId } = req.params;
+      if (studentId === undefined || !ObjectId.isValid(studentId)) {
+        throw new ValidationError('studentId must be a student id');
+      }
+      const days = Math.min(
+        Math.max(Number.parseInt(String(req.query['days'] ?? '7'), 10) || 7, 1),
+        60
+      );
+      const db = config.database;
+      const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+      const decisions = await new NotificationDecisionRepository(db).listForStudent(
+        studentId,
+        since
+      );
+      const tally: Record<string, number> = {};
+      for (const d of decisions) {
+        const key = `${d.channel}:${d.outcome}:${d.reason}`;
+        tally[key] = (tally[key] ?? 0) + 1;
+      }
+      const sends = await db
+        .collection('communication_logs')
+        .find(
+          { studentIds: studentId, createdAt: { $gte: since } },
+          {
+            projection: {
+              _id: 0,
+              channel: 1,
+              kind: 1,
+              status: 1,
+              recipientUserId: 1,
+              failureReason: 1,
+              createdAt: 1,
+            },
+          }
+        )
+        .sort({ createdAt: -1 })
+        .limit(100)
+        .toArray();
+      res
+        .status(200)
+        .json({ success: true, studentId, since: since.toISOString(), tally, decisions, sends });
     })
   );
 

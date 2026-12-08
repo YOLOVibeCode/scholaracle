@@ -227,4 +227,104 @@ describe('Admin diagnostics routes', () => {
       expect(res.body.runs).toEqual([]);
     });
   });
+  describe('GET /explain-message/:studentId', () => {
+    let adminToken: string;
+
+    beforeAll(async () => {
+      ({ token: adminToken } = await createTestAdmin(database, JWT_SECRET, {
+        email: 'message-admin@test.com',
+        password: 'TestPass123!',
+        name: 'Message Admin',
+        role: 'admin',
+      }));
+    });
+
+    it('rejects a request without a token', async () => {
+      const res = await request(app).get(
+        '/api/admin/diagnostics/explain-message/64b000000000000000000001'
+      );
+      expect(res.status).toBe(401);
+    });
+
+    it('rejects an id that is not a student id', async () => {
+      const res = await request(app)
+        .get('/api/admin/diagnostics/explain-message/nope')
+        .set('Authorization', `Bearer ${adminToken}`);
+      expect(res.status).toBe(400);
+    });
+
+    it('lists a child’s decisions with a tally, beside what was sent, with no message text', async () => {
+      const studentId = new ObjectId().toString();
+      const at = new Date();
+      await database.collection('notification_decisions').insertMany([
+        {
+          studentId,
+          alertType: 'missing_assignment',
+          severity: 'warning',
+          recipientKind: 'parent',
+          recipientUserId: 'adult-1',
+          channel: 'email',
+          outcome: 'held',
+          reason: 'quiet-hours',
+          until: new Date(at.getTime() + 3600_000),
+          at,
+          expiresAt: new Date(at.getTime() + 86_400_000),
+        },
+        {
+          studentId,
+          alertType: 'missing_assignment',
+          severity: 'warning',
+          recipientKind: 'parent',
+          recipientUserId: 'adult-1',
+          channel: 'sms',
+          outcome: 'skipped',
+          reason: 'no-text-number-or-consent',
+          at: new Date(at.getTime() - 1000),
+          expiresAt: new Date(at.getTime() + 86_400_000),
+        },
+        {
+          studentId: new ObjectId().toString(),
+          alertType: 'missing_assignment',
+          severity: 'warning',
+          recipientKind: 'parent',
+          channel: 'push',
+          outcome: 'queued',
+          reason: 'sent',
+          at,
+          expiresAt: new Date(at.getTime() + 86_400_000),
+        },
+      ]);
+      await database.collection('communication_logs').insertOne({
+        userId: 'adult-1',
+        channel: 'email',
+        kind: 'alert',
+        status: 'sent',
+        recipientUserId: 'adult-1',
+        studentIds: [studentId],
+        subject: 'A secret subject',
+        content: 'A secret body',
+        recipientEmail: 'adult@example.com',
+        createdAt: at,
+      });
+
+      const res = await request(app)
+        .get(`/api/admin/diagnostics/explain-message/${studentId}?days=7`)
+        .set('Authorization', `Bearer ${adminToken}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.decisions.map((d: { channel: string }) => d.channel)).toEqual([
+        'email',
+        'sms',
+      ]);
+      expect(res.body.tally).toEqual({
+        'email:held:quiet-hours': 1,
+        'sms:skipped:no-text-number-or-consent': 1,
+      });
+      expect(res.body.sends).toHaveLength(1);
+      expect(res.body.sends[0]).toMatchObject({ channel: 'email', kind: 'alert', status: 'sent' });
+      const text = JSON.stringify(res.body);
+      expect(text).not.toContain('secret');
+      expect(text).not.toContain('adult@example.com');
+    });
+  });
 });
