@@ -64,6 +64,8 @@ export interface IEnvelopeUploader {
     readonly connectorToken: string;
     readonly error: string;
     readonly clientMeta?: Readonly<Record<string, string>>;
+    /** Where the run stopped and what was in hand: short plain text, no page content. */
+    readonly context?: Readonly<Record<string, string>>;
   }): Promise<void>;
   uploadRunSkeleton(params: {
     readonly runId: string;

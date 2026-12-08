@@ -186,6 +186,34 @@ describe('runSyncPipeline', () => {
       expect((err as SyncError).cause).toBe(underlying);
     });
 
+    it('sends the server where a failed run stopped, with the platform, and no page content', async () => {
+      const uploader = makeUploader();
+      await captureError(
+        uploader,
+        makeRecorder(),
+        stubResolver({
+          scrape: async () => {
+            throw new Error('portal timed out');
+          },
+        })
+      );
+      const params = (uploader.reportRunFailure as jest.Mock).mock.calls[0]?.[0] as {
+        error: string;
+        context?: Record<string, string>;
+      };
+      expect(params.error).toBe('portal timed out');
+      expect(params.context).toMatchObject({
+        stage: 'extract',
+        lastPhase: 'extracting',
+        provider: 'canvas',
+        portalHost: 'school.instructure.com',
+        clientType: 'mobile',
+        failurePhase: 'portal',
+      });
+      expect(typeof params.context?.['platform']).toBe('string');
+      expect(typeof params.context?.['osVersion']).toBe('string');
+    });
+
     it('should tag transform failures as phase "local" and preserve the cause', async () => {
       const underlying = new Error('bad extract shape');
       const err = await captureError(

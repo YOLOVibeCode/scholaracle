@@ -129,6 +129,8 @@ const HELP = `sm <command>
   get </api/admin/...>      read one admin endpoint, personal fields redacted (--raw to see them)
   sync-status               admin diagnostics: sync status
   student <studentId>       admin diagnostics: one child's data summary
+  explain-missing <studentId>  why a child's missing count is what it is, row by row
+  runs <studentId>          a child's recent sync runs, with a failed run's context
 Writes need --apply. Personal fields are redacted unless --raw. See tools/ops/README.md.`;
 
 try {
@@ -140,6 +142,10 @@ try {
   } else if (cmd === 'get') print(await adminGet(rest[0] ?? ''));
   else if (cmd === 'sync-status') print(await adminGet('/api/admin/diagnostics/sync-status'));
   else if (cmd === 'student') print(await adminGet(`/api/admin/diagnostics/student-data/${encodeURIComponent(rest[0] ?? '')}`));
+  else if (cmd === 'explain-missing')
+    print(await adminGet(`/api/admin/diagnostics/explain-missing/${encodeURIComponent(rest[0] ?? '')}`));
+  else if (cmd === 'runs')
+    print(await adminGet(`/api/admin/diagnostics/ingest-runs/${encodeURIComponent(rest[0] ?? '')}`));
   else console.log(HELP);
 } catch (e) {
   console.error(`sm: ${e.message}`);

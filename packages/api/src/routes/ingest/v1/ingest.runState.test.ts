@@ -240,4 +240,38 @@ describe('Ingest v1 run state machine', () => {
     expect(res.status).toBe(200);
     expect(res.body.failed).toBe(true);
   });
+  it('keeps a failed run’s context, with web addresses and personal details stripped', async () => {
+    const connectorToken = await getConnectorToken();
+    await registerSource(connectorToken, 'src-fail-context');
+    const start = await request(app)
+      .post('/api/ingest/v1/runs')
+      .set('Authorization', `Bearer ${connectorToken}`)
+      .send({ sourceId: 'src-fail-context', runId: 'run-fail-context' });
+    const runId = start.body.runId as string;
+
+    const res = await request(app)
+      .post(`/api/ingest/v1/runs/${runId}/complete`)
+      .set('Authorization', `Bearer ${connectorToken}`)
+      .send({
+        status: 'failed',
+        error: 'ZERO_ROWS',
+        context: {
+          lastPhase: 'extracting',
+          platform: 'android',
+          pageUrl: 'https://portal.example.test/home?session=abc123&student=999#top',
+          note: 'mail parent@example.com about 2145550100',
+          'bad key': 'dropped',
+          nested: { a: 1 },
+        },
+      });
+    expect(res.status).toBe(200);
+
+    const stored = await database.collection('slc_runs').findOne({ runId });
+    expect(stored?.['failureContext']).toEqual({
+      lastPhase: 'extracting',
+      platform: 'android',
+      pageUrl: 'https://portal.example.test/home',
+      note: 'mail <email> about <digits>',
+    });
+  });
 });

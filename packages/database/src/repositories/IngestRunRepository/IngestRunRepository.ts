@@ -66,6 +66,7 @@ export interface IIngestRunWriter {
     readonly userId: ObjectId | string;
     readonly runId: string;
     readonly error: string;
+    readonly failureContext?: Readonly<Record<string, string>>;
   }): Promise<boolean>;
 }
 
@@ -225,6 +226,7 @@ export class IngestRunRepository implements IIngestRunReader, IIngestRunWriter {
     readonly userId: ObjectId | string;
     readonly runId: string;
     readonly error: string;
+    readonly failureContext?: Readonly<Record<string, string>>;
   }): Promise<boolean> {
     const result = await this._collection.updateOne(
       {
@@ -237,6 +239,7 @@ export class IngestRunRepository implements IIngestRunReader, IIngestRunWriter {
           status: 'failed' satisfies IngestRunStatus,
           failedAt: new Date(),
           error: params.error,
+          ...(params.failureContext !== undefined ? { failureContext: params.failureContext } : {}),
         },
       }
     );

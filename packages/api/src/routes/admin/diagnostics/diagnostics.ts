@@ -559,6 +559,62 @@ export function createDiagnosticsRouter(config: IDiagnosticsRouterConfig): Route
   );
 
   /**
+   * GET /api/admin/diagnostics/ingest-runs/:studentId?limit=20
+   * A child's recent sync runs, newest first: outcome, timing, steps, and for a failed run what
+   * the client said it knew (`failureContext`: stage, last phase, portal host, platform).
+   */
+  router.get(
+    '/ingest-runs/:studentId',
+    asyncHandler(async (req: Request, res: Response) => {
+      const { studentId } = req.params;
+      if (studentId === undefined || !ObjectId.isValid(studentId)) {
+        throw new ValidationError('studentId must be a student id');
+      }
+      const limit = Math.min(
+        Math.max(Number.parseInt(String(req.query['limit'] ?? '20'), 10) || 20, 1),
+        50
+      );
+      const db = config.database;
+      const student = await db.collection('students').findOne({ _id: new ObjectId(studentId) });
+      if (student === null) {
+        res.status(404).json({ success: false, error: 'Student not found' });
+        return;
+      }
+      const sourceIds = ((student['dataSources'] ?? []) as Array<{ id?: string }>)
+        .map((ds) => ds.id)
+        .filter((id): id is string => typeof id === 'string' && id !== '');
+      const runs =
+        sourceIds.length === 0
+          ? []
+          : await db
+              .collection('slc_runs')
+              .find({ sourceId: { $in: sourceIds } })
+              .sort({ startedAt: -1 })
+              .limit(limit)
+              .toArray();
+      res.status(200).json({
+        success: true,
+        studentId,
+        runs: runs.map((r) => ({
+          runId: r['runId'],
+          sourceId: r['sourceId'],
+          status: r['status'],
+          startedAt: r['startedAt'],
+          uploadedAt: r['uploadedAt'],
+          committedAt: r['committedAt'],
+          failedAt: r['failedAt'],
+          error: r['error'],
+          opCount: r['opCount'],
+          clientMeta: r['clientMeta'],
+          failureContext: r['failureContext'],
+          warnings: r['warnings'],
+          steps: r['steps'],
+        })),
+      });
+    })
+  );
+
+  /**
    * GET /api/admin/diagnostics/explain-missing/:studentId
    * Why a child's missing count is what it is: every row the portals mark missing, with the rule
    * that keeps or drops it. `counted` is the number the board and the texted summaries show.

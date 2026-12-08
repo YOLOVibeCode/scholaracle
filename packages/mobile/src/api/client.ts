@@ -882,6 +882,7 @@ export class ScholarmancyApiClient {
     readonly connectorToken: string;
     readonly error: string;
     readonly clientMeta?: Readonly<Record<string, string>>;
+    readonly context?: Readonly<Record<string, string>>;
   }): Promise<void> {
     const runRes = await this._connectorFetch(
       '/api/ingest/v1/runs',
@@ -901,7 +902,11 @@ export class ScholarmancyApiClient {
     const serverRunId = runBody.runId ?? params.runId;
     await this._connectorFetch(`/api/ingest/v1/runs/${serverRunId}/complete`, {
       method: 'POST',
-      body: JSON.stringify({ status: 'failed', error: params.error }),
+      body: JSON.stringify({
+        status: 'failed',
+        error: params.error,
+        ...(params.context !== undefined ? { context: params.context } : {}),
+      }),
     });
   }
 
