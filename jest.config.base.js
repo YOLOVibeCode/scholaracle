@@ -15,6 +15,8 @@ module.exports = {
   // This prevents Jest from hanging indefinitely waiting for connections to close.
   // Tests should still close connections properly in afterAll hooks, but this is a safety net.
   forceExit: true,
+  // The default summary, plus a list of slow tests. Report only; it never fails a run.
+  reporters: ['default', '<rootDir>/../../jest.slow-tests.reporter.js'],
   roots: ['<rootDir>/src'],
   testMatch: ['**/__tests__/**/*.ts', '**/?(*.)+(spec|test).ts'],
   testPathIgnorePatterns: ['/node_modules/', '/dist/', '/build/'],
