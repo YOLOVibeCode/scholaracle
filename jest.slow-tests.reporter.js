@@ -11,7 +11,8 @@ const MAX_LISTED = 15;
 class SlowTestsReporter {
   constructor(globalConfig, options = {}) {
     const fromEnv = Number(process.env.SLOW_TEST_WARN_MS);
-    this.warnMs = Number.isFinite(fromEnv) && fromEnv > 0 ? fromEnv : (options.warnMs ?? DEFAULT_WARN_MS);
+    this.warnMs =
+      Number.isFinite(fromEnv) && fromEnv > 0 ? fromEnv : (options.warnMs ?? DEFAULT_WARN_MS);
     this.slow = [];
   }
 
@@ -33,7 +34,8 @@ class SlowTestsReporter {
     const lines = this.slow
       .slice(0, MAX_LISTED)
       .map((s) => `  ${(s.ms / 1000).toFixed(1)} s  ${s.file}  ${s.name}`);
-    const more = this.slow.length > MAX_LISTED ? `\n  … and ${this.slow.length - MAX_LISTED} more` : '';
+    const more =
+      this.slow.length > MAX_LISTED ? `\n  … and ${this.slow.length - MAX_LISTED} more` : '';
     console.log(
       `\nSlow tests (over ${(this.warnMs / 1000).toFixed(1)} s; Jest's own limit is 5 s unless a file sets one):\n${lines.join('\n')}${more}\n`
     );
