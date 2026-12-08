@@ -33,6 +33,8 @@ export interface IIngestRunData {
   readonly warnings?: readonly string[] | null;
   readonly steps?: readonly ISlcIngestRunStep[] | null;
   readonly stats?: ISlcIngestRunStats | null;
+  /** What the client knew when a run failed (last phase, counts, host, platform). Sanitized, small. */
+  readonly failureContext?: Readonly<Record<string, string>> | null;
   /** Set when the envelope is accepted; total delta ops in that upload. */
   readonly opCount?: number;
 }
@@ -58,6 +60,7 @@ export class IngestRun {
   public readonly warnings?: readonly string[] | null;
   public readonly steps?: readonly ISlcIngestRunStep[] | null;
   public readonly stats?: ISlcIngestRunStats | null;
+  public readonly failureContext?: Readonly<Record<string, string>> | null;
   public readonly opCount?: number;
 
   constructor(data: IIngestRunData, id?: ObjectId) {
@@ -81,6 +84,7 @@ export class IngestRun {
     this.warnings = data.warnings ?? null;
     this.steps = data.steps ?? null;
     this.stats = data.stats ?? null;
+    this.failureContext = data.failureContext ?? null;
     this.opCount = data.opCount;
   }
 }

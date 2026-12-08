@@ -147,4 +147,84 @@ describe('Admin diagnostics routes', () => {
       });
     });
   });
+  describe('GET /ingest-runs/:studentId', () => {
+    let adminToken: string;
+
+    beforeAll(async () => {
+      ({ token: adminToken } = await createTestAdmin(database, JWT_SECRET, {
+        email: 'runs-admin@test.com',
+        password: 'TestPass123!',
+        name: 'Runs Admin',
+        role: 'admin',
+      }));
+    });
+
+    it('rejects a request without a token', async () => {
+      const res = await request(app).get(
+        '/api/admin/diagnostics/ingest-runs/64b000000000000000000001'
+      );
+      expect(res.status).toBe(401);
+    });
+
+    it('lists a child’s runs newest first, with a failed run’s context', async () => {
+      const studentId = new ObjectId();
+      await database.collection('students').insertOne({
+        _id: studentId,
+        userId: new ObjectId(),
+        name: 'Runs Child',
+        dataSources: [{ id: 'src-runs-1' }],
+      });
+      await database.collection('slc_runs').insertMany([
+        {
+          userId: 'owner',
+          sourceId: 'src-runs-1',
+          runId: 'run-old',
+          status: 'committed',
+          startedAt: new Date('2026-12-01T10:00:00Z'),
+          opCount: 12,
+        },
+        {
+          userId: 'owner',
+          sourceId: 'src-runs-1',
+          runId: 'run-new',
+          status: 'failed',
+          startedAt: new Date('2026-12-02T10:00:00Z'),
+          error: 'ZERO_ROWS',
+          failureContext: { stage: 'zero-rows', lastPhase: 'validating', platform: 'android' },
+        },
+        // Another child's source is not listed.
+        {
+          userId: 'owner',
+          sourceId: 'src-other',
+          runId: 'run-other',
+          status: 'committed',
+          startedAt: new Date('2026-12-03T10:00:00Z'),
+        },
+      ]);
+
+      const res = await request(app)
+        .get(`/api/admin/diagnostics/ingest-runs/${studentId.toString()}`)
+        .set('Authorization', `Bearer ${adminToken}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.runs.map((r: { runId: string }) => r.runId)).toEqual(['run-new', 'run-old']);
+      expect(res.body.runs[0]).toMatchObject({
+        status: 'failed',
+        error: 'ZERO_ROWS',
+        failureContext: { stage: 'zero-rows', lastPhase: 'validating', platform: 'android' },
+      });
+    });
+
+    it('returns no runs for a child with no sources', async () => {
+      const studentId = new ObjectId();
+      await database
+        .collection('students')
+        .insertOne({ _id: studentId, userId: new ObjectId(), name: 'No Sources' });
+      const res = await request(app)
+        .get(`/api/admin/diagnostics/ingest-runs/${studentId.toString()}`)
+        .set('Authorization', `Bearer ${adminToken}`);
+      expect(res.status).toBe(200);
+      expect(res.body.runs).toEqual([]);
+    });
+  });
 });

@@ -38,7 +38,7 @@ import {
   type IConnectorAuthenticatedRequest,
 } from '../../../middleware/connectorAuth';
 import { asyncHandler } from '../../../middleware/asyncHandler';
-import { parseIngestRunStats, parseIngestRunStep } from './ingestTraceHelpers';
+import { parseFailureContext, parseIngestRunStats, parseIngestRunStep } from './ingestTraceHelpers';
 import { assertIngestRunActor, assertRunStatus } from './ingestRunLifecycle';
 import { mintConnectorTokenForDevice } from '../../../services/connectorDeviceTokens';
 import {
@@ -1781,7 +1781,13 @@ export function ingestV1Router(config: IIngestV1RouterConfig): Router {
           typeof req.body?.error === 'string' && req.body.error.length > 0
             ? req.body.error
             : 'Run failed';
-        const failed = await runRepo.failRun({ userId: runDataUserId, runId, error });
+        const failureContext = parseFailureContext(req.body?.context);
+        const failed = await runRepo.failRun({
+          userId: runDataUserId,
+          runId,
+          error,
+          ...(failureContext !== undefined ? { failureContext } : {}),
+        });
         if (!failed) {
           throw new ConflictError('Run is not in a valid state for this request');
         }
