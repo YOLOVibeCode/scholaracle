@@ -1926,6 +1926,116 @@ describe('NotificationService', () => {
       expect(email.getEmailPushNotBefore).not.toHaveBeenCalled();
       expect(sent().filter((j) => j.at !== undefined)).toEqual([]);
     });
+
+    describe('explains what it did', () => {
+      type Note = {
+        channel: string;
+        outcome: string;
+        reason: string;
+        until?: Date;
+        recipientUserId?: string;
+        studentId: string;
+      };
+      let notes: Note[];
+      const recorder = {
+        record: jest.fn(async (d: Note) => {
+          notes.push(d);
+        }),
+      };
+      const summary = (): Array<[string, string, string]> =>
+        notes.map((n) => [n.channel, n.outcome, n.reason]);
+
+      beforeEach(() => {
+        notes = [];
+        recorder.record.mockClear();
+      });
+
+      it('says each channel went at once for a person who chose "now"', async () => {
+        const { svc } = service(missing);
+        svc.useDecisionRecorder(recorder);
+
+        await deliver(svc, missing, { ...person, delivery: 'now' });
+
+        expect(summary()).toEqual([
+          ['email', 'queued', 'sent'],
+          ['sms', 'queued', 'sent'],
+          ['push', 'queued', 'sent'],
+        ]);
+        expect(notes[0]).toMatchObject({ recipientUserId: 'adult-id', studentId: 'student-123' });
+      });
+
+      it('says email, text and push were kept for the digest when the child is on digest', async () => {
+        const { svc } = service(missing);
+        svc.useDecisionRecorder(recorder);
+
+        await deliver(svc, missing, { ...person, delivery: 'digest' });
+
+        expect(summary()).toEqual([
+          ['email', 'digest', 'child-digest'],
+          ['sms', 'digest', 'child-digest'],
+          ['push', 'digest', 'push-kept-for-digest'],
+        ]);
+      });
+
+      it('says email and push were held until quiet hours end, and when', async () => {
+        const until = new Date('2026-12-07T13:00:00Z');
+        const { svc } = service(missing, { quietUntil: until });
+        svc.useDecisionRecorder(recorder);
+
+        await deliver(svc, missing, { ...person, delivery: 'now' });
+
+        expect(
+          notes.filter((n) => n.outcome === 'held').map((n) => [n.channel, n.reason, n.until])
+        ).toEqual([
+          ['email', 'quiet-hours', until],
+          ['push', 'quiet-hours', until],
+        ]);
+      });
+
+      it('says why a person with no number or no push got neither', async () => {
+        const { svc } = service(missing);
+        svc.useDecisionRecorder(recorder);
+
+        await deliver(svc, missing, {
+          userId: 'adult-id',
+          parentEmail: 'adult@example.com',
+          recipientType: 'parent',
+        });
+
+        expect(summary()).toEqual([
+          ['email', 'queued', 'sent'],
+          ['sms', 'skipped', 'no-text-number-or-consent'],
+          ['push', 'skipped', 'push-not-chosen'],
+        ]);
+      });
+
+      it('holds no personal details: ids and codes only', async () => {
+        const { svc } = service(missing);
+        svc.useDecisionRecorder(recorder);
+
+        await deliver(svc, missing, { ...person, delivery: 'now' });
+
+        const text = JSON.stringify(notes);
+        expect(text).not.toContain('adult@example.com');
+        expect(text).not.toContain('+15125550123');
+        expect(text).not.toContain('Subject');
+      });
+
+      it('still delivers when the recorder fails', async () => {
+        const { svc } = service(missing);
+        svc.useDecisionRecorder({
+          record: jest.fn().mockRejectedValue(new Error('database down')),
+        });
+
+        await deliver(svc, missing, { ...person, delivery: 'now' });
+
+        expect(sent().map((j) => j.channel)).toEqual([
+          NotificationChannel.EMAIL,
+          NotificationChannel.SMS,
+          NotificationChannel.PUSH,
+        ]);
+      });
+    });
   });
 
   describe('deliverOne', () => {

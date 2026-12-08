@@ -21,6 +21,7 @@ import {
 import {
   CommunicationLogRepository,
   UserRepository,
+  NotificationDecisionRepository,
   SmsDigestPendingRepository,
   EmailDigestPendingRepository,
   type IEmailDigestPendingItem,
@@ -255,7 +256,15 @@ export function initializeNotificationService(
     };
   }
 
-  return new NotificationService(agents, deliveryRouter, smsDigestOptions, emailDigestOptions);
+  const service = new NotificationService(
+    agents,
+    deliveryRouter,
+    smsDigestOptions,
+    emailDigestOptions
+  );
+  // Why each alert was sent, held, kept for a digest or skipped (read by the admin explain view).
+  if (database) service.useDecisionRecorder(new NotificationDecisionRepository(database));
+  return service;
 }
 
 /**
