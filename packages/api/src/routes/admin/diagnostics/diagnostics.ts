@@ -5,6 +5,8 @@ import { Router, type Request, type Response } from 'express';
 import type { Db } from 'mongodb';
 import { ObjectId } from 'mongodb';
 import { AdminAuthService } from '@scholaracle/auth';
+import { resolveStudentTimeZone, slcQueryForChild } from '@scholaracle/agents';
+import { StudentRepository, explainMissingWork } from '@scholaracle/database';
 import { ValidationError } from '@scholaracle/contracts';
 import { adminAuthMiddleware } from '../../../middleware/adminAuth';
 import { asyncHandler } from '../../../middleware/asyncHandler';
@@ -553,6 +555,46 @@ export function createDiagnosticsRouter(config: IDiagnosticsRouterConfig): Route
           updatedAt: g['updatedAt'],
         })),
       });
+    })
+  );
+
+  /**
+   * GET /api/admin/diagnostics/explain-missing/:studentId
+   * Why a child's missing count is what it is: every row the portals mark missing, with the rule
+   * that keeps or drops it. `counted` is the number the board and the texted summaries show.
+   */
+  router.get(
+    '/explain-missing/:studentId',
+    asyncHandler(async (req: Request, res: Response) => {
+      const { studentId } = req.params;
+      if (studentId === undefined || !ObjectId.isValid(studentId)) {
+        throw new ValidationError('studentId must be a student id');
+      }
+      const db = config.database;
+      const student = await new StudentRepository(db).findById(studentId);
+      if (student === null) {
+        res.status(404).json({ success: false, error: 'Student not found' });
+        return;
+      }
+      const filter = await slcQueryForChild(db, student);
+      const now = new Date();
+      if (filter === null) {
+        res.status(200).json({
+          success: true,
+          studentId,
+          asOf: now.toISOString(),
+          explanation: null,
+          note: 'This child has no portal rows to count.',
+        });
+        return;
+      }
+      const explanation = await explainMissingWork(db, {
+        filter,
+        dataUserId: student.dataUserId(),
+        timeZone: await resolveStudentTimeZone(db, student),
+        now,
+      });
+      res.status(200).json({ success: true, studentId, asOf: now.toISOString(), explanation });
     })
   );
 
