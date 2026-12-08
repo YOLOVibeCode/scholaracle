@@ -7,9 +7,13 @@ export {
   slcAssignmentRowKey,
 } from './skywardMissingRows';
 export {
+  explainMissingWork,
   loadCurrentMissingWork,
   stillCountsAsMissing,
   type ICurrentMissingWork,
+  type IMissingExplainRow,
+  type IMissingExplanation,
+  type MissingVerdict,
   type ILoadMissingWorkInput,
   type IMissingWorkCandidate,
   type IMissingWorkContext,
