@@ -80,6 +80,12 @@ describe('createIndexes', () => {
     expect(events.find((i) => i.key['expiresAt'] === 1)?.expireAfterSeconds).toBe(0);
   });
 
+  it('keeps notification decisions per child, newest first, for 60 days', async () => {
+    const indexes = await indexesOf('notification_decisions');
+    expect(indexes.find((i) => i.key['studentId'] === 1 && i.key['at'] === -1)).toBeDefined();
+    expect(indexes.find((i) => i.key['expiresAt'] === 1)?.expireAfterSeconds).toBe(0);
+  });
+
   it('is idempotent', async () => {
     await expect(createIndexes(database)).resolves.toBeUndefined();
   });

@@ -345,6 +345,26 @@ describe('AccountDeletionService', () => {
     expect(left.map((row) => row['recipientUserId'])).toEqual([otherOwner]);
   });
 
+  it('removes the record of why alerts were sent or held for a deleted co-parent, and no one else’s', async () => {
+    const reg = await authService.register('co-parent-decisions@test.com', PASSWORD, 'Co Parent');
+    if (!reg.success || !reg.user?.id) {
+      throw new Error('register failed');
+    }
+    const coParentId = reg.user.id;
+    const otherAdult = new ObjectId().toString();
+    const decisions = database.collection('notification_decisions');
+    const base = { studentId: new ObjectId().toString(), channel: 'email', outcome: 'queued' };
+    await decisions.insertMany([
+      { ...base, recipientUserId: coParentId },
+      { ...base, recipientUserId: otherAdult },
+    ]);
+
+    await new AccountDeletionService(database).deleteParentAccount(coParentId);
+
+    const left = await decisions.find({}).toArray();
+    expect(left.map((row) => row['recipientUserId'])).toEqual([otherAdult]);
+  });
+
   async function createHousehold(email: string): Promise<IHousehold> {
     const reg = await authService.register(email, PASSWORD, 'Parent');
     if (!reg.success || !reg.user?.id) {

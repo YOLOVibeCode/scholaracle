@@ -1,5 +1,11 @@
 import type { INotificationAgent } from '@scholaracle/interfaces';
-import type { IEmailDigestPendingItem } from '@scholaracle/database';
+import type {
+  IEmailDigestPendingItem,
+  INotificationDecisionRecorder,
+  NotificationDecisionChannel,
+  NotificationDecisionOutcome,
+  NotificationDecisionReason,
+} from '@scholaracle/database';
 import { StudentNotificationGenerator } from '../../generators/StudentNotificationGenerator';
 import { ParentNotificationGenerator } from '../../generators/ParentNotificationGenerator';
 import { DeliveryRouter } from '../../delivery/DeliveryRouter';
@@ -167,6 +173,7 @@ export class NotificationService {
   private readonly _deliveryRouter: DeliveryRouter;
   private readonly _smsDigestOptions?: INotificationServiceSmsDigestOptions;
   private readonly _emailDigestOptions?: INotificationServiceEmailDigestOptions;
+  private _decisions?: INotificationDecisionRecorder;
 
   constructor(
     agents: readonly INotificationAgent[],
@@ -202,6 +209,41 @@ export class NotificationService {
       this._smsDigestOptions = fourth as INotificationServiceSmsDigestOptions | undefined;
       this._emailDigestOptions = fifth;
       this._agents = undefined;
+    }
+  }
+
+  /** Where to write why each alert was sent, held, kept for a digest or skipped. Optional. */
+  public useDecisionRecorder(recorder: INotificationDecisionRecorder): this {
+    this._decisions = recorder;
+    return this;
+  }
+
+  /** Writes one routing decision. Never throws: explaining a delivery must not stop it. */
+  private async _note(
+    alert: Alert,
+    recipient: IResolvedRecipient,
+    recipientKind: 'parent' | 'student',
+    channel: NotificationDecisionChannel,
+    outcome: NotificationDecisionOutcome,
+    reason: NotificationDecisionReason,
+    until?: Date | null
+  ): Promise<void> {
+    if (!this._decisions) return;
+    try {
+      await this._decisions.record({
+        studentId: alert.studentId,
+        alertType: String(alert.type),
+        severity: String(alert.severity),
+        recipientKind,
+        ...(recipient.userId ? { recipientUserId: recipient.userId } : {}),
+        channel,
+        outcome,
+        reason,
+        ...(until ? { until } : {}),
+        at: new Date(),
+      });
+    } catch {
+      // The record is a convenience; the delivery goes on.
     }
   }
 
@@ -444,9 +486,19 @@ export class NotificationService {
 
     for (const recipient of recipients) {
       const useStudent = recipient.recipientType === 'student';
-      if (useStudent && !shouldNotifyStudent(alert.type)) continue;
-      if (!useStudent && !shouldNotifyParent(alert.type)) continue;
-      if (!wantsAlertType(recipient, alert.type)) continue;
+      const kind = useStudent ? 'student' : 'parent';
+      if (useStudent && !shouldNotifyStudent(alert.type)) {
+        await this._note(alert, recipient, kind, 'all', 'skipped', 'type-not-for-student');
+        continue;
+      }
+      if (!useStudent && !shouldNotifyParent(alert.type)) {
+        await this._note(alert, recipient, kind, 'all', 'skipped', 'type-not-for-parent');
+        continue;
+      }
+      if (!wantsAlertType(recipient, alert.type)) {
+        await this._note(alert, recipient, kind, 'all', 'skipped', 'type-not-chosen');
+        continue;
+      }
       const notification = useStudent
         ? (studentNotification ?? parentNotification)
         : (parentNotification ?? studentNotification);
@@ -472,8 +524,10 @@ export class NotificationService {
           channel === NotificationChannel.EMAIL &&
           !recipient.parentEmail &&
           !isDefaultSingleRecipient
-        )
+        ) {
+          await this._note(alert, recipient, kind, 'email', 'skipped', 'no-email-address');
           continue;
+        }
         // Text and push are per person (their own number, their own devices), whatever the
         // notification lists: both are enqueued after the channel loop.
         if (channel === NotificationChannel.SMS && !isDefaultSingleRecipient) continue;
@@ -489,7 +543,17 @@ export class NotificationService {
           const deferred = keepsForDigest
             ? await this._deferEmailToDigest(alert, recipient, notification)
             : await this._tryDeferEmailToDigestEnqueue(alert, recipient, notification);
-          if (deferred) continue;
+          if (deferred) {
+            await this._note(
+              alert,
+              recipient,
+              kind,
+              'email',
+              'digest',
+              recipient.delivery === 'digest' ? 'child-digest' : 'account-digest'
+            );
+            continue;
+          }
         }
 
         const to =
@@ -514,18 +578,48 @@ export class NotificationService {
           { maxAttempts: 5, ...(notBefore !== null ? { scheduledFor: notBefore } : {}) }
         );
         deliveryJobIds.push(jobId);
+        await this._note(
+          alert,
+          recipient,
+          kind,
+          channel,
+          notBefore !== null ? 'held' : 'queued',
+          notBefore !== null ? 'quiet-hours' : 'sent',
+          notBefore
+        );
       }
 
-      if (!useStudent && canText && wantsText(recipient)) {
-        const jobId = await this._enqueueText(alert, queue, basePayload, recipient);
-        if (jobId !== null) deliveryJobIds.push(jobId);
+      if (!useStudent) {
+        if (!wantsText(recipient)) {
+          await this._note(alert, recipient, kind, 'sms', 'skipped', 'no-text-number-or-consent');
+        } else if (!canText) {
+          await this._note(alert, recipient, kind, 'sms', 'skipped', 'texts-unavailable');
+        } else {
+          const jobId = await this._enqueueText(alert, queue, basePayload, recipient);
+          if (jobId !== null) deliveryJobIds.push(jobId);
+        }
       }
 
       // A person who keeps this student for their digest gets no push: the digest tells them.
-      if (!useStudent && wantsPush(recipient) && !keepsForDigest) {
-        deliveryJobIds.push(
-          await this._enqueuePush(queue, basePayload, recipient.userId, notBefore)
-        );
+      if (!useStudent) {
+        if (!wantsPush(recipient)) {
+          await this._note(alert, recipient, kind, 'push', 'skipped', 'push-not-chosen');
+        } else if (keepsForDigest) {
+          await this._note(alert, recipient, kind, 'push', 'digest', 'push-kept-for-digest');
+        } else {
+          deliveryJobIds.push(
+            await this._enqueuePush(queue, basePayload, recipient.userId, notBefore)
+          );
+          await this._note(
+            alert,
+            recipient,
+            kind,
+            'push',
+            notBefore !== null ? 'held' : 'queued',
+            notBefore !== null ? 'quiet-hours' : 'sent',
+            notBefore
+          );
+        }
       }
     }
 
@@ -564,13 +658,32 @@ export class NotificationService {
               basePayload.body,
               basePayload.studentId
             );
-      if (kept) return null;
+      if (kept) {
+        await this._note(
+          alert,
+          recipient,
+          'parent',
+          'sms',
+          'digest',
+          recipient.delivery === 'digest' ? 'child-digest' : 'account-digest'
+        );
+        return null;
+      }
     }
     const notBefore =
       (await this._smsDigestOptions?.getTextNotBefore?.(
         recipient.userId,
         quietHoursSeverity(alert)
       )) ?? null;
+    await this._note(
+      alert,
+      recipient,
+      'parent',
+      'sms',
+      notBefore !== null ? 'held' : 'queued',
+      notBefore !== null ? 'quiet-hours' : 'sent',
+      notBefore
+    );
     const payload: INotificationPayload = {
       ...basePayload,
       userId: recipient.parentPhone,
