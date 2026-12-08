@@ -104,6 +104,21 @@ function buildEnvelopeMeta(
   return meta;
 }
 
+/** The host of a web address, without the URL class (the phone's polyfill is not reliable). */
+function hostOfAddress(address: string): string {
+  const match = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]+)/i.exec(address);
+  return match?.[1] ?? '';
+}
+
+/** How many entries each top-level list in the portal's raw extract had, e.g. `courses:8,assignments:0`. */
+function rawShape(raw: Record<string, unknown>): string {
+  return Object.entries(raw)
+    .filter(([, value]) => Array.isArray(value))
+    .slice(0, 8)
+    .map(([key, value]) => `${key}:${(value as unknown[]).length}`)
+    .join(',');
+}
+
 export async function runClientScrape(host: IClientScrapeHost): Promise<ISlcIngestEnvelopeV1> {
   const { config: rawConfig, uploader, recorder, assets, onProgress } = host;
   const config: IClientScrapeConfig = {
@@ -116,6 +131,7 @@ export async function runClientScrape(host: IClientScrapeHost): Promise<ISlcInge
   const startedAt = new Date().toISOString();
 
   const phaseStart = { current: Date.now() };
+  let lastPhase: string = 'starting';
 
   const postServerTrace = (step: {
     readonly name: string;
@@ -129,11 +145,28 @@ export async function runClientScrape(host: IClientScrapeHost): Promise<ISlcInge
     }
   };
 
+  /** What a failure report says about the run: stage, last phase, portal host, and extract shape. */
+  const failureContext = (
+    stage: string,
+    err?: SyncError,
+    extra?: Readonly<Record<string, string>>
+  ): Readonly<Record<string, string>> => ({
+    stage,
+    lastPhase,
+    provider: config.provider,
+    portalHost: hostOfAddress(config.baseUrl),
+    clientType: host.clientType,
+    coreVersion,
+    ...(err !== undefined ? { failurePhase: err.phase } : {}),
+    ...extra,
+  });
+
   const emit = async (
     phase: SyncPhase,
     message: string,
     extra?: { opCount?: number; ok?: boolean; error?: string }
   ): Promise<void> => {
+    lastPhase = phase;
     const now = Date.now();
     const durationMs = now - phaseStart.current;
     phaseStart.current = now;
@@ -213,7 +246,9 @@ export async function runClientScrape(host: IClientScrapeHost): Promise<ISlcInge
         .completeRun(runId, { status: 'failed', errorMessage: syncErr.message })
         .catch(() => undefined);
     }
-    await uploader.reportFailure?.(runId, config.sourceId, syncErr.message).catch(() => undefined);
+    await uploader
+      .reportFailure?.(runId, config.sourceId, syncErr.message, failureContext('extract', syncErr))
+      .catch(() => undefined);
     throw syncErr;
   }
 
@@ -230,7 +265,14 @@ export async function runClientScrape(host: IClientScrapeHost): Promise<ISlcInge
         .completeRun(runId, { status: 'failed', errorMessage: syncErr.message })
         .catch(() => undefined);
     }
-    await uploader.reportFailure?.(runId, config.sourceId, syncErr.message).catch(() => undefined);
+    await uploader
+      .reportFailure?.(
+        runId,
+        config.sourceId,
+        syncErr.message,
+        failureContext('student-selection', syncErr, { rawShape: rawShape(raw) })
+      )
+      .catch(() => undefined);
     throw syncErr;
   }
 
@@ -250,6 +292,14 @@ export async function runClientScrape(host: IClientScrapeHost): Promise<ISlcInge
         .completeRun(runId, { status: 'failed', errorMessage: syncErr.message })
         .catch(() => undefined);
     }
+    await uploader
+      .reportFailure?.(
+        runId,
+        config.sourceId,
+        syncErr.message,
+        failureContext('transform', syncErr, { rawShape: rawShape(transformInput) })
+      )
+      .catch(() => undefined);
     throw syncErr;
   }
 
@@ -326,7 +376,17 @@ export async function runClientScrape(host: IClientScrapeHost): Promise<ISlcInge
         .completeRun(runId, { status: 'failed', opCount: ops.length, errorMessage: msg })
         .catch(() => undefined);
     }
-    await uploader.reportFailure?.(runId, config.sourceId, msg).catch(() => undefined);
+    await uploader
+      .reportFailure?.(
+        runId,
+        config.sourceId,
+        msg,
+        failureContext('validation', undefined, {
+          opCount: String(ops.length),
+          errorCount: String(report.errorCount),
+        })
+      )
+      .catch(() => undefined);
     throw new SyncError(msg, 'local');
   }
 
@@ -337,7 +397,14 @@ export async function runClientScrape(host: IClientScrapeHost): Promise<ISlcInge
         .completeRun(runId, { status: 'failed', opCount: 0, errorMessage: msg })
         .catch(() => undefined);
     }
-    await uploader.reportFailure?.(runId, config.sourceId, msg).catch(() => undefined);
+    await uploader
+      .reportFailure?.(
+        runId,
+        config.sourceId,
+        msg,
+        failureContext('zero-rows', undefined, { opCount: '0', rawShape: rawShape(transformInput) })
+      )
+      .catch(() => undefined);
     throw new SyncError(msg, 'local');
   }
 

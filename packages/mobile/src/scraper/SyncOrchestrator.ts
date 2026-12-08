@@ -6,6 +6,7 @@
  * removing the per-provider switch and centralizing the pipeline logic.
  */
 
+import { Platform } from 'react-native';
 import {
   runClientScrape,
   SCRAPER_CORE_PACKAGE_VERSION,
@@ -64,7 +65,12 @@ function buildMobileUploader(uploader: IEnvelopeUploader, connectorToken: string
     async upload(envelope: ISlcIngestEnvelopeV1): Promise<void> {
       await uploader.uploadEnvelope(envelope, connectorToken);
     },
-    async reportFailure(runId: string, sourceId: string, error: string): Promise<void> {
+    async reportFailure(
+      runId: string,
+      sourceId: string,
+      error: string,
+      context?: Readonly<Record<string, string>>
+    ): Promise<void> {
       await uploader
         .reportRunFailure({
           runId,
@@ -72,6 +78,7 @@ function buildMobileUploader(uploader: IEnvelopeUploader, connectorToken: string
           connectorToken,
           error,
           clientMeta: { clientType: 'mobile' },
+          context: { ...context, platform: Platform.OS, osVersion: String(Platform.Version) },
         })
         .catch(() => undefined);
     },

@@ -221,6 +221,52 @@ describe('runClientScrape enrichment', () => {
     await expect(runClientScrape(host)).rejects.toThrow('ZERO_ROWS');
   });
 
+  it('tells the server where a ZERO_ROWS run stopped, without page content', async () => {
+    const reports: { error: string; context?: Readonly<Record<string, string>> }[] = [];
+    const emptyMod: IScraperModule = {
+      metadata: {
+        id: 'skyward',
+        name: 'Skyward',
+        adapterId: 'com.skyward.grade',
+        version: '0.1.0',
+        hosts: ['*.skyward.com'],
+        entities: [],
+        entry: 'builtin:skyward',
+        publisher: 'scholaracle',
+      },
+      scrape: async () => ({ student: 'Emma', courses: [], assignments: [], timestamp: NOW }),
+      transform: () => [],
+    };
+    const { host } = makeHost([], {
+      resolver: {
+        async resolve() {
+          return { module: emptyMod, canRun: true, checkErrors: [] };
+        },
+      },
+      uploader: {
+        async upload() {},
+        async reportFailure(_runId, _sourceId, error, context) {
+          reports.push({ error, context });
+        },
+      },
+    });
+
+    await expect(runClientScrape(host)).rejects.toThrow('ZERO_ROWS');
+
+    expect(reports).toHaveLength(1);
+    expect(reports[0]?.error).toBe('ZERO_ROWS');
+    expect(reports[0]?.context).toMatchObject({
+      stage: 'zero-rows',
+      lastPhase: 'validating',
+      provider: 'skyward',
+      portalHost: 'school.skyward.com',
+      clientType: 'mobile',
+      opCount: '0',
+      rawShape: 'courses:0,assignments:0',
+    });
+    expect(JSON.stringify(reports[0]?.context)).not.toContain('Emma');
+  });
+
   it('applies JoinGapEnricher by default so mobile needs no extra argument', async () => {
     const { host, uploaded } = makeHost([COURSE, ATTENDANCE_GAP]);
     const envelope = await runClientScrape(host);

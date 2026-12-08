@@ -114,7 +114,13 @@ export interface IIngestUploader {
    * Report a failed run to the server (extraction or validation failed
    * before upload). Optional — implementations may no-op this.
    */
-  reportFailure?(runId: string, sourceId: string, error: string): Promise<void>;
+  reportFailure?(
+    runId: string,
+    sourceId: string,
+    error: string,
+    /** Where it failed and what was in hand: short plain text, no page content (see `failureContext`). */
+    context?: Readonly<Record<string, string>>
+  ): Promise<void>;
 
   /**
    * Upload a sanitized page skeleton captured after a failed portal recipe step.
