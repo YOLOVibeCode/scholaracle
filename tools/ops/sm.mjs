@@ -131,6 +131,7 @@ const HELP = `sm <command>
   student <studentId>       admin diagnostics: one child's data summary
   explain-missing <studentId>  why a child's missing count is what it is, row by row
   runs <studentId>          a child's recent sync runs, with a failed run's context
+  explain-message <studentId> [days]  why alerts were sent, held, kept for a digest or skipped (default 7 days)
 Writes need --apply. Personal fields are redacted unless --raw. See tools/ops/README.md.`;
 
 try {
@@ -144,6 +145,8 @@ try {
   else if (cmd === 'student') print(await adminGet(`/api/admin/diagnostics/student-data/${encodeURIComponent(rest[0] ?? '')}`));
   else if (cmd === 'explain-missing')
     print(await adminGet(`/api/admin/diagnostics/explain-missing/${encodeURIComponent(rest[0] ?? '')}`));
+  else if (cmd === 'explain-message')
+    print(await adminGet(`/api/admin/diagnostics/explain-message/${encodeURIComponent(rest[0] ?? '')}?days=${encodeURIComponent(rest[1] ?? '7')}`));
   else if (cmd === 'runs')
     print(await adminGet(`/api/admin/diagnostics/ingest-runs/${encodeURIComponent(rest[0] ?? '')}`));
   else console.log(HELP);
