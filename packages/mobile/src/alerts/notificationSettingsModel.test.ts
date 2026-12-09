@@ -1,6 +1,7 @@
 import type { IMySharingView, IUserSettingsResponse } from '@scholaracle/contracts';
 import {
-  ALERT_TYPE_KEYS,
+  HOLD_FOR_DIGEST_HINT,
+  HOLD_FOR_DIGEST_LABEL,
   WEEKLY_REVIEW_SWITCH_LABEL,
   alertTypeToggleLabel,
   buildUpdate,
@@ -14,7 +15,6 @@ import {
   parseMinutes,
   pushPermissionView,
   quietHoursSummary,
-  setTypeEnabled,
   setWeeklyReviewEnabled,
   stepTime,
   timezoneMismatch,
@@ -47,23 +47,22 @@ const SETTINGS: IUserSettingsResponse = {
 };
 
 describe('draftFromSettings', () => {
-  it('maps server settings and fills missing alert types with defaults', () => {
+  it('maps the server settings the screen shows', () => {
     const draft = draftFromSettings(SETTINGS, 'UTC');
-    expect(draft.push).toBe(true);
-    expect(draft.quietHours).toEqual({
-      enabled: true,
-      start: '21:30',
-      end: '06:00',
-      criticalOverride: false,
+    expect(draft).toEqual({
+      smsOn: false,
+      phone: '',
+      quietHours: { enabled: true, start: '21:30', end: '06:00', criticalOverride: false },
+      dailyDigest: { enabled: false, time: '08:00' },
+      timezone: 'America/Chicago',
     });
-    expect(draft.dailyDigest).toEqual({ enabled: false, time: '08:00' });
-    expect(draft.weeklyDigest).toEqual({ enabled: true, day: 'friday', time: '17:00' });
-    expect(draft.timezone).toBe('America/Chicago');
-    expect(draft.types['grade_drop']).toEqual({ enabled: false, severity: 'critical' });
-    expect(draft.types['deadline']).toEqual({ enabled: true, severity: 'info' });
-    expect(Object.keys(draft.types)).toEqual(expect.arrayContaining([...ALERT_TYPE_KEYS]));
-    // Unknown server-side types survive a round trip.
-    expect(draft.types['custom_type']).toEqual({ enabled: true, severity: 'warning' });
+  });
+
+  it('holds nothing nobody reads: no account-wide push, alert types or weekly digest', () => {
+    const draft = draftFromSettings(SETTINGS, 'UTC');
+    expect(draft).not.toHaveProperty('push');
+    expect(draft).not.toHaveProperty('types');
+    expect(draft).not.toHaveProperty('weeklyDigest');
   });
 
   it('uses defaults and the device timezone when the server omits fields', () => {
@@ -79,55 +78,41 @@ describe('draftFromSettings', () => {
       criticalOverride: true,
     });
     expect(draft.dailyDigest).toEqual({ enabled: true, time: '07:00' });
-    expect(draft.weeklyDigest).toEqual({ enabled: true, day: 'sunday', time: '18:00' });
-  });
-
-  it('handles alerts without enabledTypes', () => {
-    const draft = draftFromSettings(
-      {
-        notifications: SETTINGS.notifications,
-        alerts: { gradeDrop: 1, daysBeforeDeadline: 1, lowGradeThreshold: 1 },
-      },
-      'UTC'
-    );
-    expect(Object.keys(draft.types)).toHaveLength(ALERT_TYPE_KEYS.length);
   });
 });
 
 describe('buildUpdate / dirty tracking', () => {
-  it('produces a PUT body carrying every edited field', () => {
-    const draft = setTypeEnabled(draftFromSettings(SETTINGS, 'UTC'), 'deadline', false);
-    const body = buildUpdate(draft);
-    expect(body.timezone).toBe('America/Chicago');
-    expect(body.notifications).toEqual({
-      sms: false,
-      push: true,
-      quietHours: SETTINGS.notifications.quietHours,
-      digestSchedule: {
-        daily: { enabled: false, time: '08:00' },
-        weekly: { enabled: true, day: 'friday', time: '17:00' },
+  it('sends only what the screen shows; the API keeps push, the weekly digest and alert types', () => {
+    const saved = draftFromSettings(SETTINGS, 'UTC');
+    const draft = { ...saved, dailyDigest: { ...saved.dailyDigest, enabled: true } };
+    const body = buildUpdate(draft, saved);
+    expect(body).toEqual({
+      timezone: 'America/Chicago',
+      notifications: {
+        sms: false,
+        quietHours: SETTINGS.notifications.quietHours,
+        // "Hold alerts for my digest" on; the stored time goes back as it was loaded.
+        digestSchedule: { daily: { enabled: true, time: '08:00' } },
       },
     });
-    expect(body.alerts?.enabledTypes?.['deadline']).toEqual({ enabled: false, severity: 'info' });
-    expect(body.alerts?.enabledTypes?.['custom_type']).toBeDefined();
+    expect(body.notifications).not.toHaveProperty('push');
+    expect(body.notifications?.digestSchedule).not.toHaveProperty('weekly');
+    expect(body).not.toHaveProperty('alerts');
   });
 
   it('detects changes', () => {
     const a = draftFromSettings(SETTINGS, 'UTC');
     expect(isDirty(a, draftFromSettings(SETTINGS, 'UTC'))).toBe(false);
-    expect(isDirty(setTypeEnabled(a, 'test', false), a)).toBe(true);
+    expect(isDirty({ ...a, dailyDigest: { ...a.dailyDigest, enabled: true } }, a)).toBe(true);
   });
 
-  it('setTypeEnabled creates an entry for an unknown key and keeps severity', () => {
-    const a = draftFromSettings(SETTINGS, 'UTC');
-    expect(setTypeEnabled(a, 'grade_drop', true).types['grade_drop']).toEqual({
-      enabled: true,
-      severity: 'critical',
-    });
-    expect(setTypeEnabled(a, 'brand_new', false).types['brand_new']).toEqual({
-      enabled: false,
-      severity: 'info',
-    });
+  it("labels the daily digest switch with the website's words", () => {
+    expect(HOLD_FOR_DIGEST_LABEL).toBe('Hold alerts for my digest');
+    expect(HOLD_FOR_DIGEST_HINT).toMatch(/texts wait for your daily text summary/);
+    expect(HOLD_FOR_DIGEST_HINT).toMatch(/Off: each alert comes as it happens/);
+    expect(HOLD_FOR_DIGEST_HINT).toMatch(/Push is never held/);
+    // The time is not read by delivery, so the hint names none.
+    expect(HOLD_FOR_DIGEST_HINT).not.toMatch(/\d:\d\d/);
   });
 });
 
@@ -205,6 +190,7 @@ describe('weekly review copy switches (spec §3.3 Q2)', () => {
           alertChannels: ['sms'],
           alertTypes: ['grade_drop'],
           weeklyReviewCopy: false,
+          delivery: 'digest',
         },
       },
     ],
@@ -216,27 +202,17 @@ describe('weekly review copy switches (spec §3.3 Q2)', () => {
       ['Ava', 'owner', false],
       ['Zoe', 'member', true],
     ]);
-    expect(rows[0]).toMatchObject({
-      receiveAlerts: false,
-      alertChannels: ['sms'],
-      alertTypes: ['grade_drop'],
-    });
-    expect('alertTypes' in rows[1]!).toBe(false);
     expect(WEEKLY_REVIEW_SWITCH_LABEL).toBe('Send me the weekly review');
   });
 
-  it("owner: replaces the whole prefs object, carrying today's channels with the toggle", () => {
+  it('owner: sends only the toggle; the patch keeps channels, types and "now"/"digest"', () => {
     const [ava] = weeklyReviewRows(MINE);
     expect(weeklyReviewToggleRequest(ava!, true)).toEqual({
       kind: 'owner',
       studentId: 's-ava',
-      body: {
-        receiveAlerts: false,
-        alertChannels: ['sms'],
-        alertTypes: ['grade_drop'],
-        weeklyReviewCopy: true,
-      },
+      body: { weeklyReviewCopy: true },
     });
+    expect(weeklyReviewToggleRequest(ava!, false).body).toEqual({ weeklyReviewCopy: false });
   });
 
   it("shared adult: sends only the toggle, addressed by the row's invite email", () => {
@@ -297,7 +273,7 @@ describe('text message alerts (SMS stands in for push on Android)', () => {
 
   it('does not re-send consent when the text settings did not change', () => {
     const saved = draftFromSettings(withProfile(true, true), 'UTC');
-    const body = buildUpdate({ ...saved, push: false }, saved);
+    const body = buildUpdate({ ...saved, timezone: 'Europe/Paris' }, saved);
     expect(body.profile).toBeUndefined();
     expect(body.notifications?.sms).toBe(true);
   });
@@ -323,7 +299,7 @@ describe('text message alerts (SMS stands in for push on Android)', () => {
     expect(SMS_CONSENT_LABEL).toMatch(/Message and data rates may apply/);
   });
 
-  it('hides the push switch on Android only', () => {
+  it('hides the push section on Android only', () => {
     expect(pushSectionVisible('android')).toBe(false);
     expect(pushSectionVisible('ios')).toBe(true);
   });

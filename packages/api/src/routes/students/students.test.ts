@@ -2199,7 +2199,7 @@ describe('Students API Routes', () => {
       expect((doc?.['sharedWith'] as { name?: string }[])[0]?.name).toBe('Renamed');
     });
 
-    it('owner alert prefs: null or absent alertTypes stores no key', async () => {
+    it('owner alert prefs: null alertTypes (or none ever saved) stores no key', async () => {
       const studentId = await seedAcceptedContact();
       const res = await request(app)
         .put(`/api/students/${studentId}/owner-alert-prefs`)
@@ -2511,8 +2511,20 @@ describe('Students API Routes', () => {
       expect(deduped.status).toBe(200);
       expect(deduped.body.ownerAlertPrefs.alertChannels).toEqual(['email', 'push']);
 
-      const defaulted = await request(app)
+      // A patch: a save that leaves the channels out keeps the ones stored.
+      const kept = await request(app)
         .put(`/api/students/${studentId}/owner-alert-prefs`)
+        .set('Authorization', `Bearer ${testToken}`)
+        .send({ receiveAlerts: true });
+      expect(kept.body.ownerAlertPrefs.alertChannels).toEqual(['email', 'push']);
+
+      // A first save with no channels on a student with nothing stored: email, as delivery reads it.
+      const fresh = await request(app)
+        .post('/api/students')
+        .set('Authorization', `Bearer ${testToken}`)
+        .send({ name: 'Fresh', grade: 9 });
+      const defaulted = await request(app)
+        .put(`/api/students/${fresh.body.id as string}/owner-alert-prefs`)
         .set('Authorization', `Bearer ${testToken}`)
         .send({ receiveAlerts: true });
       expect(defaulted.body.ownerAlertPrefs.alertChannels).toEqual(['email']);
@@ -2545,18 +2557,184 @@ describe('Students API Routes', () => {
       );
       expect(ownerRow?.weeklyReviewCopy).toBe(true);
 
-      // Whole-object replace: a PUT that omits the toggle turns it back off.
-      const off = await request(app)
+      // A patch: a save that leaves the toggle out (as the phone app's alerts editor does) keeps it.
+      const kept = await request(app)
         .put(`/api/students/${studentId}/owner-alert-prefs`)
         .set('Authorization', `Bearer ${testToken}`)
         .send({ receiveAlerts: true, alertChannels: ['email'] });
+      expect(kept.body.ownerAlertPrefs.weeklyReviewCopy).toBe(true);
+
+      const off = await request(app)
+        .put(`/api/students/${studentId}/owner-alert-prefs`)
+        .set('Authorization', `Bearer ${testToken}`)
+        .send({ weeklyReviewCopy: false });
       expect(off.body.ownerAlertPrefs.weeklyReviewCopy).toBe(false);
+      expect(off.body.ownerAlertPrefs.alertChannels).toEqual(['email']);
 
       const bad = await request(app)
         .put(`/api/students/${studentId}/owner-alert-prefs`)
         .set('Authorization', `Bearer ${testToken}`)
         .send({ weeklyReviewCopy: 'yes' });
       expect(bad.status).toBe(400);
+      const badAlerts = await request(app)
+        .put(`/api/students/${studentId}/owner-alert-prefs`)
+        .set('Authorization', `Bearer ${testToken}`)
+        .send({ receiveAlerts: 'no' });
+      expect(badAlerts.status).toBe(400);
+    });
+
+    describe('a patch: a field left out keeps what is stored', () => {
+      async function newStudent(): Promise<string> {
+        const createRes = await request(app)
+          .post('/api/students')
+          .set('Authorization', `Bearer ${testToken}`)
+          .send({ name: 'Patch Student', grade: 9 });
+        return createRes.body.id as string;
+      }
+      async function save(studentId: string, body: object): Promise<Record<string, unknown>> {
+        const res = await request(app)
+          .put(`/api/students/${studentId}/owner-alert-prefs`)
+          .set('Authorization', `Bearer ${testToken}`)
+          .send(body);
+        expect(res.status).toBe(200);
+        return res.body.ownerAlertPrefs as Record<string, unknown>;
+      }
+      async function stored(studentId: string): Promise<Record<string, unknown>> {
+        const doc = await database.collection('students').findOne({ _id: new ObjectId(studentId) });
+        return doc?.['ownerAlertPrefs'] as Record<string, unknown>;
+      }
+      /** Every field, as the website's "How you hear about" panel sends them. */
+      const WEB_BODY = {
+        receiveAlerts: true,
+        alertChannels: ['email', 'push'],
+        alertTypes: ['grade_drop', 'deadline'],
+        weeklyReviewCopy: true,
+        delivery: 'digest',
+      };
+
+      it("the phone's three-field save (and its Silence) keeps the weekly review copy and delivery", async () => {
+        const studentId = await newStudent();
+        await save(studentId, WEB_BODY);
+
+        const phone = await save(studentId, {
+          receiveAlerts: true,
+          alertChannels: ['email'],
+          alertTypes: null,
+        });
+        expect(phone).toEqual({
+          receiveAlerts: true,
+          alertChannels: ['email'],
+          weeklyReviewCopy: true,
+          delivery: 'digest',
+        });
+        expect(await stored(studentId)).toMatchObject({
+          weeklyReviewCopy: true,
+          delivery: 'digest',
+        });
+
+        const silenced = await save(studentId, {
+          receiveAlerts: false,
+          alertChannels: [],
+          alertTypes: null,
+        });
+        expect(silenced).toMatchObject({ receiveAlerts: false, alertChannels: [] });
+        expect(silenced).toMatchObject({ weeklyReviewCopy: true, delivery: 'digest' });
+      });
+
+      it('a save of one field changes that field alone', async () => {
+        const studentId = await newStudent();
+        await save(studentId, WEB_BODY);
+
+        expect(await save(studentId, { delivery: 'now' })).toEqual({
+          receiveAlerts: true,
+          alertChannels: ['email', 'push'],
+          alertTypes: ['grade_drop', 'deadline'],
+          weeklyReviewCopy: true,
+          delivery: 'now',
+        });
+        expect(await save(studentId, {})).toMatchObject({
+          alertTypes: ['grade_drop', 'deadline'],
+          delivery: 'now',
+        });
+      });
+
+      it('delivery: null goes back to the account deciding (no key stored)', async () => {
+        const studentId = await newStudent();
+        await save(studentId, WEB_BODY);
+
+        const cleared = await save(studentId, { delivery: null });
+        expect(cleared).not.toHaveProperty('delivery');
+        expect(await stored(studentId)).not.toHaveProperty('delivery');
+        expect(cleared).toMatchObject({ weeklyReviewCopy: true, alertChannels: ['email', 'push'] });
+      });
+
+      it('alertTypes: null widens a narrowed list to every type (no key stored)', async () => {
+        const studentId = await newStudent();
+        await save(studentId, WEB_BODY);
+
+        const widened = await save(studentId, { alertTypes: null });
+        expect(widened).not.toHaveProperty('alertTypes');
+        expect(await stored(studentId)).not.toHaveProperty('alertTypes');
+        expect(widened).toMatchObject({ weeklyReviewCopy: true, delivery: 'digest' });
+      });
+
+      it("the website's five-field save sets and clears every field", async () => {
+        const studentId = await newStudent();
+
+        expect(await save(studentId, WEB_BODY)).toEqual(WEB_BODY);
+        expect(await save(studentId, { ...WEB_BODY, weeklyReviewCopy: false })).toMatchObject({
+          weeklyReviewCopy: false,
+        });
+
+        const accountDecides = await save(studentId, {
+          receiveAlerts: true,
+          alertChannels: ['push'],
+          alertTypes: null,
+          weeklyReviewCopy: true,
+          delivery: null,
+        });
+        expect(accountDecides).toEqual({
+          receiveAlerts: true,
+          alertChannels: ['push'],
+          weeklyReviewCopy: true,
+        });
+        const after = await stored(studentId);
+        expect(after).not.toHaveProperty('alertTypes');
+        expect(after).not.toHaveProperty('delivery');
+      });
+
+      it('a first save on a student with nothing stored gets the defaults delivery uses', async () => {
+        const studentId = await newStudent();
+
+        expect(await save(studentId, { weeklyReviewCopy: true })).toEqual({
+          receiveAlerts: true,
+          alertChannels: ['email'],
+          weeklyReviewCopy: true,
+        });
+        expect(await stored(studentId)).toEqual({
+          receiveAlerts: true,
+          alertChannels: ['email'],
+          weeklyReviewCopy: true,
+        });
+      });
+
+      it('still answers 403 to anyone but the owner, and stores nothing', async () => {
+        const studentId = await newStudent();
+        await database.collection('users').deleteMany({ email: 'not-the-owner@example.com' });
+        const other = await authService.register(
+          'not-the-owner@example.com',
+          'password123',
+          'Other'
+        );
+        if (!other.token) throw new Error('Failed to register the other adult');
+
+        const res = await request(app)
+          .put(`/api/students/${studentId}/owner-alert-prefs`)
+          .set('Authorization', `Bearer ${other.token}`)
+          .send({ weeklyReviewCopy: true });
+        expect(res.status).toBe(403);
+        expect(await stored(studentId)).toBeUndefined();
+      });
     });
   });
 
@@ -2760,7 +2938,7 @@ describe('Students API Routes', () => {
       return res.body as { email?: string; isOwner: boolean; delivery?: string }[];
     }
 
-    it("stores the owner's choice, shows it, and goes back to the account's settings when left out", async () => {
+    it("stores the owner's choice, shows it, keeps it when left out, and clears it with null", async () => {
       const studentId = await studentWithContact('other-adult@example.com');
 
       const digest = await request(app)
@@ -2771,11 +2949,19 @@ describe('Students API Routes', () => {
       expect(digest.body.ownerAlertPrefs.delivery).toBe('digest');
       expect((await rows(studentId)).find((r) => r.isOwner)?.delivery).toBe('digest');
 
-      // Whole-object replace, like the rest of this route.
-      const cleared = await request(app)
+      // A patch, like the contacts route: left out keeps it.
+      const kept = await request(app)
         .put(`/api/students/${studentId}/owner-alert-prefs`)
         .set('Authorization', `Bearer ${testToken}`)
         .send({ receiveAlerts: true, alertChannels: ['email'] });
+      expect(kept.body.ownerAlertPrefs.delivery).toBe('digest');
+      expect((await rows(studentId)).find((r) => r.isOwner)?.delivery).toBe('digest');
+
+      // null: back to the account's settings.
+      const cleared = await request(app)
+        .put(`/api/students/${studentId}/owner-alert-prefs`)
+        .set('Authorization', `Bearer ${testToken}`)
+        .send({ delivery: null });
       expect(cleared.body.ownerAlertPrefs.delivery).toBeUndefined();
       const stored = await database
         .collection('students')
