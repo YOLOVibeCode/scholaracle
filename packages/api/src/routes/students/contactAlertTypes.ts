@@ -1,4 +1,10 @@
 import { ValidationError } from '@scholaracle/contracts';
+import {
+  effectiveOwnerAlertPrefs,
+  type AlertDelivery,
+  type IOwnerAlertPrefs,
+  type SharedAlertChannel,
+} from '@scholaracle/database';
 /**
  * `alertTypes` on a contact row or the owner's prefs is a patch field with three meanings:
  * absent = unchanged, an array = exactly these types, `null` = every type (clears a narrowed
@@ -66,4 +72,41 @@ export function withTextsOff<T extends { readonly textsOff?: boolean }>(row: T, 
   const copy: Record<string, unknown> = { ...row };
   delete copy['textsOff'];
   return copy as T;
+}
+
+/** One save of the owner's prefs, validated. `undefined` = the save left the field out. */
+export interface IOwnerAlertPrefsPatch {
+  readonly receiveAlerts?: boolean;
+  readonly alertChannels?: readonly SharedAlertChannel[];
+  /** `null` = every type again. */
+  readonly alertTypes?: readonly string[] | null;
+  readonly weeklyReviewCopy?: boolean;
+  /** `null` = back to the owner's account-wide settings. */
+  readonly delivery?: AlertDelivery | null;
+}
+
+/**
+ * The owner's prefs for one student after a save. A patch, as the contacts route is: a field the
+ * save leaves out keeps what is stored, so a phone that sends only channels and types does not
+ * turn the weekly review copy off or forget "now"/"digest". It starts from what delivery reads
+ * (`effectiveOwnerAlertPrefs` without an account: the saved channels), so a first save on a
+ * student with nothing stored gets the same defaults: alerts on, email, every type, no copy.
+ *
+ * @param textsOff - As `ownerTextsOffAfterSave` decided it for this save
+ */
+export function ownerAlertPrefsAfterPatch(
+  before: IOwnerAlertPrefs | undefined,
+  patch: IOwnerAlertPrefsPatch,
+  textsOff: boolean
+): IOwnerAlertPrefs {
+  const kept: IOwnerAlertPrefs = {
+    ...effectiveOwnerAlertPrefs(before),
+    ...(patch.receiveAlerts !== undefined && { receiveAlerts: patch.receiveAlerts }),
+    ...(patch.alertChannels !== undefined && { alertChannels: patch.alertChannels }),
+    ...(patch.weeklyReviewCopy !== undefined && { weeklyReviewCopy: patch.weeklyReviewCopy }),
+  };
+  return withTextsOff(
+    withDelivery(withAlertTypes(kept, patch.alertTypes), patch.delivery),
+    textsOff
+  );
 }

@@ -1,7 +1,7 @@
 /**
  * How one adult hears about one child, as the website edits it: the owner through
- * `PUT /api/students/:id/owner-alert-prefs` (a whole-object replace), anyone else through
- * `PUT /api/students/:id/contacts/:email` (a patch). Pure: no React, no network.
+ * `PUT /api/students/:id/owner-alert-prefs`, anyone else through
+ * `PUT /api/students/:id/contacts/:email` (both patches). Pure: no React, no network.
  */
 
 import {
@@ -134,7 +134,10 @@ export function contactPatch(draft: IMyAlertsDraft): ISharingContactUpdateReques
   };
 }
 
-/** Body for the owner's route, which replaces the whole object: every field is sent. */
+/**
+ * Body for the owner's route. Every field this panel edits is sent; "every type" and "my account
+ * decides" travel as `null`, as in `contactPatch`.
+ */
 export function ownerPrefsRequest(draft: IMyAlertsDraft): ISharingOwnerAlertPrefsRequest {
   return {
     receiveAlerts: draft.receiveAlerts,

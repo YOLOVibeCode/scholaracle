@@ -207,6 +207,9 @@ describe('screens use the client and expose stable test ids', () => {
       /apiClient\.updateStudentContact\(student\.id, row\.person\.email, body\)/
     );
     expect(FAMILY).toMatch(/apiClient\.updateOwnerAlertPrefs\(student\.id, body\)/);
+    // Owner and contact saves (Save and Silence alike) send the model's patch body, which never
+    // carries the weekly review copy or "now"/"digest" (myAlertsModel.test.ts).
+    expect(FAMILY).toMatch(/const body = buildContactPrefsUpdate\(draft\);/);
     expect(FAMILY).toMatch(/canInvite\(student\.access\)/);
     // Leave and Remove are confirmed with a destructive alert first.
     expect(FAMILY.indexOf("case 'leave':")).toBeLessThan(FAMILY.indexOf('apiClient.leaveStudent('));
@@ -249,6 +252,7 @@ describe('screens use the client and expose stable test ids', () => {
     expect(SHARED_ALERTS).toMatch(/apiClient\.getMySharing\(\)/);
     expect(SHARED_ALERTS).toMatch(/\.filter\(\(s\) => s\.access !== 'owner'\)/);
     expect(SHARED_ALERTS).toMatch(/apiClient\.updateStudentContact\(/);
+    expect(SHARED_ALERTS).toMatch(/buildContactPrefsUpdate\(draft\)/);
     expect(SHARED_ALERTS).toContain('testID="shared-student-alerts"');
     expect(EDITOR).toMatch(/silenced \? unsilence\(draft\) : silence\(draft\)/);
     expect(EDITOR).toMatch(/testID=\{`\$\{testID\}-silence`\}/);

@@ -9,11 +9,9 @@ import {
   alertTypeLabel,
   type IMySharingStudent,
   type IMySharingView,
-  type ISettingsAlertTypePref,
   type ISettingsQuietHours,
   type IUserSettingsResponse,
   type IUserSettingsUpdateRequest,
-  type SharingAlertChannel,
   type StudentAccess,
 } from '@scholaracle/contracts';
 
@@ -34,12 +32,20 @@ const DEFAULT_QUIET_HOURS: ISettingsQuietHours = {
 
 export interface IDigestDraft {
   readonly enabled: boolean;
+  /** Not shown or read by delivery; sent back as loaded so a save does not reset it. */
   readonly time: string;
 }
 
-export interface IWeeklyDigestDraft extends IDigestDraft {
-  readonly day: string;
-}
+/**
+ * The daily digest switch is what the website calls "Hold alerts for my digest": delivery reads
+ * only whether it is on (worker `getSmsDigestPreference` / `getEmailDigestPreference`), not its
+ * time. Same words as the website (Settings, #261).
+ */
+export const HOLD_FOR_DIGEST_LABEL = 'Hold alerts for my digest';
+export const HOLD_FOR_DIGEST_HINT =
+  'On: texts wait for your daily text summary, and the alert emails you chose on the website ' +
+  'wait for your digest. Off: each alert comes as it happens. Push is never held for the ' +
+  "digest. A choice made on a child's page on the website wins for that child.";
 
 /** Same words as the web opt-in checkbox, so the consent a parent gives is the same everywhere. */
 export const SMS_CONSENT_LABEL = buildSmsOptInLabelHtml();
@@ -57,15 +63,17 @@ export function smsOptInError(draft: Pick<INotificationDraft, 'smsOn' | 'phone'>
   return ok ? null : 'Enter your US mobile number to get texts.';
 }
 
+/**
+ * What the screen edits. Account-wide push, alert types and the weekly digest are not here: no
+ * server code reads them (push and types are chosen per child), so the screen does not offer them.
+ */
 export interface INotificationDraft {
   /** Text-message alerts on: the sms channel is enabled and consent is recorded. */
   readonly smsOn: boolean;
   readonly phone: string;
-  readonly push: boolean;
   readonly quietHours: ISettingsQuietHours;
+  /** "Hold alerts for my digest" (`HOLD_FOR_DIGEST_LABEL`). */
   readonly dailyDigest: IDigestDraft;
-  readonly weeklyDigest: IWeeklyDigestDraft;
-  readonly types: Readonly<Record<string, ISettingsAlertTypePref>>;
   readonly timezone: string;
 }
 
@@ -75,34 +83,22 @@ export function draftFromSettings(
   deviceTimezone: string
 ): INotificationDraft {
   const n = settings.notifications;
-  const types: Record<string, ISettingsAlertTypePref> = {};
-  for (const key of ALERT_TYPE_KEYS) {
-    types[key] = settings.alerts.enabledTypes?.[key] ?? { enabled: true, severity: 'info' };
-  }
-  // Keep any extra types the server knows about so a save never drops them.
-  for (const [key, value] of Object.entries(settings.alerts.enabledTypes ?? {})) {
-    if (!(key in types)) types[key] = value;
-  }
   return {
     smsOn: n.sms === true && settings.profile?.smsConsent === true,
     phone: settings.profile?.phone ?? '',
-    push: n.push,
     quietHours: n.quietHours ?? DEFAULT_QUIET_HOURS,
     dailyDigest: {
       enabled: n.digestSchedule?.daily?.enabled ?? true,
       time: n.digestSchedule?.daily?.time ?? '07:00',
     },
-    weeklyDigest: {
-      enabled: n.digestSchedule?.weekly?.enabled ?? true,
-      day: n.digestSchedule?.weekly?.day ?? 'sunday',
-      time: n.digestSchedule?.weekly?.time ?? '18:00',
-    },
-    types,
     timezone: settings.timezone ?? deviceTimezone,
   };
 }
 
-/** Full-replacement PUT body for everything the screen edits. */
+/**
+ * PUT /api/settings body for what the screen edits, and nothing else. The API keeps every field
+ * left out as it was saved (push, the weekly digest, alert types, the website's settings).
+ */
 export function buildUpdate(
   draft: INotificationDraft,
   saved?: INotificationDraft
@@ -115,28 +111,15 @@ export function buildUpdate(
     ...(smsChanged ? { profile: { phone: draft.phone.trim(), smsConsent: draft.smsOn } } : {}),
     notifications: {
       sms: draft.smsOn,
-      push: draft.push,
       quietHours: draft.quietHours,
-      digestSchedule: {
-        daily: draft.dailyDigest,
-        weekly: draft.weeklyDigest,
-      },
+      // `daily` replaces wholesale on the server; its time goes back as it was loaded.
+      digestSchedule: { daily: draft.dailyDigest },
     },
-    alerts: { enabledTypes: draft.types },
   };
 }
 
 export function isDirty(a: INotificationDraft, b: INotificationDraft): boolean {
   return JSON.stringify(a) !== JSON.stringify(b);
-}
-
-export function setTypeEnabled(
-  draft: INotificationDraft,
-  key: string,
-  enabled: boolean
-): INotificationDraft {
-  const current = draft.types[key] ?? { enabled: true, severity: 'info' };
-  return { ...draft, types: { ...draft.types, [key]: { ...current, enabled } } };
 }
 
 // ---------------------------------------------------------------------------
@@ -152,9 +135,6 @@ export interface IWeeklyReviewRow {
   readonly name: string;
   readonly access: StudentAccess;
   readonly enabled: boolean;
-  readonly receiveAlerts: boolean;
-  readonly alertChannels: readonly SharingAlertChannel[];
-  readonly alertTypes?: readonly string[];
   /** The invite address on the caller's own sharedWith row; what the contacts PUT keys on. */
   readonly contactEmail?: string;
 }
@@ -167,9 +147,6 @@ export function weeklyReviewRows(view: IMySharingView): readonly IWeeklyReviewRo
       name: s.name,
       access: s.access,
       enabled: s.alerts.weeklyReviewCopy === true,
-      receiveAlerts: s.alerts.receiveAlerts,
-      alertChannels: s.alerts.alertChannels,
-      ...(s.alerts.alertTypes !== undefined ? { alertTypes: s.alerts.alertTypes } : {}),
       ...(s.contactEmail !== undefined && s.contactEmail !== ''
         ? { contactEmail: s.contactEmail }
         : {}),
@@ -178,20 +155,15 @@ export function weeklyReviewRows(view: IMySharingView): readonly IWeeklyReviewRo
 }
 
 /**
- * The PUT that flips one student's switch. The owner's prefs endpoint replaces the whole
- * object, so the current channels travel with the toggle; a shared adult's row is merged
- * server-side and needs only the toggle.
+ * The PUT that flips one student's switch. The owner's prefs route and a shared adult's contact
+ * row are both patches, so the toggle travels alone: channels, alert types and "now"/"digest"
+ * stay as stored.
  */
 export type WeeklyReviewToggleRequest =
   | {
       readonly kind: 'owner';
       readonly studentId: string;
-      readonly body: {
-        readonly receiveAlerts: boolean;
-        readonly alertChannels: readonly SharingAlertChannel[];
-        readonly alertTypes?: readonly string[];
-        readonly weeklyReviewCopy: boolean;
-      };
+      readonly body: { readonly weeklyReviewCopy: boolean };
     }
   | {
       readonly kind: 'contact';
@@ -206,16 +178,7 @@ export function weeklyReviewToggleRequest(
   enabled: boolean
 ): WeeklyReviewToggleRequest {
   if (row.access === 'owner') {
-    return {
-      kind: 'owner',
-      studentId: row.studentId,
-      body: {
-        receiveAlerts: row.receiveAlerts,
-        alertChannels: row.alertChannels,
-        ...(row.alertTypes !== undefined ? { alertTypes: row.alertTypes } : {}),
-        weeklyReviewCopy: enabled,
-      },
-    };
+    return { kind: 'owner', studentId: row.studentId, body: { weeklyReviewCopy: enabled } };
   }
   return {
     kind: 'contact',
