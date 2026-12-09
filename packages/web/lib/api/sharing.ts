@@ -96,8 +96,8 @@ export const sharingApi = {
   },
 
   /**
-   * The owner's own alert settings for one student. The route replaces the whole object, so
-   * every field is sent (an absent one goes back to its default).
+   * The owner's own alert settings for one student. The route is a patch: an absent field keeps
+   * what is stored, `null` clears `alertTypes` (every type) and `delivery` (account decides).
    */
   async setOwnerAlertPrefs(
     studentId: string,

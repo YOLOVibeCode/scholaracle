@@ -19,7 +19,6 @@ import {
   getCurrentSemesterStart,
   isPastTermSkywardWork,
   stillCountsAsMissing,
-  DEFAULT_OWNER_ALERT_CHANNELS,
   accountTexts,
   accountTextsOn,
   effectiveOwnerAlertPrefs,
@@ -30,7 +29,6 @@ import {
   type IDataSource,
   type IDataSourceCredentials,
   type IStudentData,
-  type IOwnerAlertPrefs,
   type Student,
 } from '@scholaracle/database';
 import {
@@ -102,11 +100,13 @@ import { getUserEmail, getUserId, requireOwnEmail } from '../../services/sharing
 import { inviterIdFor, inviterNameMap } from '../../services/sharing/inviterNames';
 import { acceptedSharedWith, declinedSharedWith } from '../../services/sharing/sharedWithOps';
 import {
+  ownerAlertPrefsAfterPatch,
   parseAlertTypesPatch,
   parseDeliveryPatch,
   withAlertTypes,
   withDelivery,
   withTextsOff,
+  type IOwnerAlertPrefsPatch,
 } from './contactAlertTypes';
 import { toIsoDate } from '../studio/studioTaskClassify';
 import { HELP_FIELDS_UNSET } from '../studio/studentHelpRequests';
@@ -1228,7 +1228,9 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
 
   /**
    * PUT /api/students/:id/owner-alert-prefs
-   * Set owner's per-student alert preferences (receiveAlerts, channels, types).
+   * The owner's own alert preferences for one student. A patch, like PUT contacts/:email: a
+   * field left out keeps what is stored; `alertTypes: null` = every type, `delivery: null` =
+   * the owner's account decides.
    */
   router.put(
     '/:id/owner-alert-prefs',
@@ -1245,35 +1247,35 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
         throw new ForbiddenError('Only the account owner can set owner alert prefs');
       }
       const body = req.body as {
-        receiveAlerts?: boolean;
+        receiveAlerts?: unknown;
         alertChannels?: unknown;
         alertTypes?: unknown;
         weeklyReviewCopy?: unknown;
         delivery?: unknown;
       };
-      if (body.weeklyReviewCopy !== undefined && typeof body.weeklyReviewCopy !== 'boolean') {
-        throw new ValidationError('weeklyReviewCopy must be a boolean');
+      // Booleans or absent, never coerced: a stored non-boolean would read as "on".
+      for (const key of ['receiveAlerts', 'weeklyReviewCopy'] as const) {
+        if (body[key] !== undefined && typeof body[key] !== 'boolean') {
+          throw new ValidationError(`${key} must be a boolean`);
+        }
       }
-      // Whole-object replace like the rest of this route: absent or null = the account decides.
-      const delivery = parseDeliveryPatch(body.delivery) ?? undefined;
-      // Same validation as the sharing routes: only email | sms | push, deduplicated.
-      const chosen = parseChannels(body.alertChannels);
-      // alertTypes: an array narrows; null or absent means every type (no key stored).
-      const alertTypes = parseAlertTypesPatch(body.alertTypes);
+      const patch: IOwnerAlertPrefsPatch = {
+        receiveAlerts: body.receiveAlerts as boolean | undefined,
+        // Same validation as the sharing routes: only email | sms | push, deduplicated.
+        alertChannels: parseChannels(body.alertChannels),
+        // absent = unchanged, array = exactly these, null = every type again.
+        alertTypes: parseAlertTypesPatch(body.alertTypes),
+        weeklyReviewCopy: body.weeklyReviewCopy as boolean | undefined,
+        // absent = unchanged, 'now' | 'digest' = set, null = the account decides again.
+        delivery: parseDeliveryPatch(body.delivery),
+      };
       // The owner's texts follow their own account. Leaving text out here turns texts off for
       // this student only while the account has texts on; otherwise text was not on offer.
       const owner = await userRepository.findById(userId).catch(() => null);
       const account = { texts: accountTextsOn(owner) };
-      const textsOff = ownerTextsOffAfterSave(student.ownerAlertPrefs, chosen, account);
-      // Whole-object replace: an omitted weekly-review toggle is off (student review §3.3 Q2).
-      const prefs: IOwnerAlertPrefs = {
-        receiveAlerts: body.receiveAlerts ?? true,
-        alertChannels: chosen ?? DEFAULT_OWNER_ALERT_CHANNELS,
-        ...(Array.isArray(alertTypes) ? { alertTypes } : {}),
-        weeklyReviewCopy: body.weeklyReviewCopy === true,
-        ...(delivery !== undefined ? { delivery } : {}),
-        ...(textsOff ? { textsOff: true } : {}),
-      };
+      const before = student.ownerAlertPrefs;
+      const textsOff = ownerTextsOffAfterSave(before, patch.alertChannels, account);
+      const prefs = ownerAlertPrefsAfterPatch(before, patch, textsOff);
       await studentRepository.update(student._id!, { ownerAlertPrefs: prefs });
       // What the owner is told is what delivery will do: the same view as the contacts list.
       res

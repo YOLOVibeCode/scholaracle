@@ -216,15 +216,20 @@ export interface ISharingLoginLinkResult {
   readonly expiresAt: string;
 }
 
-/** Request body of `PUT /api/students/:id/owner-alert-prefs` (owner only). */
+/**
+ * Request body of `PUT /api/students/:id/owner-alert-prefs` (owner only). A patch, like
+ * `ISharingContactUpdateRequest`: a field left out keeps what is stored. On a student with
+ * nothing stored yet, the defaults are alerts on, email, every type, no weekly review copy and
+ * the account deciding delivery.
+ */
 export interface ISharingOwnerAlertPrefsRequest {
   readonly receiveAlerts?: boolean;
   readonly alertChannels?: readonly SharingAlertChannel[];
-  /** An array = exactly these types; `null` or absent = every type. */
+  /** An array = exactly these types; `null` = every type (clears a narrowed list); absent = unchanged. */
   readonly alertTypes?: readonly string[] | null;
-  /** Whole-object replace: absent means off (student review §3.3 Q2). */
+  /** Copy of the student's Sunday weekly review to the owner (student review §3.3 Q2); absent = unchanged. */
   readonly weeklyReviewCopy?: boolean;
-  /** Whole-object replace: absent or `null` = the owner's account decides. */
+  /** `'now'` / `'digest'` = set; `null` = back to the owner's account-wide settings; absent = unchanged. */
   readonly delivery?: SharingAlertDelivery | null;
 }
 

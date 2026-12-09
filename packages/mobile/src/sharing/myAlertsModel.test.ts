@@ -96,7 +96,7 @@ describe('channels and types', () => {
 });
 
 describe('update body and summary', () => {
-  it('builds the PUT body, omitting alertTypes for "all"', () => {
+  it('builds the PUT body, with "all types" as an explicit null', () => {
     // "All types" travels as an explicit null: the PUT is a patch, and an absent key could
     // never widen a previously narrowed list.
     expect(buildContactPrefsUpdate(base)).toEqual({
@@ -113,6 +113,32 @@ describe('update body and summary', () => {
       receiveAlerts: false,
       alertChannels: [],
       alertTypes: null,
+    });
+  });
+
+  it('never sends the weekly review copy or "now"/"digest": the patch keeps them as stored', () => {
+    // The owner row as GET contacts shows it, after the website set a copy and "digest".
+    const owner = {
+      receiveAlerts: true,
+      alertChannels: ['email', 'push'] as const,
+      alertTypes: ['grade_drop'],
+      weeklyReviewCopy: true,
+      delivery: 'digest' as const,
+    };
+    const draft = draftFromPerson(owner);
+    // Save and Silence both go through this body; neither may carry the two fields, or a stale
+    // draft would undo a weekly review switch flipped on the same screen.
+    for (const sent of [draft, silence(draft), unsilence(silence(draft))]) {
+      const body = buildContactPrefsUpdate(sent);
+      expect(Object.keys(body).sort()).toEqual(['alertChannels', 'alertTypes', 'receiveAlerts']);
+      expect(body).not.toHaveProperty('weeklyReviewCopy');
+      expect(body).not.toHaveProperty('delivery');
+    }
+    const mine = draftFromMyAlerts({ ...owner, alertChannels: ['sms'] });
+    expect(buildContactPrefsUpdate(mine)).toEqual({
+      receiveAlerts: true,
+      alertChannels: ['sms'],
+      alertTypes: ['grade_drop'],
     });
   });
 
