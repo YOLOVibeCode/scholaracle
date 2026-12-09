@@ -97,6 +97,8 @@ push → dev auto-deploys instantly → CI Gate + dev-commit-verification + Play
 - Do NOT disable `checkSuites` on production deployment triggers — that removes the prod gate.
 - Verify what's deployed: `curl <host>/api/health/version` reports the git SHA on both API and web, prod and dev.
 - Emergency bypass: `gh workflow run deploy.yml -f skip_e2e=true` (break-glass only).
+- The api service has a volume (`/data/assets`), so Railway stops the old container **before** the new one starts. A deploy that fails its health check (`/api/health`) leaves the API down until the next deploy or `railway redeploy --service api --environment production`. Keep the health-check limit at 300 s (it was 30 s; a slow index build overran it on 2026-12-08 and production was down ~5 h). The boot log line `database ready` shows `indexesMs`.
+- The `Uptime` workflow checks the API and website every 5 minutes; a failed run means production is not answering.
 
 ## Hard invariants (each one broke production or CI when violated)
 

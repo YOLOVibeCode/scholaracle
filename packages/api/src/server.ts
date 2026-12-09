@@ -849,8 +849,20 @@ export async function startServer(config: IServerConfig = {}): Promise<void> {
   initSentry();
   installProcessHandlers(logger);
 
+  const bootStartedAt = Date.now();
   const database = await initializeDatabase(config);
+  const indexesStartedAt = Date.now();
   await createIndexes(database);
+  // The server listens only after this, and Railway stops the old container before the new one
+  // starts (the service has a volume), so this time is how long a deploy leaves the API down.
+  // On 2026-12-08 it ran past the health check's limit and production stayed down for hours.
+  logger.info(
+    {
+      connectMs: indexesStartedAt - bootStartedAt,
+      indexesMs: Date.now() - indexesStartedAt,
+    },
+    'database ready'
+  );
   // Read back from the database, so the log says what is in force (0 would mean the queue
   // loses any job the workers do not pick up within a minute of its due time).
   logger.info(
@@ -862,7 +874,7 @@ export async function startServer(config: IServerConfig = {}): Promise<void> {
   const port = config.port ?? parseInt(process.env['PORT'] ?? '3000', 10);
 
   const server = app.listen(port, () => {
-    logger.info({ port }, 'server running');
+    logger.info({ port, bootMs: Date.now() - bootStartedAt }, 'server running');
   });
 
   // The account reacts to a sync (join/AI step, then missing-work alerts and messages) once its

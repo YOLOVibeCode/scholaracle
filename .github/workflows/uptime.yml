@@ -1,0 +1,31 @@
+name: Uptime
+# Fails when production stops answering, so GitHub sends its "workflow failed" email.
+# On 2026-12-08 the API was down for about five hours after a deploy failed its health check
+# (the api service has a volume, so Railway stops the old container first) and nobody was told.
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: uptime
+  cancel-in-progress: false
+jobs:
+  production:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: API and website answer
+        run: |
+          failed=0
+          for url in https://api.scholarmancy.com/api/health https://scholarmancy.com/api/health/version; do
+            # Three tries over about a minute, so one slow answer or a deploy's restart is not an alarm.
+            if curl -fsS -o /dev/null --max-time 15 --retry 3 --retry-delay 20 --retry-all-errors "$url"; then
+              echo "ok   $url"
+            else
+              echo "::error title=Production not answering::$url did not answer 200 after three tries"
+              failed=1
+            fi
+          done
+          exit "$failed"
