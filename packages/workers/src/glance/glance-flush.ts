@@ -1,15 +1,15 @@
 import type { Db } from 'mongodb';
 import type { IEmailTransport } from '@scholaracle/agents';
-import type { GlanceInsightService } from '@scholaracle/agents';
 import { slcRowsOfChildren } from '@scholaracle/agents';
 import { logger } from '../logger';
 import {
   CommunicationLogRepository,
   StudentRepository,
   UserRepository,
+  serverAiConsentGate,
   type Student,
 } from '@scholaracle/database';
-import { GlanceSender } from './glance-sender';
+import { GlanceSender, type GlanceInsightWriter } from './glance-sender';
 import { userLocalHhmm, userLocalDateYmd } from '../digest/timezone-utils';
 
 interface IUserGlanceDoc {
@@ -29,12 +29,14 @@ export async function flushGlanceEmails(
   fromEmail: string,
   fromName: string,
   dashboardBaseUrl: string,
-  insightService?: GlanceInsightService,
+  insightService?: GlanceInsightWriter,
   now: Date = new Date()
 ): Promise<void> {
   const userRepo = new UserRepository(database);
   const studentRepo = new StudentRepository(database);
   const commLogRepo = new CommunicationLogRepository(database);
+  // The AI paragraph needs server AI on for the recipient's account and the child's owner.
+  const serverAiConsent = serverAiConsentGate(database);
 
   const ownerEmails = new Map<string, string | undefined>();
   const ownerEmailOf = async (ownerUserId: string): Promise<string | undefined> => {
@@ -89,7 +91,8 @@ export async function flushGlanceEmails(
         fromName,
         dashboardBaseUrl,
         commLogRepo,
-        insightService
+        insightService,
+        serverAiConsent
       );
 
       for (const student of students) {

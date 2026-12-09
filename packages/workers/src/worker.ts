@@ -326,6 +326,7 @@ async function processImmediateFlushJobs(
     // Use DigestSender to send the digest for this specific user
     // eslint-disable-next-line @typescript-eslint/naming-convention
     const { DigestSender } = await import('./digest/digest-sender');
+    const { digestServerAiConsent } = await import('./digest/digest-server-ai-consent');
     // eslint-disable-next-line @typescript-eslint/naming-convention
     const { EmailDigestPendingRepository, CommunicationLogRepository } =
       await import('@scholaracle/database');
@@ -340,7 +341,8 @@ async function processImmediateFlushJobs(
       dashboardBaseUrl,
       repo,
       commLogRepo,
-      insightService
+      insightService,
+      digestServerAiConsent(database)
     );
 
     await digestSender.sendDigestForUser(userId);

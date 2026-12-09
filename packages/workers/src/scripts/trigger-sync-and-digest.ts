@@ -13,6 +13,7 @@ import type { MailService } from '@sendgrid/mail';
 import { EmailDigestPendingRepository, CommunicationLogRepository } from '@scholaracle/database';
 import { SyncTrigger, SyncStatusPoller, StudentRecipientResolver } from '../digest/sync-client';
 import { DigestSender } from '../digest/digest-sender';
+import { digestServerAiConsent } from '../digest/digest-server-ai-consent';
 
 const POLL_INTERVAL_MS = 15_000;
 const MAX_WAIT_MS = 15 * 60 * 1000;
@@ -139,7 +140,8 @@ async function main(): Promise<void> {
     dashboardBaseUrl,
     digestRepo,
     commLogRepo,
-    insightService
+    insightService,
+    digestServerAiConsent(database)
   );
 
   for (const userId of userIds) {

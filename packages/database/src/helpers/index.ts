@@ -18,3 +18,9 @@ export {
   type IMissingWorkCandidate,
   type IMissingWorkContext,
 } from './missingWork';
+export {
+  serverAiConsentAllows,
+  serverAiConsentedUserIds,
+  serverAiConsentGate,
+  type IServerAiConsentGate,
+} from './serverAiConsent';

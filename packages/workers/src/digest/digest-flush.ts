@@ -13,6 +13,7 @@ import {
 } from '@scholaracle/database';
 import type { DigestInsightService } from '@scholaracle/agents';
 import { DigestSender } from './digest-sender';
+import { digestServerAiConsent } from './digest-server-ai-consent';
 import { isInHoliday, getActiveSlotsForUser, shouldFlushLegacy } from './digest-helpers';
 import { userLocalHhmm, userLocalDayKey, userLocalDateYmd } from './timezone-utils';
 import type { IEmailDigestPendingItem } from '@scholaracle/database';
@@ -33,6 +34,7 @@ export async function flushEmailDigests(
   const repo = new EmailDigestPendingRepository(database);
   const userRepo = new UserRepository(database);
   const commLogRepo = new CommunicationLogRepository(database);
+  const serverAiConsent = digestServerAiConsent(database);
   const userIds = await repo.getDistinctUserIds();
   if (userIds.length === 0) return;
 
@@ -85,7 +87,8 @@ export async function flushEmailDigests(
         dashboardBaseUrl,
         repo,
         commLogRepo,
-        insightService
+        insightService,
+        serverAiConsent
       );
       await digestSender.sendDigestForUser(userId, itemFilter, allowedRecipients);
     } catch (err) {

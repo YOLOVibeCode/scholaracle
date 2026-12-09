@@ -22,6 +22,15 @@ export interface IDigestInsightService {
 }
 
 /**
+ * Whether one digest email may carry the AI paragraph (server AI consent): the account the
+ * email goes to and the child's account owner must both have server AI on. An address with
+ * no account, or an email about no particular child, is not allowed.
+ */
+export interface IDigestServerAiConsent {
+  allows(email: { readonly recipientEmail: string; readonly studentId?: string }): Promise<boolean>;
+}
+
+/**
  * Digest sender — sends pending digest for one user.
  */
 export interface IDigestSender {
