@@ -8,7 +8,12 @@ import type { Db } from 'mongodb';
 import { StudentRepository, type IEmailDigestPendingItem } from '@scholaracle/database';
 import { logger } from '../logger';
 import { buildDigestEmail, slcRowsOfChildren } from '@scholaracle/agents';
-import type { IEmailTransport, IDigestInsightService, IDigestSender } from './interfaces';
+import type {
+  IEmailTransport,
+  IDigestInsightService,
+  IDigestSender,
+  IDigestServerAiConsent,
+} from './interfaces';
 import type { ICommunicationLogData } from '@scholaracle/database';
 import { fetchGradeBlocks } from '../shared/grade-block-fetcher';
 
@@ -26,7 +31,12 @@ export class DigestSender implements IDigestSender {
     private readonly _commLogRepo: {
       create(log: ICommunicationLogData): Promise<unknown>;
     },
-    private readonly _insightService?: IDigestInsightService
+    private readonly _insightService?: IDigestInsightService,
+    /**
+     * Whether an email may carry the AI paragraph. Without it there is never a paragraph:
+     * the child's data goes to the model only with server AI consent.
+     */
+    private readonly _serverAiConsent?: IDigestServerAiConsent
   ) {}
 
   async sendDigestForUser(
@@ -58,14 +68,9 @@ export class DigestSender implements IDigestSender {
         first.dashboardUrl ??
         (this._dashboardBaseUrl ? `${this._dashboardBaseUrl}/dashboard` : undefined);
 
-      let aiInsight: string | undefined;
-      if (this._insightService) {
-        try {
-          aiInsight = await this._insightService.generateInsight(recipientItems, first.studentName);
-        } catch {
-          // best-effort
-        }
-      }
+      const isPreview = recipientItems.some((item) => item.preview);
+      // A preview is kept in history, not sent: no model call for it.
+      const aiInsight = isPreview ? undefined : await this._insightFor(recipientItems, first);
 
       const childKey = first.studentId ?? '';
       let grades = gradesCache.get(childKey);
@@ -85,7 +90,6 @@ export class DigestSender implements IDigestSender {
         studentId: first.studentId,
       });
       const text = `${recipientItems.length} alert(s). View your dashboard for details.`;
-      const isPreview = recipientItems.some((item) => item.preview);
       const ids = recipientItems
         .map((item) => item._id)
         .filter((id): id is string => typeof id === 'string' && id !== '');
@@ -148,6 +152,28 @@ export class DigestSender implements IDigestSender {
     }
     if (sentIds.length > 0) {
       await this._digestRepo.deleteByIds(sentIds);
+    }
+  }
+
+  /**
+   * The AI paragraph for one email (one recipient, one child), or undefined. Written only when
+   * the account the email goes to and the child's account owner both have server AI on.
+   * Best-effort: a failure leaves the paragraph out.
+   */
+  private async _insightFor(
+    items: readonly IEmailDigestPendingItem[],
+    first: IEmailDigestPendingItem
+  ): Promise<string | undefined> {
+    if (!this._insightService || !this._serverAiConsent) return undefined;
+    try {
+      const isAllowed = await this._serverAiConsent.allows({
+        recipientEmail: first.recipientEmail,
+        ...(first.studentId ? { studentId: first.studentId } : {}),
+      });
+      if (!isAllowed) return undefined;
+      return await this._insightService.generateInsight(items, first.studentName);
+    } catch {
+      return undefined;
     }
   }
 

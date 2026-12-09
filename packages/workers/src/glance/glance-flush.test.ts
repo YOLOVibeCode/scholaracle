@@ -8,8 +8,13 @@
 
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { MongoClient, type Db } from 'mongodb';
-import type { IEmailEnvelope, IEmailTransport } from '@scholaracle/agents';
-import { SlcBindingRepository, StudentRepository } from '@scholaracle/database';
+import type { IEmailEnvelope, IEmailTransport, IGlanceInsightInput } from '@scholaracle/agents';
+import { SERVER_AI_CONSENT_PURPOSE, SERVER_AI_CONSENT_TEXT_VERSION } from '@scholaracle/contracts';
+import {
+  ServerAiConsentRepository,
+  SlcBindingRepository,
+  StudentRepository,
+} from '@scholaracle/database';
 import { flushGlanceEmails } from './glance-flush';
 
 /** Monday 30 November 2026, 7:00 am in Chicago. */
@@ -86,14 +91,14 @@ describe('the 7 am email', () => {
       .sort((a, b) => a.child.localeCompare(b.child));
   }
 
-  async function flush(): Promise<void> {
+  async function flush(insightService?: Parameters<typeof flushGlanceEmails>[5]): Promise<void> {
     await flushGlanceEmails(
       db,
       transport,
       'glance@example.com',
       'Scholarmancy',
       'https://app.example.com',
-      undefined,
+      insightService,
       NOW
     );
   }
@@ -261,6 +266,102 @@ describe('the 7 am email', () => {
       status: 'sent',
     });
     expect(byChild.get('Leo')?.['recipientUserId']).toBeUndefined();
+  });
+
+  /**
+   * The "Today's Summary" paragraph sends the child's grades and missing work to the model.
+   * It is written only when the account the email goes to and the child's account owner
+   * both have server AI on.
+   */
+  describe('the AI paragraph and server AI consent', () => {
+    let insight: { generateInsight: jest.Mock };
+
+    async function turnOn(userId: string): Promise<void> {
+      await new ServerAiConsentRepository(db).recordOptIn({
+        userId,
+        purpose: SERVER_AI_CONSENT_PURPOSE,
+        consentTextVersion: SERVER_AI_CONSENT_TEXT_VERSION,
+        source: 'jest',
+      });
+    }
+
+    /** Each email that carries the paragraph, as [address, child]. */
+    function withParagraph(): string[][] {
+      return sent
+        .filter((envelope) => envelope.html.includes('AI note about'))
+        .map((envelope) => [envelope.to, childOf(envelope)])
+        .sort();
+    }
+
+    beforeEach(() => {
+      insight = {
+        generateInsight: jest.fn(
+          async (input: IGlanceInsightInput) => `AI note about ${input.studentName}`
+        ),
+      };
+    });
+
+    it('writes it when the recipient and the owner both have it on', async () => {
+      await turnOn(ids.dana);
+      await turnOn(ids.sam);
+
+      await flush(insight);
+
+      expect(withParagraph()).toEqual([
+        ['dana@example.com', 'Leo'],
+        ['dana@example.com', 'Maya'],
+        ['sam@example.com', 'Maya'],
+      ]);
+    });
+
+    it('makes no model call when the owner has it off', async () => {
+      await turnOn(ids.sam);
+      await turnOn(ids.kim);
+
+      await flush(insight);
+
+      expect(insight.generateInsight).not.toHaveBeenCalled();
+      expect(withParagraph()).toEqual([]);
+      expect(sent.length).toBeGreaterThan(0);
+    });
+
+    it('leaves it out for a recipient who has it off, even when the owner has it on', async () => {
+      await turnOn(ids.dana);
+
+      await flush(insight);
+
+      expect(withParagraph()).toEqual([
+        ['dana@example.com', 'Leo'],
+        ['dana@example.com', 'Maya'],
+      ]);
+      expect(insight.generateInsight).toHaveBeenCalledTimes(2);
+    });
+
+    it('leaves it out for an address that belongs to no account', async () => {
+      await turnOn(ids.dana);
+      await db
+        .collection('users')
+        .updateMany(
+          { email: { $in: ['sam@example.com', 'kim@example.com'] } },
+          { $set: { 'preferences.notifications.glanceSchedule.enabled': false } }
+        );
+      await db.collection('users').updateOne(
+        { email: 'dana@example.com' },
+        {
+          $set: {
+            'preferences.notifications.digestSchedule': {
+              recipients: 'specific',
+              specificRecipients: ['leo-tutor@example.com'],
+            },
+          },
+        }
+      );
+
+      await flush(insight);
+
+      expect(sent.map((envelope) => envelope.to)).toEqual(['leo-tutor@example.com']);
+      expect(insight.generateInsight).not.toHaveBeenCalled();
+    });
   });
 
   it("keeps each person's own glance in their history, about the child", async () => {

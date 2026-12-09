@@ -95,6 +95,12 @@ export {
   type IMissingWorkCandidate,
   type IMissingWorkContext,
 } from './helpers/missingWork';
+export {
+  serverAiConsentAllows,
+  serverAiConsentedUserIds,
+  serverAiConsentGate,
+  type IServerAiConsentGate,
+} from './helpers/serverAiConsent';
 
 export * from './repositories/NotificationDecisionRepository';
 

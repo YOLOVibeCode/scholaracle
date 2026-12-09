@@ -1,8 +1,18 @@
 import request from 'supertest';
 import express, { type Express } from 'express';
 import { MongoClient, type Db } from 'mongodb';
-import { SCHOLARMANCY_SMS_PURPOSE, type ISmsConsentRecord } from '@scholaracle/contracts';
-import { SmsConsentRepository, UserRepository } from '@scholaracle/database';
+import {
+  SCHOLARMANCY_SMS_PURPOSE,
+  SERVER_AI_CONSENT_PURPOSE,
+  SERVER_AI_CONSENT_TEXT_VERSION,
+  type ISmsConsentRecord,
+} from '@scholaracle/contracts';
+import {
+  ServerAiConsentRepository,
+  SmsConsentRepository,
+  UserRepository,
+} from '@scholaracle/database';
+import { LlmClient } from '@scholaracle/agents';
 import { AuthService } from '@scholaracle/auth';
 import { settingsRouter } from './settings';
 import { authMiddleware } from '../../middleware/auth';
@@ -664,6 +674,84 @@ describe('Settings API Routes', () => {
         expect(response.status).toBe(500);
         expect(await onRecord(FIRST)).toBeNull();
       });
+    });
+  });
+  /**
+   * The holiday suggestion sends the caller's school terms to the model only when the caller
+   * has server AI on. Otherwise it is written from the terms alone.
+   */
+  describe('POST /api/settings/suggest-holidays and server AI consent', () => {
+    const ENV_KEYS = ['LITELLM_API_KEY', 'LITELLM_BASE_URL', 'ANTHROPIC_API_KEY', 'AI_API_KEY'];
+    const savedEnv = new Map(ENV_KEYS.map((key) => [key, process.env[key]]));
+    let completeSpy: jest.SpyInstance;
+
+    async function suggest(): Promise<request.Response> {
+      return request(app)
+        .post('/api/settings/suggest-holidays')
+        .set('Authorization', `Bearer ${testToken}`)
+        .send({});
+    }
+
+    beforeEach(async () => {
+      for (const key of ENV_KEYS) delete process.env[key];
+      process.env['LITELLM_API_KEY'] = 'fake-relay-key';
+      await database.collection('consents').deleteMany({ userId: testUserId });
+      await database.collection('slc_academic_terms').deleteMany({ userId: testUserId });
+      // A term now, then a break, then the next term: an upcoming break to suggest about.
+      const day = 24 * 60 * 60_000;
+      const ymd = (offsetDays: number): string =>
+        new Date(Date.now() + offsetDays * day).toISOString().slice(0, 10);
+      await database.collection('slc_academic_terms').insertMany([
+        {
+          userId: testUserId,
+          deletedAt: null,
+          record: { title: 'Fall', startDate: ymd(-30), endDate: ymd(10) },
+        },
+        {
+          userId: testUserId,
+          deletedAt: null,
+          record: { title: 'Spring', startDate: ymd(20), endDate: ymd(120) },
+        },
+      ]);
+      completeSpy = jest.spyOn(LlmClient.prototype, 'complete').mockResolvedValue({
+        content: 'AI holiday suggestion',
+        usage: { inputTokens: 1, outputTokens: 1 },
+      });
+    });
+
+    afterEach(async () => {
+      completeSpy.mockRestore();
+      for (const [key, value] of savedEnv) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+      await database.collection('slc_academic_terms').deleteMany({ userId: testUserId });
+      await database.collection('consents').deleteMany({ userId: testUserId });
+    });
+
+    it('asks the model when the caller has server AI on', async () => {
+      await new ServerAiConsentRepository(database).recordOptIn({
+        userId: testUserId,
+        purpose: SERVER_AI_CONSENT_PURPOSE,
+        consentTextVersion: SERVER_AI_CONSENT_TEXT_VERSION,
+        source: 'jest',
+      });
+
+      const response = await suggest();
+
+      expect(response.status).toBe(200);
+      expect(completeSpy).toHaveBeenCalledTimes(1);
+      expect(response.body.suggestion).toBe('AI holiday suggestion');
+    });
+
+    it('makes no model call when the caller has server AI off, and names the next break', async () => {
+      const response = await suggest();
+
+      expect(response.status).toBe(200);
+      expect(completeSpy).not.toHaveBeenCalled();
+      expect(response.body.nextBreak).toBeDefined();
+      expect(response.body.suggestion).toContain(response.body.nextBreak.start);
+      expect(response.body.suggestion).not.toBe('AI holiday suggestion');
     });
   });
 });

@@ -6,7 +6,7 @@
 import type { Db } from 'mongodb';
 import type { IEmailDigestPendingItem } from '@scholaracle/database';
 import { DigestSender } from './digest-sender';
-import type { IDigestInsightService } from './interfaces';
+import type { IDigestInsightService, IDigestServerAiConsent } from './interfaces';
 import type { IEmailTransport } from '@scholaracle/agents';
 
 function makeItem(overrides: Partial<IEmailDigestPendingItem>): IEmailDigestPendingItem {
@@ -22,6 +22,11 @@ function makeItem(overrides: Partial<IEmailDigestPendingItem>): IEmailDigestPend
     createdAt: new Date(),
     ...overrides,
   };
+}
+
+/** Server AI consent that answers the same for every email, and records what it was asked. */
+function consentIs(isAllowed: boolean): IDigestServerAiConsent & { allows: jest.Mock } {
+  return { allows: jest.fn().mockResolvedValue(isAllowed) };
 }
 
 describe('DigestSender', () => {
@@ -189,7 +194,8 @@ describe('DigestSender', () => {
       'https://example.com',
       mockDigestRepo as never,
       mockCommLogRepo as never,
-      mockInsightService
+      mockInsightService,
+      consentIs(true)
     );
 
     await sender.sendDigestForUser('user-123');
@@ -318,5 +324,123 @@ describe('DigestSender', () => {
       'Leo lab is missing'
     );
     expect(mockDigestRepo.deleteByIds).toHaveBeenCalledWith(['maya-item', 'leo-item']);
+  });
+  /**
+   * The AI paragraph sends the child's alerts to the model. It is written only when the
+   * account the email goes to and the child's account owner both have server AI on.
+   */
+  describe('the AI paragraph and server AI consent', () => {
+    const PARAGRAPH = 'AI says: Focus on Math this week.';
+    let insight: IDigestInsightService & { generateInsight: jest.Mock };
+
+    function senderWith(consent?: IDigestServerAiConsent): DigestSender {
+      return new DigestSender(
+        mockDb,
+        mockTransport,
+        'from@test.com',
+        'Test',
+        'https://example.com',
+        mockDigestRepo as never,
+        mockCommLogRepo as never,
+        insight,
+        consent
+      );
+    }
+
+    function sentHtml(): string[] {
+      return (mockTransport.send as jest.Mock).mock.calls.map(
+        (call) => (call[0] as { html: string }).html
+      );
+    }
+
+    beforeEach(() => {
+      insight = { generateInsight: jest.fn().mockResolvedValue(PARAGRAPH) };
+      mockDigestRepo.deleteByIds.mockResolvedValue(undefined);
+      mockCommLogRepo.create.mockResolvedValue(undefined);
+    });
+
+    it('asks about the address the email goes to and the child it is about', async () => {
+      mockDigestRepo.findByUserId.mockResolvedValue([
+        makeItem({ recipientEmail: 'coparent@test.com', studentId: 'child-1' }),
+      ]);
+      const consent = consentIs(true);
+
+      await senderWith(consent).sendDigestForUser('owner-user');
+
+      expect(consent.allows).toHaveBeenCalledWith({
+        recipientEmail: 'coparent@test.com',
+        studentId: 'child-1',
+      });
+      expect(insight.generateInsight).toHaveBeenCalledTimes(1);
+      expect(sentHtml()[0]).toContain(PARAGRAPH);
+    });
+
+    it('makes no model call and leaves the paragraph out without consent', async () => {
+      mockDigestRepo.findByUserId.mockResolvedValue([makeItem({ studentId: 'child-1' })]);
+
+      await senderWith(consentIs(false)).sendDigestForUser('user-123');
+
+      expect(insight.generateInsight).not.toHaveBeenCalled();
+      expect(mockTransport.send).toHaveBeenCalledTimes(1);
+      expect(sentHtml()[0]).not.toContain(PARAGRAPH);
+    });
+
+    it('makes no model call when it is given no consent check at all', async () => {
+      mockDigestRepo.findByUserId.mockResolvedValue([makeItem({ studentId: 'child-1' })]);
+
+      await senderWith(undefined).sendDigestForUser('user-123');
+
+      expect(insight.generateInsight).not.toHaveBeenCalled();
+      expect(sentHtml()[0]).not.toContain(PARAGRAPH);
+    });
+
+    it('still sends the email when the consent check fails', async () => {
+      mockDigestRepo.findByUserId.mockResolvedValue([makeItem({ studentId: 'child-1' })]);
+      const consent = { allows: jest.fn().mockRejectedValue(new Error('db down')) };
+
+      await senderWith(consent).sendDigestForUser('user-123');
+
+      expect(insight.generateInsight).not.toHaveBeenCalled();
+      expect(mockTransport.send).toHaveBeenCalledTimes(1);
+    });
+
+    it('decides per email: one child allowed, the other not', async () => {
+      mockDigestRepo.findByUserId.mockResolvedValue([
+        makeItem({ _id: 'maya-item', studentId: 'maya-id', studentName: 'Maya', body: 'Maya' }),
+        makeItem({ _id: 'leo-item', studentId: 'leo-id', studentName: 'Leo', body: 'Leo' }),
+      ]);
+      const consent = {
+        allows: jest.fn(async ({ studentId }: { studentId?: string }) => studentId === 'maya-id'),
+      };
+
+      await senderWith(consent).sendDigestForUser('user-123');
+
+      expect(insight.generateInsight).toHaveBeenCalledTimes(1);
+      expect(insight.generateInsight).toHaveBeenCalledWith(
+        [expect.objectContaining({ studentId: 'maya-id' })],
+        'Maya'
+      );
+      const html = sentHtml();
+      expect(html.find((h) => h.includes('Maya'))).toContain(PARAGRAPH);
+      expect(html.find((h) => h.includes('Leo'))).not.toContain(PARAGRAPH);
+    });
+
+    it('makes no model call for a preview, even with consent', async () => {
+      mockDigestRepo.findByUserId.mockResolvedValue([
+        makeItem({ studentId: 'child-1', preview: true }),
+      ]);
+      const consent = consentIs(true);
+
+      await senderWith(consent).sendDigestForUser('user-123');
+
+      expect(insight.generateInsight).not.toHaveBeenCalled();
+      expect(consent.allows).not.toHaveBeenCalled();
+      expect(mockTransport.send).not.toHaveBeenCalled();
+      expect(mockCommLogRepo.create).toHaveBeenCalledWith(
+        expect.objectContaining({ status: 'preview' })
+      );
+      const row = mockCommLogRepo.create.mock.calls[0][0] as { htmlContent: string };
+      expect(row.htmlContent).not.toContain(PARAGRAPH);
+    });
   });
 });
