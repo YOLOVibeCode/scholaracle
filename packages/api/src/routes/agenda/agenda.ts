@@ -26,6 +26,10 @@ import {
 } from '@scholaracle/database';
 import type { NotificationService } from '@scholaracle/agents';
 import { checkAiRateLimit, recordAiUsage } from '../../services/ai-rate-limit';
+import {
+  hasServerAiConsentForAll,
+  serverAiConsentedAccounts,
+} from '../../services/consent/serverAiConsent';
 import { visibleSlcRows } from './visibleSlcRows';
 
 export interface IAgendaRouterConfig {
@@ -218,6 +222,73 @@ export function isAgendaAiEnabled(env: NodeJS.ProcessEnv = process.env): boolean
   return raw === 'true' || raw === '1' || raw === 'yes';
 }
 
+/**
+ * The agenda items whose data may go to the model for this viewer.
+ *
+ * One agenda can hold children of several owners (the viewer's own and children shared with
+ * them). The viewer must have server AI on, or nothing goes. Then only the items of children
+ * whose account owner has it on go; the rest keep their plain labels and get no summary.
+ * Each summary is written per item from that item alone, so leaving items out changes
+ * nothing for the ones sent.
+ */
+async function itemsAllowedForServerAi(
+  database: Db,
+  viewerUserId: string,
+  items: readonly IAgendaItem[],
+  ownerByItemId: ReadonlyMap<string, string>
+): Promise<IAgendaItem[]> {
+  if (items.length === 0) return [];
+  if (!(await hasServerAiConsentForAll(database, [viewerUserId]))) return [];
+  const owners = [...new Set(items.map((item) => ownerByItemId.get(item.id) ?? ''))];
+  const consented = await serverAiConsentedAccounts(database, owners);
+  return items.filter((item) => consented.has(ownerByItemId.get(item.id) ?? ''));
+}
+
+/**
+ * The model's one-line summaries, importance and extra labels, merged into `items` in place,
+ * for the items server AI is allowed on (`itemsAllowedForServerAi`). Best-effort: any item
+ * without an answer keeps its plain labels.
+ */
+async function applyAgendaAi(params: {
+  readonly database: Db;
+  readonly viewerUserId: string;
+  readonly items: IAgendaItem[];
+  readonly ownerByItemId: ReadonlyMap<string, string>;
+}): Promise<void> {
+  const { database, viewerUserId, items, ownerByItemId } = params;
+  // The model call goes where every other one goes: the Noctusoft relay when its key
+  // is set, a direct vendor key only as the fallback. Never read a vendor key here.
+  const agendaLlm = isAgendaAiEnabled() ? resolveLlmConfig('triage') : null;
+  const agendaAI = new AgendaIntelligenceService({
+    apiKey: agendaLlm?.apiKey,
+    baseUrl: agendaLlm?.baseUrl,
+    model: agendaLlm?.model,
+    cacheTtlMs: 5 * 60 * 1000,
+  });
+  if (!agendaAI.isAvailable()) return;
+  const aiItems = await itemsAllowedForServerAi(database, viewerUserId, items, ownerByItemId);
+  if (aiItems.length === 0) return;
+  const agendaLimit = await checkAiRateLimit(database, viewerUserId, 'agenda');
+  if (!agendaLimit.allowed) return;
+
+  const enhancements = await agendaAI.enhance(aiItems);
+  const sentIds = new Set(aiItems.map((item) => item.id));
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    if (!item || !sentIds.has(item.id)) continue;
+    const enh = enhancements.get(item.id);
+    if (enh) {
+      items[i] = {
+        ...item,
+        importance: enh.importance,
+        labels: [...item.labels, ...enh.labels],
+        aiSummary: enh.aiSummary,
+      };
+    }
+  }
+  await recordAiUsage(database, viewerUserId, 'agenda');
+}
+
 export function agendaRouter(config: IAgendaRouterConfig): Router {
   const router = Router();
   const authService = new AuthService(config.database, config.jwtSecret);
@@ -294,6 +365,8 @@ export function agendaRouter(config: IAgendaRouterConfig): Router {
 
       const itemIds: string[] = [];
       const items: IAgendaItem[] = [];
+      // Whose account each item's row is kept under: the child's account owner.
+      const ownerByItemId = new Map<string, string>();
 
       const assignmentDocs = await findVisible('slc_assignments', {
         'record.dueAt': { $gte: from.toISOString(), $lte: to.toISOString() },
@@ -313,6 +386,7 @@ export function agendaRouter(config: IAgendaRouterConfig): Router {
         const isOverdue = new Date(dueAt).getTime() < now.getTime();
         const id = `assignment:${itemKey}`;
         itemIds.push(id);
+        ownerByItemId.set(id, String(doc['userId'] ?? ''));
         const { labels, importance } = computeLabelsAndImportance(
           'assignment',
           isOverdue,
@@ -373,6 +447,7 @@ export function agendaRouter(config: IAgendaRouterConfig): Router {
           if (snoozedUntil) continue;
           const id = `event_occurrence:${itemKey}`;
           itemIds.push(id);
+          ownerByItemId.set(id, String(series['userId'] ?? ''));
           const studentExternalId = series['studentExternalId'] as string | undefined;
           const { labels, importance } = computeLabelsAndImportance(
             'event_occurrence',
@@ -413,36 +488,12 @@ export function agendaRouter(config: IAgendaRouterConfig): Router {
         }
       }
 
-      // The model call goes where every other one goes: the Noctusoft relay when its key
-      // is set, a direct vendor key only as the fallback. Never read a vendor key here.
-      const agendaLlm = isAgendaAiEnabled() ? resolveLlmConfig('triage') : null;
-      const agendaAI = new AgendaIntelligenceService({
-        apiKey: agendaLlm?.apiKey,
-        baseUrl: agendaLlm?.baseUrl,
-        model: agendaLlm?.model,
-        cacheTtlMs: 5 * 60 * 1000,
+      await applyAgendaAi({
+        database: config.database,
+        viewerUserId: userId,
+        items,
+        ownerByItemId,
       });
-      const agendaLimit = agendaAI.isAvailable()
-        ? await checkAiRateLimit(config.database, userId, 'agenda')
-        : { allowed: false };
-      if (agendaAI.isAvailable() && items.length > 0 && agendaLimit.allowed) {
-        const enhancements = await agendaAI.enhance(items);
-        for (let i = 0; i < items.length; i++) {
-          const item = items[i];
-          if (!item) continue;
-          const enh = enhancements.get(item.id);
-          if (enh) {
-            const mergedLabels = [...item.labels, ...enh.labels];
-            (items as IAgendaItem[])[i] = {
-              ...item,
-              importance: enh.importance,
-              labels: mergedLabels,
-              aiSummary: enh.aiSummary,
-            };
-          }
-        }
-        await recordAiUsage(config.database, userId, 'agenda');
-      }
 
       if (itemIds.length > 0) {
         const commLogs = await config.database

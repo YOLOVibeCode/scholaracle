@@ -407,13 +407,13 @@ export default function SettingsPage() {
           <CardHeader>
             <CardTitle>Server-side analysis</CardTitle>
             <CardDescription>
-              Optional AI processing of synced materials (off by default). See our privacy policy.
+              Optional AI on your children&apos;s synced school data (off by default). See our privacy policy.
             </CardDescription>
           </CardHeader>
           <CardContent>
             <div className="flex items-center justify-between gap-4">
               <div className="space-y-0.5">
-                <Label htmlFor="server-ai">Analyze course files on Scholarmancy servers</Label>
+                <Label htmlFor="server-ai">Use AI on Scholarmancy servers</Label>
                 <p className="text-sm text-gray-600 dark:text-gray-400">{SERVER_AI_CONSENT_LABEL}</p>
               </div>
               <Switch
@@ -422,7 +422,7 @@ export default function SettingsPage() {
                 onCheckedChange={setServerAiEnabled}
                 disabled={isSaving || !isLoaded}
                 data-testid="switch-server-ai"
-                aria-label="Enable server-side analysis of course materials"
+                aria-label="Enable server-side AI on synced school data"
               />
             </div>
           </CardContent>

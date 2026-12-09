@@ -20,6 +20,7 @@ import {
   smsConsentWithdrawnBySave,
   storedAccountSmsConsent,
 } from '../../services/sms/smsConsentOnSave';
+import { hasServerAiConsent } from '../../services/consent/serverAiConsent';
 import type { IAuthService } from '@scholaracle/auth';
 import type { IAuthenticatedRequest } from '../../middleware/auth';
 import { asyncHandler } from '../../middleware/asyncHandler';
@@ -822,6 +823,22 @@ async function getHolidayState(
   return { inHoliday, nextBreak, termSummary };
 }
 
+/** The suggestion written from the terms alone: no model, or server AI is off. */
+function holidaySuggestionWithoutAi(
+  inHoliday: boolean,
+  nextBreak: { start: string; end: string } | undefined,
+  hasTerms: boolean
+): string {
+  if (inHoliday) {
+    return 'You appear to be in a school break. Consider pausing digests in Holiday settings.';
+  }
+  if (!hasTerms) return 'Add your school calendar for holiday-aware suggestions.';
+  if (nextBreak) {
+    return `Your next break is ${nextBreak.start} to ${nextBreak.end}. Consider pausing digests in Holiday settings before then.`;
+  }
+  return 'No upcoming break detected. Keep normal digest settings.';
+}
+
 /**
  * Handle POST suggest-holidays: return AI suggestion for digest pause during holidays.
  */
@@ -836,7 +853,12 @@ async function handleSuggestHolidays(req: Request, res: Response, database: Db):
 
   const llmConfig = resolveLlmConfig('triage');
   let suggestion: string;
-  if (llmConfig && termSummary !== 'No academic terms on file.') {
+  // The terms read are the caller's own, so the caller's own server AI switch decides.
+  if (
+    llmConfig &&
+    termSummary !== 'No academic terms on file.' &&
+    (await hasServerAiConsent(database, userId))
+  ) {
     try {
       const llm = new LlmClient(llmConfig);
       const prompt = inHoliday
@@ -853,14 +875,14 @@ async function handleSuggestHolidays(req: Request, res: Response, database: Db):
         response.content.trim() ||
         (inHoliday ? 'Consider pausing digests during this break.' : 'No change needed.');
     } catch {
-      suggestion = inHoliday
-        ? 'You appear to be in a school break. Consider pausing digests in Holiday settings.'
-        : 'No upcoming break detected. Keep normal digest settings.';
+      suggestion = holidaySuggestionWithoutAi(inHoliday, nextBreak, true);
     }
   } else {
-    suggestion = inHoliday
-      ? 'You appear to be in a school break. Consider pausing digests in Holiday settings.'
-      : 'Add your school calendar for holiday-aware suggestions.';
+    suggestion = holidaySuggestionWithoutAi(
+      inHoliday,
+      nextBreak,
+      termSummary !== 'No academic terms on file.'
+    );
   }
 
   const body: IHolidaySuggestionResponse = {

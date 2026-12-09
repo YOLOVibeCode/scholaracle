@@ -14,6 +14,7 @@ import type { MailService } from '@sendgrid/mail';
 import { EmailDigestPendingRepository, CommunicationLogRepository } from '@scholaracle/database';
 import { StudentRecipientResolver } from '../digest/sync-client';
 import { DigestSender } from '../digest/digest-sender';
+import { digestServerAiConsent } from '../digest/digest-server-ai-consent';
 
 function getArg(name: string): string | undefined {
   const prefix = `--${name}=`;
@@ -98,7 +99,8 @@ async function main(): Promise<void> {
     dashboardBaseUrl,
     digestRepo,
     commLogRepo,
-    insightService
+    insightService,
+    digestServerAiConsent(database)
   );
 
   for (const userId of userIds) {

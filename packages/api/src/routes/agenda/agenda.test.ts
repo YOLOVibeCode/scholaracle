@@ -13,9 +13,11 @@ import {
 import { AuthService } from '@scholaracle/auth';
 import {
   CommunicationLogRepository,
+  ServerAiConsentRepository,
   SlcBindingRepository,
   StudentRepository,
 } from '@scholaracle/database';
+import { SERVER_AI_CONSENT_PURPOSE, SERVER_AI_CONSENT_TEXT_VERSION } from '@scholaracle/contracts';
 import type { ISmsConsentRepository } from '@scholaracle/interfaces';
 import { agendaRouter } from './agenda';
 import { createErrorHandler } from '../../middleware/errorHandler';
@@ -129,6 +131,9 @@ describe('Agenda API', () => {
    *
    * Whether it runs: off unless AGENDA_AI_ENABLED=true. The call is made while the page
    * waits, on every agenda load, so it is turned on per environment on purpose.
+   *
+   * Whose data goes: only with server AI consent. The viewer must have it on, and each
+   * item goes only when its child's account owner has it on too.
    */
   describe('AI summaries', () => {
     const ENV_KEYS = [
@@ -176,6 +181,20 @@ describe('Agenda API', () => {
       return (res.body.data.items as { aiSummary?: string }[]).map((item) => item.aiSummary);
     }
 
+    async function turnOnServerAi(accountId: string): Promise<void> {
+      await new ServerAiConsentRepository(database).recordOptIn({
+        userId: accountId,
+        purpose: SERVER_AI_CONSENT_PURPOSE,
+        consentTextVersion: SERVER_AI_CONSENT_TEXT_VERSION,
+        source: 'jest',
+      });
+    }
+
+    /** Everything the model was sent, across its calls. */
+    function promptsSent(fetchMock: jest.Mock): string {
+      return fetchMock.mock.calls.map(([, init]) => (init as { body: string }).body).join('\n');
+    }
+
     beforeAll(async () => {
       const user = await database.collection('users').findOne({ email: 'agenda@test.com' });
       userId = user?._id?.toString() ?? 'unknown';
@@ -206,6 +225,9 @@ describe('Agenda API', () => {
           { $set: { subscription: { plan: 'family', status: 'active' } } }
         );
       await database.collection('ai_usage').deleteMany({ userId });
+      // The viewer owns the child here: their own server AI switch is the one that counts.
+      await database.collection('consents').deleteMany({ userId });
+      await turnOnServerAi(userId);
     });
 
     afterEach(() => {
@@ -221,6 +243,7 @@ describe('Agenda API', () => {
         .collection('users')
         .updateOne({ email: 'agenda@test.com' }, { $unset: { subscription: '' } });
       await database.collection('ai_usage').deleteMany({ userId });
+      await database.collection('consents').deleteMany({ userId });
     });
 
     it('asks the relay, with the relay key, even when a direct vendor key is also set', async () => {
@@ -322,6 +345,139 @@ describe('Agenda API', () => {
 
       expect(res.status).toBe(200);
       expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('makes no model call when the viewer has server AI off', async () => {
+      process.env['AGENDA_AI_ENABLED'] = 'true';
+      process.env['LITELLM_API_KEY'] = 'fake-relay-key';
+      await new ServerAiConsentRepository(database).recordRevoke(userId, SERVER_AI_CONSENT_PURPOSE);
+      const fetchMock = mockModel();
+
+      const res = await getAgenda();
+
+      expect(res.status).toBe(200);
+      expect(res.body.data.items.length).toBeGreaterThan(0);
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(summaries(res).filter(Boolean)).toEqual([]);
+      expect(await database.collection('ai_usage').countDocuments({ userId })).toBe(0);
+    });
+
+    it('makes no model call when the viewer never turned server AI on', async () => {
+      process.env['AGENDA_AI_ENABLED'] = 'true';
+      process.env['LITELLM_API_KEY'] = 'fake-relay-key';
+      await database.collection('consents').deleteMany({ userId });
+      const fetchMock = mockModel();
+
+      await getAgenda();
+
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    /**
+     * The viewer's own child and a child another owner shares with them, on one agenda.
+     */
+    describe('with a child shared by another owner', () => {
+      const OTHER_OWNER = 'agenda-ai-other-owner@test.com';
+      const SHARED_TITLE = 'Shared child science fair';
+      let otherOwnerId = '';
+
+      beforeAll(async () => {
+        await database.collection('users').deleteMany({ email: OTHER_OWNER });
+        const reg = await authService.register(OTHER_OWNER, 'password123', 'Other Owner');
+        if (!reg.success || !reg.user?.id) throw new Error('Failed to create other owner');
+        otherOwnerId = reg.user.id;
+        await database.collection('students').deleteMany({ studentId: 'agenda-ai-shared' });
+        await new StudentRepository(database).create({
+          userId: otherOwnerId,
+          name: 'Shared Child',
+          grade: 6,
+          studentId: 'agenda-ai-shared',
+          sharedWith: [
+            {
+              userId,
+              email: 'agenda@test.com',
+              role: 'parent',
+              status: 'accepted',
+              invitedAt: new Date(),
+              acceptedAt: new Date(),
+            },
+          ],
+        });
+      });
+
+      beforeEach(async () => {
+        await database.collection('consents').deleteMany({ userId: otherOwnerId });
+        await database.collection('slc_assignments').deleteMany({ userId: otherOwnerId });
+        await database.collection('slc_assignments').insertOne({
+          userId: otherOwnerId,
+          provider: 'fixture',
+          adapterId: 'com.scholaracle.fixture',
+          externalId: 'agenda-ai-shared-1',
+          studentExternalId: 'agenda-ai-shared',
+          deletedAt: null,
+          record: {
+            title: SHARED_TITLE,
+            dueAt: new Date(Date.now() + 2 * 24 * 60 * 60_000).toISOString(),
+          },
+        });
+      });
+
+      afterAll(async () => {
+        await database.collection('students').deleteMany({ studentId: 'agenda-ai-shared' });
+        await database.collection('slc_assignments').deleteMany({ userId: otherOwnerId });
+        await database.collection('consents').deleteMany({ userId: otherOwnerId });
+        await database.collection('users').deleteMany({ email: OTHER_OWNER });
+      });
+
+      function itemTitled(res: request.Response, title: string): { aiSummary?: string } {
+        const found = (res.body.data.items as { title: string; aiSummary?: string }[]).find(
+          (item) => item.title === title
+        );
+        if (!found) throw new Error(`No agenda item titled ${title}`);
+        return found;
+      }
+
+      it("sends only the viewer's own child when the other owner has server AI off", async () => {
+        process.env['AGENDA_AI_ENABLED'] = 'true';
+        process.env['LITELLM_API_KEY'] = 'fake-relay-key';
+        const fetchMock = mockModel();
+
+        const res = await getAgenda();
+
+        expect(res.status).toBe(200);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(promptsSent(fetchMock)).toContain('Essay');
+        expect(promptsSent(fetchMock)).not.toContain(SHARED_TITLE);
+        expect(promptsSent(fetchMock)).not.toContain('Shared Child');
+        expect(itemTitled(res, 'Essay').aiSummary).toBe(SUMMARY);
+        const shared = itemTitled(res, SHARED_TITLE);
+        expect(shared.aiSummary).toBeUndefined();
+      });
+
+      it('sends the shared child too once its owner turns server AI on', async () => {
+        process.env['AGENDA_AI_ENABLED'] = 'true';
+        process.env['LITELLM_API_KEY'] = 'fake-relay-key';
+        await turnOnServerAi(otherOwnerId);
+        const fetchMock = mockModel();
+
+        const res = await getAgenda();
+
+        expect(promptsSent(fetchMock)).toContain(SHARED_TITLE);
+        expect(itemTitled(res, SHARED_TITLE).aiSummary).toBe(SUMMARY);
+      });
+
+      it("sends nothing when the viewer has it off, whatever the other owner's switch", async () => {
+        process.env['AGENDA_AI_ENABLED'] = 'true';
+        process.env['LITELLM_API_KEY'] = 'fake-relay-key';
+        await turnOnServerAi(otherOwnerId);
+        await database.collection('consents').deleteMany({ userId });
+        const fetchMock = mockModel();
+
+        const res = await getAgenda();
+
+        expect(fetchMock).not.toHaveBeenCalled();
+        expect(itemTitled(res, SHARED_TITLE).aiSummary).toBeUndefined();
+      });
     });
 
     it('still returns the agenda when the relay fails', async () => {

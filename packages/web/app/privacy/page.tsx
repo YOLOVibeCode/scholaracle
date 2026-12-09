@@ -14,7 +14,7 @@ export default function PrivacyPage() {
           <CardHeader>
             <CardTitle className="text-2xl">Privacy Policy</CardTitle>
             <CardDescription>
-              Last updated: November 7, 2026 · Scholarmancy is operated by Noctusoft, Inc.
+              Last updated: December 9, 2026 · Scholarmancy is operated by Noctusoft, Inc.
               (https://noctusoft.com)
             </CardDescription>
           </CardHeader>
@@ -83,10 +83,13 @@ export default function PrivacyPage() {
             <section>
               <h2 className="text-lg font-semibold">Server-side analysis (optional)</h2>
               <p className="text-sm text-gray-600 dark:text-gray-400">
-                If you turn this on in account settings, Scholarmancy may send synced course materials and
-                images from your academic data to our secure AI processing service to link files to assignments
-                and extract short descriptions. This is <strong>off by default</strong>; we run it only after you
-                enable it. Turning it off stops new processing. We do not sell this data for advertising or
+                If you turn this on in account settings, Scholarmancy may send your child&apos;s synced academic data
+                (course files and images, grades, assignments, and agenda items) to our secure AI processing service
+                to link files to assignments, extract short descriptions, write short summaries of grades and the
+                agenda, and write the short AI paragraph in digest and morning emails. This is{' '}
+                <strong>off by default</strong>; we run it only after you enable it. When a child is shared between
+                adults, we run it only when both the child&apos;s account owner and the person who will see the result
+                have turned it on. Turning it off stops new processing. We do not sell this data for advertising or
                 marketing. We do not use it to train public AI models.
               </p>
             </section>

@@ -79,6 +79,7 @@ import {
 import { validateGradeHistoryQuery } from './gradeHistoryQueryValidator';
 import { serializeIngestRunListItem } from './ingestRunSerialize';
 import { checkAiRateLimit, recordAiUsage } from '../../services/ai-rate-limit';
+import { hasServerAiConsentForAll } from '../../services/consent/serverAiConsent';
 import { signAssetUrl } from '../../services/assets/signedUrl';
 import { resolveApiBaseUrl, signOwnAssetAttachments } from './attachmentSigning';
 import { loadStudentMaterials } from '../../services/materials/loadStudentMaterials';
@@ -2173,9 +2174,17 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
         model: gradeRiskLlm?.model,
         cacheTtlMs: 5 * 60 * 1000,
       });
-      const ownerUserId = student.userId.toString();
-      const gradeRiskLimit = await checkAiRateLimit(config.database, ownerUserId, 'grade_risk');
-      if (gradeRiskService.isAvailable() && filteredGrades.length > 0 && gradeRiskLimit.allowed) {
+      const ownerUserId = student.dataUserId();
+      // The summary goes to the model only when the child's account owner and the person
+      // looking both have server AI on. Otherwise: no overview, the plain risk levels stay.
+      const isServerAiAllowed =
+        gradeRiskService.isAvailable() &&
+        filteredGrades.length > 0 &&
+        (await hasServerAiConsentForAll(config.database, [ownerUserId, userId]));
+      const gradeRiskLimit = isServerAiAllowed
+        ? await checkAiRateLimit(config.database, ownerUserId, 'grade_risk')
+        : { allowed: false };
+      if (isServerAiAllowed && gradeRiskLimit.allowed) {
         const input = filteredGrades
           .filter((c) => c.officialGrade != null)
           .map((c) => ({
