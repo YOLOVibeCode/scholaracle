@@ -1,7 +1,9 @@
 /**
- * An adult's own alert settings for one student: the contact row's `receiveAlerts`,
- * `alertChannels`, `alertTypes`. Used by the Family & guardians "My alerts" panel and the
- * per-student sections of Notification settings. Pure: no React, no network.
+ * An adult's own alert settings for one student: the contact row's (or the owner's prefs')
+ * `receiveAlerts`, `alertChannels`, `alertTypes`. Used by the Family & guardians "My alerts" panel
+ * and the per-student sections of Notification settings. The weekly review copy and "now" /
+ * "digest" are not edited here (the weekly review switch and the website do that), so they are
+ * not in the draft and never sent from it. Pure: no React, no network.
  */
 
 import type {
@@ -86,9 +88,12 @@ export function setTypeEnabled(
 }
 
 /**
- * Body for PUT /api/students/:id/contacts/:email (self) or /owner-alert-prefs. The routes are
- * patches, so "every type" is sent as an explicit `alertTypes: null`: an absent key would leave
- * a previously narrowed list in place and the person could never widen it again.
+ * Body for PUT /api/students/:id/contacts/:email or /owner-alert-prefs. Both routes are patches:
+ * a field left out keeps what is stored. So only what this editor changes is sent, and
+ * `weeklyReviewCopy` and `delivery` stay as stored. Sending them back from the draft would undo
+ * a weekly review switch flipped on the same screen after the draft was loaded, or a "now" /
+ * "digest" chosen on the website meanwhile. "Every type" is an explicit `alertTypes: null`: an
+ * absent key would leave a previously narrowed list in place, and it could never be widened.
  */
 export function buildContactPrefsUpdate(draft: IMyAlertsDraft): ISharingContactUpdateRequest {
   return {

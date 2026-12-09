@@ -77,6 +77,22 @@ describe('screens', () => {
     expect(NOTIF).toMatch(/text-save-error/);
   });
 
+  it('NotificationSettingsScreen offers no switch that nothing on the server reads', () => {
+    // Account-wide push, alert types and the weekly digest: push and types are chosen per child.
+    for (const id of ['switch-push', 'switch-weekly-digest', 'switch-daily-digest']) {
+      expect(NOTIF).not.toContain(`testID="${id}"`);
+    }
+    expect(NOTIF).not.toMatch(/switch-type-/);
+    expect(NOTIF).not.toMatch(/Weekly digest|Send push alerts|draft\.push|draft\.types/);
+    // The daily digest switch is "Hold alerts for my digest", as on the website, with no time.
+    expect(NOTIF).toContain('testID="switch-hold-for-digest"');
+    expect(NOTIF).toMatch(/\{HOLD_FOR_DIGEST_LABEL\}/);
+    expect(NOTIF).toMatch(/\{HOLD_FOR_DIGEST_HINT\}/);
+    expect(NOTIF).not.toMatch(/formatTime12\(draft\.dailyDigest\.time\)/);
+    // The device's push permission is still shown, with the way to the OS settings.
+    expect(NOTIF).toMatch(/testID="text-os-permission"/);
+  });
+
   it('NotificationSettingsScreen offers text alerts and hides push on Android', () => {
     expect(NOTIF).toMatch(/pushSectionVisible\(Platform\.OS\)/);
     expect(NOTIF).toMatch(/testID="switch-sms"/);

@@ -1,7 +1,8 @@
 /**
- * NotificationSettingsScreen — push status (+ jump to OS settings), per-type
- * alert toggles, quiet hours, digests and timezone. Edits are drafted locally
- * and saved with one PUT /api/settings. Logic: src/alerts/notificationSettingsModel.ts.
+ * NotificationSettingsScreen — this device's push permission (+ jump to OS settings), text
+ * alerts, per-student alerts for shared students, quiet hours, "Hold alerts for my digest",
+ * weekly review copies and timezone. Edits are drafted locally and saved with one
+ * PUT /api/settings that sends only what is shown. Logic: src/alerts/notificationSettingsModel.ts.
  */
 
 import React, { useCallback, useEffect, useState } from 'react';
@@ -21,10 +22,10 @@ import {
 import * as Notifications from 'expo-notifications';
 import { apiClient } from '../api/client';
 import {
-  ALERT_TYPE_KEYS,
+  HOLD_FOR_DIGEST_HINT,
+  HOLD_FOR_DIGEST_LABEL,
   WEEKLY_REVIEW_SECTION_HINT,
   WEEKLY_REVIEW_SWITCH_LABEL,
-  alertTypeToggleLabel,
   buildUpdate,
   deviceTimezone,
   draftFromSettings,
@@ -35,7 +36,6 @@ import {
   smsOptInError,
   SMS_CONSENT_LABEL,
   quietHoursSummary,
-  setTypeEnabled,
   setWeeklyReviewEnabled,
   stepTime,
   timezoneMismatch,
@@ -226,15 +226,6 @@ export function NotificationSettingsScreen({
                   <Text style={styles.secondaryText}>Open device settings</Text>
                 </TouchableOpacity>
               )}
-              <View style={[styles.row, styles.rowTop]}>
-                <Text style={styles.rowText}>Send push alerts</Text>
-                <Switch
-                  value={draft.push}
-                  onValueChange={(push) => edit({ ...draft, push })}
-                  accessibilityLabel="Send push alerts"
-                  testID="switch-push"
-                />
-              </View>
             </View>
           </>
         )}
@@ -291,21 +282,6 @@ export function NotificationSettingsScreen({
           )}
         </View>
 
-        <Text style={styles.sectionHeader}>Alert types</Text>
-        <View style={styles.card}>
-          {ALERT_TYPE_KEYS.map((key) => (
-            <View key={key} style={styles.row}>
-              <Text style={styles.rowText}>{alertTypeToggleLabel(key)}</Text>
-              <Switch
-                value={draft.types[key]?.enabled ?? true}
-                onValueChange={(enabled) => edit(setTypeEnabled(draft, key, enabled))}
-                accessibilityLabel={alertTypeToggleLabel(key)}
-                testID={`switch-type-${key}`}
-              />
-            </View>
-          ))}
-        </View>
-
         {/* Students shared with this adult: their own channels / types per student, with Silence. */}
         <SharedStudentAlertsSection />
 
@@ -352,36 +328,20 @@ export function NotificationSettingsScreen({
           )}
         </View>
 
-        <Text style={styles.sectionHeader}>Email digests</Text>
+        <Text style={styles.sectionHeader}>Digest</Text>
         <View style={styles.card}>
           <View style={styles.row}>
             <View style={styles.flex}>
-              <Text style={styles.rowText}>Daily digest</Text>
-              <Text style={styles.hint}>{formatTime12(draft.dailyDigest.time)}</Text>
+              <Text style={styles.rowText}>{HOLD_FOR_DIGEST_LABEL}</Text>
+              <Text style={styles.hint}>{HOLD_FOR_DIGEST_HINT}</Text>
             </View>
             <Switch
               value={draft.dailyDigest.enabled}
               onValueChange={(enabled) =>
                 edit({ ...draft, dailyDigest: { ...draft.dailyDigest, enabled } })
               }
-              accessibilityLabel="Daily digest"
-              testID="switch-daily-digest"
-            />
-          </View>
-          <View style={styles.row}>
-            <View style={styles.flex}>
-              <Text style={styles.rowText}>Weekly digest</Text>
-              <Text style={styles.hint}>
-                {capitalize(draft.weeklyDigest.day)}, {formatTime12(draft.weeklyDigest.time)}
-              </Text>
-            </View>
-            <Switch
-              value={draft.weeklyDigest.enabled}
-              onValueChange={(enabled) =>
-                edit({ ...draft, weeklyDigest: { ...draft.weeklyDigest, enabled } })
-              }
-              accessibilityLabel="Weekly digest"
-              testID="switch-weekly-digest"
+              accessibilityLabel={HOLD_FOR_DIGEST_LABEL}
+              testID="switch-hold-for-digest"
             />
           </View>
         </View>
@@ -470,10 +430,6 @@ export function NotificationSettingsScreen({
       </ScrollView>
     </View>
   );
-}
-
-function capitalize(s: string): string {
-  return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
 interface ITimeStepperProps {

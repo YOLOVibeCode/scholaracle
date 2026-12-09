@@ -241,6 +241,46 @@ describe('Settings API Routes', () => {
       expect(response.status).toBe(400);
       expect(response.body.code).toBe('VALIDATION_ERROR');
     });
+
+    it("keeps push, the weekly digest and the alert types when a save leaves them out (the phone app's save)", async () => {
+      const put = (body: object): request.Test =>
+        request(app).put('/api/settings').set('Authorization', `Bearer ${testToken}`).send(body);
+      const stored = {
+        notifications: {
+          push: false,
+          digestSchedule: {
+            daily: { enabled: true, time: '07:00' },
+            weekly: { enabled: false, day: 'friday', time: '17:00' },
+          },
+        },
+        alerts: { enabledTypes: { grade_drop: { enabled: false, severity: 'critical' } } },
+      };
+      expect((await put(stored)).status).toBe(200);
+
+      // What the phone sends now: no push, no weekly digest, no alert types.
+      const response = await put({
+        timezone: 'America/Chicago',
+        notifications: {
+          sms: false,
+          quietHours: { enabled: true, start: '22:00', end: '07:00', criticalOverride: true },
+          digestSchedule: { daily: { enabled: false, time: '07:00' } },
+        },
+      });
+
+      expect(response.status).toBe(200);
+      expect(response.body.notifications.push).toBe(false);
+      expect(response.body.notifications.digestSchedule.daily).toEqual({
+        enabled: false,
+        time: '07:00',
+      });
+      expect(response.body.notifications.digestSchedule.weekly).toEqual(
+        stored.notifications.digestSchedule.weekly
+      );
+      expect(response.body.alerts.enabledTypes.grade_drop).toEqual({
+        enabled: false,
+        severity: 'critical',
+      });
+    });
   });
 
   describe('the daily text summary time', () => {
