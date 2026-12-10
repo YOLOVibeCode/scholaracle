@@ -12,6 +12,7 @@ jest.mock('@scholaracle/database', () => {
   const mockFindByUserIdPayments = jest.fn();
   const mockFindOwnedByUserId = jest.fn();
   const mockUserUpdateSubscription = jest.fn().mockResolvedValue(true);
+  const mockValidateCode = jest.fn();
   return {
     PLAN_FEATURES: {
       free: {
@@ -58,7 +59,7 @@ jest.mock('@scholaracle/database', () => {
       findByUserId: mockFindByUserIdPayments,
     })),
     CouponRepository: jest.fn().mockImplementation(() => ({
-      validateCode: jest.fn().mockResolvedValue({ valid: false, error: 'Coupon not found' }),
+      validateCode: mockValidateCode,
       recordRedemption: jest.fn().mockResolvedValue(null),
     })),
     StudentRepository: jest.fn().mockImplementation(() => ({
@@ -68,6 +69,7 @@ jest.mock('@scholaracle/database', () => {
       updateSubscription: mockUserUpdateSubscription,
     })),
     __mockUserUpdateSubscription: mockUserUpdateSubscription,
+    __mockValidateCode: mockValidateCode,
     __mockFindByUserId: mockFindByUserId,
     __mockUpdateSubscription: mockUpdateSubscription,
     __mockFindByUserIdPayments: mockFindByUserIdPayments,
@@ -82,12 +84,14 @@ const {
   __mockFindByUserIdPayments: mockFindByUserIdPayments,
   __mockFindOwnedByUserId: mockFindOwnedByUserId,
   __mockUserUpdateSubscription: mockUserUpdateSubscription,
+  __mockValidateCode: mockValidateCode,
 } = require('@scholaracle/database') as {
   __mockFindByUserId: jest.Mock;
   __mockUpdateSubscription: jest.Mock;
   __mockFindByUserIdPayments: jest.Mock;
   __mockFindOwnedByUserId: jest.Mock;
   __mockUserUpdateSubscription: jest.Mock;
+  __mockValidateCode: jest.Mock;
 };
 
 /** What the store answers for a buyer it holds nothing for. */
@@ -130,6 +134,7 @@ describe('Billing Routes', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockValidateCode.mockResolvedValue({ valid: false, error: 'Coupon not found' });
     mockStoreClient = createMockStoreClient();
 
     app = express();
@@ -745,6 +750,15 @@ describe('Billing Routes', () => {
       );
       expect(res.body.subscription.cancelAtPeriodEnd).toBe(true);
       expect(res.body.subscription.currentPeriodEnd).toBe('2026-10-28T03:45:34.000Z');
+      // The page replaces its copy with this answer, so it carries the whole view.
+      expect(res.body.subscription).toMatchObject({
+        plan: 'starter',
+        status: 'active',
+        effectivePlan: 'starter',
+        hasStoreSubscription: true,
+        canCancel: false,
+      });
+      expect(res.body.subscription.featureLines.length).toBeGreaterThan(0);
     });
 
     it('answers 409 when there is no store subscription to cancel', async () => {
@@ -755,9 +769,137 @@ describe('Billing Routes', () => {
       expect(res.body.code).toBe('CONFLICT');
       expect(mockStoreClient.cancelSubscription).not.toHaveBeenCalled();
     });
+
+    it.each([
+      { label: 'on a store trial', status: 'trialing', isRunning: true },
+      { label: 'paused', status: 'paused', isRunning: false },
+    ])('lets a customer who is $label cancel', async ({ status, isRunning }) => {
+      mockFindByUserId.mockResolvedValue({
+        ...paidSubscription,
+        status,
+        isActive: (): boolean => isRunning,
+      });
+      mockStoreClient.cancelSubscription.mockResolvedValue({
+        cancelAtPeriodEnd: true,
+        currentPeriodEnd: '2026-10-28T03:45:34.000Z',
+      });
+
+      const res = await request(app).post('/api/billing/cancel').send({}).expect(200);
+
+      expect(mockStoreClient.cancelSubscription).toHaveBeenCalledWith('ns_sub_1');
+      expect(res.body.subscription.cancelAtPeriodEnd).toBe(true);
+    });
+
+    it('does not cancel a past-due subscription at the period end', async () => {
+      mockFindByUserId.mockResolvedValue({
+        ...paidSubscription,
+        status: 'past_due',
+        isActive: () => false,
+      });
+
+      await request(app).post('/api/billing/cancel').send({}).expect(409);
+
+      expect(mockStoreClient.cancelSubscription).not.toHaveBeenCalled();
+      expect(mockUpdateSubscription).not.toHaveBeenCalled();
+    });
+
+    it('does not cancel a coupon trial, which the store does not hold', async () => {
+      mockFindByUserId.mockResolvedValue({
+        ...paidSubscription,
+        status: 'trialing',
+        storeSubscriptionId: undefined,
+      });
+
+      await request(app).post('/api/billing/cancel').send({}).expect(409);
+
+      expect(mockStoreClient.cancelSubscription).not.toHaveBeenCalled();
+    });
   });
 
   describe('GET /api/billing/subscription', () => {
+    const OFFER_CASES: ReadonlyArray<{
+      readonly label: string;
+      readonly overrides: Record<string, unknown>;
+      readonly hasStoreSubscription: boolean;
+      readonly canCancel: boolean;
+    }> = [
+      {
+        label: 'an active store subscription',
+        overrides: { status: 'active', isActive: (): boolean => true },
+        hasStoreSubscription: true,
+        canCancel: true,
+      },
+      {
+        label: 'a store trial',
+        overrides: { status: 'trialing', isActive: (): boolean => true },
+        hasStoreSubscription: true,
+        canCancel: true,
+      },
+      {
+        label: 'one already set to cancel',
+        overrides: { status: 'active', isActive: (): boolean => true, cancelAtPeriodEnd: true },
+        hasStoreSubscription: true,
+        canCancel: false,
+      },
+      {
+        label: 'a paused one',
+        overrides: {
+          status: 'paused',
+          isActive: (): boolean => false,
+          effectivePlan: (): string => 'free',
+        },
+        hasStoreSubscription: true,
+        canCancel: true,
+      },
+      {
+        label: 'a past-due one',
+        overrides: { status: 'past_due', isActive: (): boolean => false },
+        hasStoreSubscription: true,
+        canCancel: false,
+      },
+      {
+        label: 'a cancelled one',
+        overrides: {
+          status: 'cancelled',
+          isActive: (): boolean => false,
+          effectivePlan: (): string => 'free',
+        },
+        hasStoreSubscription: false,
+        canCancel: false,
+      },
+      {
+        label: 'a coupon trial',
+        overrides: {
+          status: 'trialing',
+          isActive: (): boolean => true,
+          storeSubscriptionId: undefined,
+        },
+        hasStoreSubscription: false,
+        canCancel: false,
+      },
+    ];
+
+    it.each(OFFER_CASES)(
+      'says what the billing page may offer for $label',
+      async ({ overrides, hasStoreSubscription, canCancel }) => {
+        mockFindByUserId.mockResolvedValue({ ...paidSubscription, ...overrides });
+
+        const res = await request(app).get('/api/billing/subscription').expect(200);
+
+        expect(res.body.subscription.hasStoreSubscription).toBe(hasStoreSubscription);
+        expect(res.body.subscription.canCancel).toBe(canCancel);
+      }
+    );
+
+    it('offers nothing to manage when there is no subscription', async () => {
+      mockFindByUserId.mockResolvedValue(null);
+
+      const res = await request(app).get('/api/billing/subscription').expect(200);
+
+      expect(res.body.subscription.hasStoreSubscription).toBe(false);
+      expect(res.body.subscription.canCancel).toBe(false);
+    });
+
     it('should return free plan if no subscription exists', async () => {
       mockFindByUserId.mockResolvedValue(null);
 
@@ -912,6 +1054,69 @@ describe('Billing Routes', () => {
 
       expect(res.body.hasPortal).toBe(true);
       expect(mockStoreClient.updatePaymentMethod).toHaveBeenCalled();
+    });
+
+    it('opens the card page for a paused customer', async () => {
+      mockFindByUserId.mockResolvedValue({
+        ...paidSubscription,
+        status: 'paused',
+        isActive: () => false,
+        effectivePlan: () => 'free',
+      });
+      mockStoreClient.updatePaymentMethod.mockResolvedValue('https://store.example/card');
+
+      const res = await request(app).post('/api/billing/portal').send({}).expect(200);
+
+      expect(res.body.hasPortal).toBe(true);
+      expect(mockStoreClient.updatePaymentMethod).toHaveBeenCalledWith(
+        'ns_sub_1',
+        expect.any(String)
+      );
+    });
+
+    it('refuses a coupon trial over a paused store subscription', async () => {
+      mockValidateCode.mockResolvedValue({
+        valid: true,
+        coupon: { type: 'trial_extension', value: 30, discountLabel: () => '30 days free' },
+      });
+      mockFindByUserId.mockResolvedValue({
+        ...paidSubscription,
+        status: 'paused',
+        isActive: () => false,
+        effectivePlan: () => 'free',
+      });
+
+      const res = await request(app)
+        .post('/api/billing/redeem-coupon')
+        .send({ code: 'TRYME30' })
+        .expect(409);
+
+      expect(res.body.code).toBe('CONFLICT');
+      expect(mockUpdateSubscription).not.toHaveBeenCalled();
+    });
+
+    it('still redeems a coupon after the store subscription has ended', async () => {
+      mockValidateCode.mockResolvedValue({
+        valid: true,
+        coupon: { type: 'trial_extension', value: 30, discountLabel: () => '30 days free' },
+      });
+      mockFindByUserId.mockResolvedValue({
+        ...paidSubscription,
+        status: 'cancelled',
+        isActive: () => false,
+        effectivePlan: () => 'free',
+      });
+
+      const res = await request(app)
+        .post('/api/billing/redeem-coupon')
+        .send({ code: 'TRYME30' })
+        .expect(200);
+
+      expect(res.body.subscription.status).toBe('trialing');
+      expect(mockUpdateSubscription).toHaveBeenCalledWith(
+        'user-1',
+        expect.objectContaining({ status: 'trialing' })
+      );
     });
   });
 });

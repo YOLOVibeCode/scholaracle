@@ -114,7 +114,15 @@ describe('Noctusoft store webhook', () => {
     app = express();
     app.use(express.text({ type: 'application/json' }));
     await new WebhookEventRepository(database).ensureIndexes();
-    app.use('/webhook', noctusoftWebhookRouter({ database, webhookSecret }));
+    app.use(
+      '/webhook',
+      noctusoftWebhookRouter({
+        database,
+        webhookSecret,
+        storeAlias: 'scholarmancy',
+        storeMode: 'test',
+      })
+    );
   });
 
   afterAll(async () => {
@@ -657,6 +665,102 @@ describe('Noctusoft store webhook', () => {
           .collection('billing_orphans')
           .countDocuments({ reason: 'dispute lost; access revoked' })
       ).toBe(1);
+    });
+
+    it('keeps a payment for a subscription the store still counts as past due, without renewing the plan', async () => {
+      await insertSubscription(USERS.past, 'starter');
+      await database
+        .collection('subscriptions')
+        .updateOne({ userId: USERS.past }, { $set: { status: 'past_due' } });
+
+      const res = await post(
+        makeEvent('purchase.paid', {
+          userId: USERS.past,
+          paymentId: 'pay_behind',
+          subscription: { status: 'past_due', currentPeriodEnd: '2099-01-01T00:00:00Z' },
+        })
+      );
+
+      expect(res.status).toBe(200);
+      const sub = await database.collection('subscriptions').findOne({ userId: USERS.past });
+      expect(sub!['status']).toBe('past_due');
+      const payments = await database
+        .collection('payments')
+        .find({ storePaymentId: 'pay_behind' })
+        .toArray();
+      expect(payments).toHaveLength(1);
+      expect(payments[0]!['amount']).toBe(999);
+    });
+
+    it('grants no plan from a past-due payment when there is no subscription here yet', async () => {
+      const res = await post(
+        makeEvent('subscription.renewed', {
+          userId: USERS.past,
+          paymentId: 'pay_behind_new',
+          subscription: { status: 'past_due' },
+        })
+      );
+
+      expect(res.status).toBe(200);
+      expect(await database.collection('subscriptions').countDocuments({})).toBe(0);
+      expect(
+        await database.collection('payments').countDocuments({ storePaymentId: 'pay_behind_new' })
+      ).toBe(1);
+    });
+
+    it('records a past-due payment once when the store delivers it under two event ids', async () => {
+      await insertSubscription(USERS.past, 'starter');
+      const overrides = {
+        userId: USERS.past,
+        paymentId: 'pay_behind_twice',
+        subscription: { status: 'past_due' },
+      };
+
+      await post(makeEvent('purchase.paid', { ...overrides, id: 'evt_behind_1' }));
+      await post(makeEvent('subscription.renewed', { ...overrides, id: 'evt_behind_2' }));
+
+      expect(
+        await database.collection('payments').countDocuments({ storePaymentId: 'pay_behind_twice' })
+      ).toBe(1);
+    });
+  });
+
+  describe('event version', () => {
+    it.each([
+      ['a newer version', 2],
+      ['no version', undefined],
+      ['a version sent as text', '1'],
+    ])('refuses a body with %s so the store keeps it for replay', async (_label, version) => {
+      const parsed = JSON.parse(
+        makeEvent('purchase.paid', { userId: USERS.buyer, id: 'evt_other_version' })
+      ) as Record<string, unknown>;
+      if (version === undefined) {
+        delete parsed['version'];
+      } else {
+        parsed['version'] = version;
+      }
+
+      const res = await post(JSON.stringify(parsed));
+
+      expect(res.status).toBe(422);
+      expect(await database.collection('subscriptions').countDocuments({})).toBe(0);
+      expect(await database.collection('payments').countDocuments({})).toBe(0);
+      // Not remembered as handled: the replay must be processed, not deduped.
+      expect(await database.collection('webhook_events').countDocuments({})).toBe(0);
+    });
+
+    it('refuses a store.ping in another version too', async () => {
+      const body = JSON.stringify({
+        id: 'rel_evt_ping_v2',
+        type: 'store.ping',
+        version: 2,
+        store: 'scholarmancy',
+        mode: 'test',
+      });
+
+      const res = await post(body);
+
+      expect(res.status).toBe(422);
     });
   });
 });

@@ -24,6 +24,10 @@ export interface ISubscriptionInfo {
   readonly cancelAtPeriodEnd?: boolean;
   /** True only for a running paid store subscription (not a coupon trial or a past-due card). */
   readonly canChangePlan?: boolean;
+  /** True while the store holds a subscription for this buyer, paused and past-due ones included. */
+  readonly hasStoreSubscription?: boolean;
+  /** True when the buyer can cancel from the billing page. */
+  readonly canCancel?: boolean;
 }
 
 /** What the API answers to a plan change: when it applies, plus the full subscription. */

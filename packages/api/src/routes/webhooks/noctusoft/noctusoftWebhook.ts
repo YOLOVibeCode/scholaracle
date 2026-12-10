@@ -12,6 +12,7 @@ import type { INoctusoftStoreWebhookEventV1 } from '../../../services/noctusoft-
 import { resolveWebhookBillingContext } from '../../../services/billing/resolveWebhookBillingContext';
 import {
   activateOrRenewSubscription,
+  recordPastDuePayment,
   recordStoreRefund,
   revokeOrMarkPastDue,
   syncStoreSubscriptionState,
@@ -23,17 +24,20 @@ export interface INoctusoftWebhookDeps {
   readonly webhookSecret: string;
   readonly webhookEventWriter?: IWebhookEventWriter;
   /**
-   * The store alias this environment sells through. When set, a correctly signed
-   * event from any other store is acknowledged and changes nothing.
+   * The store alias this environment sells through. A correctly signed event
+   * from any other store is acknowledged and changes nothing.
    */
-  readonly storeAlias?: string;
+  readonly storeAlias: string;
   /**
-   * The mode this environment trades in. When set, an event in the other mode
-   * (test money reaching production, or live money reaching UAT) is
-   * acknowledged and changes nothing.
+   * The mode this environment trades in. An event in the other mode (test money
+   * reaching production, or live money reaching UAT) is acknowledged and
+   * changes nothing.
    */
-  readonly storeMode?: 'test' | 'live';
+  readonly storeMode: 'test' | 'live';
 }
+
+/** The store event contract this server reads. */
+const SUPPORTED_EVENT_VERSION = 1;
 
 /** Events that carry money for a plan. */
 const PAID_EVENTS = new Set(['purchase.paid', 'subscription.started', 'subscription.renewed']);
@@ -106,13 +110,30 @@ export function noctusoftWebhookRouter(deps: INoctusoftWebhookDeps): Router {
       return;
     }
 
+    // A body in a contract this server does not read is refused, not acknowledged:
+    // the store keeps an unacknowledged event and an operator can replay it.
+    if ((event as { version?: unknown }).version !== SUPPORTED_EVENT_VERSION) {
+      const context = {
+        eventId: event.id ?? null,
+        type: event.type ?? null,
+        version: (event as { version?: unknown }).version ?? null,
+      };
+      logger.error(context, 'Store event has a version this server does not read');
+      getErrorReporter().captureMessage(
+        'Store event has a version this server does not read',
+        context
+      );
+      res.status(422).json({ error: 'Unsupported event version' });
+      return;
+    }
+
     // Operator connectivity test: answer 2xx, grant nothing.
     if (event.type === 'store.ping') {
       res.json({ received: true, ping: true });
       return;
     }
 
-    if (deps.storeAlias && event.store !== deps.storeAlias) {
+    if (event.store !== deps.storeAlias) {
       logger.warn(
         { eventId: event.id, type: event.type, store: event.store ?? null },
         'Store event is for another store alias; nothing changed'
@@ -120,7 +141,7 @@ export function noctusoftWebhookRouter(deps: INoctusoftWebhookDeps): Router {
       res.json({ received: true, ignored: 'store' });
       return;
     }
-    if (deps.storeMode && event.mode !== deps.storeMode) {
+    if (event.mode !== deps.storeMode) {
       logger.warn(
         { eventId: event.id, type: event.type, mode: event.mode ?? null, expected: deps.storeMode },
         'Store event is in the other mode; nothing changed'
@@ -211,6 +232,30 @@ export function noctusoftWebhookRouter(deps: INoctusoftWebhookDeps): Router {
         return;
       }
       const receiptUrl = receiptUrlFromEvent(event);
+      // Money for a subscription the store still counts as behind (an older bill
+      // paid while a newer one is open): the payment is kept and the plan stays
+      // past due until the store reports it active.
+      if (storeStatus === 'past_due') {
+        await recordPastDuePayment(
+          { database: deps.database },
+          {
+            userId: resolved.userId,
+            amountCents: resolved.amountCents,
+            currency: resolved.currency,
+            paymentId: resolved.paymentId,
+            orderId: resolved.orderId,
+            storeSubscriptionId: resolved.subscriptionId,
+            ...(currentPeriodEnd ? { currentPeriodEnd } : {}),
+            ...(receiptUrl ? { receiptUrl } : {}),
+            description: `Noctusoft store ${event.type} — ${resolved.plan} (${resolved.billingCycle})`,
+          }
+        );
+        logger.info(
+          { eventId, type: event.type },
+          'Store subscription is still past due; payment kept, plan not renewed'
+        );
+        return;
+      }
       const outcome = await activateOrRenewSubscription(
         { database: deps.database },
         {

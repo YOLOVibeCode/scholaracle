@@ -200,7 +200,15 @@ describe('billing entitlement matrix (store events → effectivePlan + maxStuden
     app = express();
     app.use(express.text({ type: 'application/json' }));
     await new WebhookEventRepository(database).ensureIndexes();
-    app.use('/webhook', noctusoftWebhookRouter({ database, webhookSecret }));
+    app.use(
+      '/webhook',
+      noctusoftWebhookRouter({
+        database,
+        webhookSecret,
+        storeAlias: 'scholarmancy',
+        storeMode: 'test',
+      })
+    );
   });
 
   afterAll(async () => {

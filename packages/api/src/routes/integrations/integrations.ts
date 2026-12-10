@@ -19,6 +19,7 @@ import {
 import { asyncHandler } from '../../middleware/asyncHandler';
 import type { IAuthenticatedRequest } from '../../middleware/auth';
 import { encryptCredentials } from '../../utils/credentialsCipher';
+import { studentPlanLimitRefusal } from '../../services/billing/studentPlanLimit';
 import {
   createIntegrationSchema,
   updateIntegrationSchema,
@@ -258,6 +259,12 @@ export function integrationsRouter(config: IIntegrationsRouterConfig): Router {
       });
       if (!pending) {
         throw new NotFoundError('Pending reconciliation not found');
+      }
+      // The same plan limit as adding a student by hand: this route creates one too.
+      const planLimitRefusal = await studentPlanLimitRefusal(config.database, userId);
+      if (planLimitRefusal) {
+        res.status(403).json(planLimitRefusal);
+        return;
       }
       const studentExternalId = pending['studentExternalId'] as string;
       const created = await studentRepository.create({
