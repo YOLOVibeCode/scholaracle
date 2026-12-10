@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import { FAKE_STORE, FAKE_STORE_API_ENV, FAKE_STORE_SERVER_ENV } from './fake-store/settings';
 
 /**
  * Playwright configuration for Scholaracle E2E tests with fail-fast pyramid architecture.
@@ -9,6 +10,8 @@ import { defineConfig, devices } from '@playwright/test';
  * - 2802: MongoDB (FIXED)
  * - 2803: MailHog SMTP (FIXED)
  * - 2804: MailHog UI (FIXED)
+ * - 2855: Fake school portal (local runs only)
+ * - 2856: Fake Noctusoft store (local runs only; see fake-store/README.md)
  *
  * Layer Structure:
  * - Layer 0 (@critical): 3 tests - Serial, stop on first failure
@@ -185,6 +188,14 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'] },
       timeout: 90 * 1000,
     },
+    // Buying a plan on the website against the fake Noctusoft store (local runs only)
+    {
+      name: 'purchase',
+      testMatch: /20-purchase\.spec\.ts/,
+      dependencies: ['critical'],
+      use: { ...devices['Desktop Chrome'] },
+      timeout: 120 * 1000,
+    },
     // Fake Aeries/Skyward portal + scraper recipes (no app stack; needs e2e-fake-portal on 2855)
     {
       name: 'fake-portal',
@@ -224,6 +235,14 @@ export default defineConfig({
               stderr: 'pipe',
             },
             {
+              command: `${FAKE_STORE_SERVER_ENV} node fake-store/server.mjs`,
+              url: `${FAKE_STORE.url}/`,
+              reuseExistingServer: !process.env.CI,
+              timeout: 30 * 1000,
+              stdout: 'pipe',
+              stderr: 'pipe',
+            },
+            {
               command: 'bash ../../scripts/start-mailpit-e2e.sh',
               url: 'http://127.0.0.1:2804/',
               reuseExistingServer: !process.env.CI,
@@ -233,7 +252,7 @@ export default defineConfig({
             },
             {
               command:
-                'PORT=2801 API_BASE_URL=http://localhost:2801 BASE_URL=http://localhost:2800 SMTP_HOST=127.0.0.1 SMTP_PORT=2803 INGEST_REACT_QUIET_MS=1000 INGEST_REACT_POLL_MS=500 MONGODB_URI=memory MONGODB_DB_NAME=scholaracle_test JWT_SECRET=test-secret NODE_ENV=test SEED_ADMIN_PASSWORD=Admin123! SEED_ADMIN_MFA_SECRET=JBSWY3DPEHPK3PXP pnpm --filter @scholaracle/api dev',
+                `PORT=2801 API_BASE_URL=http://localhost:2801 BASE_URL=http://localhost:2800 SMTP_HOST=127.0.0.1 SMTP_PORT=2803 INGEST_REACT_QUIET_MS=1000 INGEST_REACT_POLL_MS=500 MONGODB_URI=memory MONGODB_DB_NAME=scholaracle_test JWT_SECRET=test-secret NODE_ENV=test SEED_ADMIN_PASSWORD=Admin123! SEED_ADMIN_MFA_SECRET=JBSWY3DPEHPK3PXP ${FAKE_STORE_API_ENV} pnpm --filter @scholaracle/api dev`,
               url: 'http://localhost:2801/api/health',
               reuseExistingServer: !process.env.CI,
               timeout: 120 * 1000,
