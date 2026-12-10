@@ -40,8 +40,8 @@ export function resolveNoctusoftStoreConfig(
 
 /**
  * Whether this server sells plans. Closed unless BILLING_CHECKOUT_OPEN is exactly "true"
- * and the store keys are set, so a server that has the keys but no go-ahead (production
- * before go-live) cannot send a buyer to a checkout that will not take their card.
+ * and the store keys are set: holding the keys lets a server read plans and take the
+ * store's events, and selling is a separate, explicit go-ahead for each server.
  */
 export function isCheckoutOpen(env: NodeJS.ProcessEnv = process.env): boolean {
   return env['BILLING_CHECKOUT_OPEN'] === 'true' && resolveNoctusoftStoreConfig(env) !== null;

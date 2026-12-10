@@ -99,7 +99,7 @@ push → dev auto-deploys instantly → CI Gate + dev-commit-verification + Play
 - Emergency bypass: `gh workflow run deploy.yml -f skip_e2e=true` (break-glass only).
 - The api service has a volume (`/data/assets`), so Railway stops the old container **before** the new one starts. A deploy that fails its health check (`/api/health`) leaves the API down until the next deploy or `railway redeploy --service api --environment production`. Keep the health-check limit at 300 s. It was 30 s: on 2026-12-08 a new container was not listening in time and production was down ~5 h. The cause is not known. It was not the index build, which the boot log line `database ready` (`indexesMs`) has since shown takes under a second.
 - The `Uptime` workflow is set to check the API and website every 5 minutes, and a failed run means production is not answering. Do not rely on it alone: GitHub ran it once in its first 24 hours.
-- **Selling is a switch.** `BILLING_CHECKOUT_OPEN=true` on the API opens checkout; unset (production until the store row is live) the site says paid plans are not open yet and the API refuses checkout. `GET /api/billing/status` shows the answer. `NEXT_PUBLIC_APP_LANE=tester` on the web build marks the test site, the only one that offers the public test downloads.
+- **Selling is a switch.** `BILLING_CHECKOUT_OPEN=true` on the API opens checkout; unset, the site says paid plans are not open yet and the API refuses checkout. Store keys alone do not sell. `GET /api/billing/status` shows the answer. `NEXT_PUBLIC_APP_LANE=tester` on the web build marks the test site, the only one that offers the public test downloads.
 
 ## Hard invariants (each one broke production or CI when violated)
 
