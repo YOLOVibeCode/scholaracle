@@ -10,7 +10,7 @@
 | Prod Web | `scholarmancy.com` | `web` / env `production` | — |
 | TestFlight preview (UAT) | a `preview` build | — | `preview` → UAT API |
 | TestFlight production | a `production` build | — | `production` → prod API |
-| Play internal (UAT) | a `preview` build | — | `preview` → UAT API |
+| Play open testing (UAT) | a `preview` build | — | `preview` → UAT API |
 | Play alpha (prod) | a `production` build | — | `production` → prod API |
 
 Build numbers change with every build, so this table does not name them. App Store Connect → TestFlight and Play Console → Testing show what is there now. On 26 Nov 2026: TestFlight build #51 (`production`) is the one outside testers get, and it expires on 11 Feb 2027; Google Play has 1.0.0 (11) on the internal track.

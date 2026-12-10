@@ -56,17 +56,17 @@ pnpm build:ios     # preflight (doctor + tsc + version check + bundle export) TH
 pnpm submit:ios    # push latest build to TestFlight
 ```
 
-**Android** (same package `com.scholarmancy.app`; two Play tracks so UAT and prod AABs do not overwrite each other):
+**Android** (same package `com.scholarmancy.app`; separate Play tracks, because Play gives a tester the highest build on any track they joined, so a UAT build must never share a track with the production-server build):
 
 ```bash
 export GOOGLE_SERVICE_ACCOUNT_KEY_PATH=/Users/admin/Dev/YOLOProjects/scholarmancy/play-service-account.json
-# UAT → Play internal track (api-uat.scholarmancy.com, EAS channel preview)
+# UAT → Play open testing track `beta` (api-uat.scholarmancy.com, EAS channel preview); anyone with the link can join
 pnpm build:android:preview
 # Prod API → Play closed/alpha track (api.scholarmancy.com, EAS channel production)
 pnpm build:android
 ```
 
-Those scripts `--auto-submit` after a green preflight. Later ships: `npx eas-cli workflow:run .eas/workflows/submit-android.yml` from `packages/mobile` (do not run on every main push — each Android cloud build costs credits).
+Those scripts `--auto-submit` after a green preflight. The upload is not sent to Google's review by itself (`changesNotSentForReview`): send it from Play Console → Publishing overview. Never promote a `beta` release to production: it talks to the test server. Later ships: `npx eas-cli workflow:run .eas/workflows/submit-android.yml` from `packages/mobile` (do not run on every main push — each Android cloud build costs credits).
 
 - **Never call `eas build` directly** — the `build:*` scripts run preflight first; each skipped preflight historically cost a full remote build to discover the same error.
 - Build numbers auto-increment: iOS `buildNumber` and Android `versionCode` both increment via `appVersionSource: remote`.
@@ -82,7 +82,7 @@ Before `submit:android` will work you need a Google service account key:
 4. Download the JSON key → save it somewhere outside of git (e.g. `~/keys/play-service-account.json`).
 5. Export `GOOGLE_SERVICE_ACCOUNT_KEY_PATH` pointing to that file before running `submit:android`.
 
-**Track promotion path:** internal → closed testing (≥12 opted-in testers × 14 days if NoctuSoft Inc is a personal account created after Nov 13, 2023) → production with staged rollout (≤20% to start).
+**Track promotion path (production-server build only):** closed testing (`alpha`) → production with staged rollout (≤20% to start). The developer account is the company's (an organization account), so the 12 testers × 14 days rule for newer personal accounts does not apply. Open testing (`beta`) carries the UAT build for outside testers and is not part of this path.
 
 **API level:** SDK 57 targets Android API 36 by default — compliant with the Aug 31, 2026 Play deadline. No additional configuration needed.
 
