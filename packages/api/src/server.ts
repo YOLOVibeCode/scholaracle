@@ -808,7 +808,12 @@ export function createApp(config: IServerConfig = {}, database?: Db): Express {
         '/api/billing',
         authMiddleware(authService),
         requireParent,
-        billingRouter({ database, storeClient, webBaseUrl: baseUrl })
+        billingRouter({
+          database,
+          storeClient,
+          webBaseUrl: baseUrl,
+          returnOrigins: allowedOrigins,
+        })
       );
     }
 

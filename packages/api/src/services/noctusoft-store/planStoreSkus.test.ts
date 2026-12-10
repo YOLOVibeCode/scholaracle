@@ -1,12 +1,17 @@
 import { planFromStoreSku, resolveStoreSku } from './planStoreSkus';
 
 describe('resolveStoreSku', () => {
-  it('maps starter monthly', () => {
-    expect(resolveStoreSku('starter', 'monthly')).toBe('NOCTU-SCHOLARMANCY-STARTER-MONTHLY');
+  it('names the catalog key, which every store row of the product shares', () => {
+    expect(resolveStoreSku('starter', 'monthly')).toBe('starter-monthly');
+    expect(resolveStoreSku('premium', 'annual')).toBe('premium-annual');
   });
 
-  it('maps premium annual', () => {
-    expect(resolveStoreSku('premium', 'annual')).toBe('NOCTU-SCHOLARMANCY-PREMIUM-ANNUAL');
+  it('never sends an item code: the test row has other codes than the production row', () => {
+    for (const plan of ['starter', 'premium', 'family', 'enterprise'] as const) {
+      for (const billingCycle of ['monthly', 'annual'] as const) {
+        expect(resolveStoreSku(plan, billingCycle)).not.toMatch(/NOCTU/i);
+      }
+    }
   });
 
   it('throws for free plan', () => {
@@ -38,6 +43,18 @@ describe('planFromStoreSku', () => {
         });
       }
     }
+  });
+
+  it('reads either form in any letter case', () => {
+    expect(planFromStoreSku('Premium-Annual')).toEqual({ plan: 'premium', billingCycle: 'annual' });
+    expect(planFromStoreSku('noctu-scholarmancy-premium-annual')).toEqual({
+      plan: 'premium',
+      billingCycle: 'annual',
+    });
+  });
+
+  it("does not read the test row's own item codes: those events are read by key", () => {
+    expect(planFromStoreSku('NOCTU-SCHOLARMANCY-UAT-STARTERMONTHLY')).toBeNull();
   });
 
   it('returns null for an unknown or missing sku', () => {

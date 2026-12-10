@@ -16,7 +16,10 @@ import {
 } from '@scholaracle/contracts';
 import { logger } from '../../logger';
 import { asyncHandler } from '../../middleware/asyncHandler';
-import type { INoctusoftStoreClient } from '../../services/noctusoft-store/NoctusoftStoreClient';
+import type {
+  INoctusoftStoreClient,
+  IStoreEntitlements,
+} from '../../services/noctusoft-store/NoctusoftStoreClient';
 import type { IAuthenticatedRequest } from '../../middleware/auth';
 import type { SubscriptionPlan } from '@scholaracle/database';
 import {
@@ -41,10 +44,33 @@ export interface IBillingRouterDeps {
    * Origin header (native apps, server callers). The store refuses localhost in live mode.
    */
   readonly webBaseUrl?: string;
+  /**
+   * The web origins this server serves (its CORS list). A checkout returns the buyer to
+   * the caller's Origin only when it is one of these; any other caller gets `webBaseUrl`.
+   */
+  readonly returnOrigins?: readonly string[];
 }
 
 /** Store subscription states in which a second checkout would double-bill the buyer. */
 const RUNNING_STATUSES = new Set(['active', 'trialing', 'past_due', 'paused']);
+
+/** A checkout refused because the store already holds a subscription this server has not recorded yet. */
+export const CHECKOUT_ALREADY_PAID_CODE = 'CHECKOUT_ALREADY_PAID';
+
+/** A checkout refused because the store could not be asked what the buyer already holds. */
+export const CHECKOUT_UNAVAILABLE_CODE = 'CHECKOUT_UNAVAILABLE';
+
+/** Where the store sends every buyer back to, paid or not (see `checkoutState`). */
+export const CHECKOUT_RETURN_PATH = '/dashboard/billing?checkout=return';
+
+/**
+ * Where a buyer who came back from the store stands:
+ * - `active`: this server has recorded a running paid subscription.
+ * - `confirming`: the store holds one, and its event has not been applied here yet.
+ * - `none`: neither does. The buyer backed out, or the payment has not reached the store.
+ * - `unknown`: the store could not be asked.
+ */
+export type CheckoutState = 'active' | 'confirming' | 'none' | 'unknown';
 
 type SubscriptionRecord = NonNullable<Awaited<ReturnType<SubscriptionRepository['findByUserId']>>>;
 
@@ -98,6 +124,18 @@ export function billingRouter(deps: IBillingRouterDeps): Router {
   router.post(
     '/checkout',
     asyncHandler((req: Request, res: Response) => handleCheckout(req as IAuthenticatedRequest, res))
+  );
+
+  /**
+   * GET /api/billing/checkout/status
+   * Where a buyer who came back from the store stands. The store returns a buyer who
+   * paid and one who backed out to the same address, so the page asks here.
+   */
+  router.get(
+    '/checkout/status',
+    asyncHandler((req: Request, res: Response) =>
+      handleCheckoutStatus(req as IAuthenticatedRequest, res)
+    )
   );
 
   /**
@@ -204,20 +242,16 @@ export function billingRouter(deps: IBillingRouterDeps): Router {
       throw new AuthenticationError('Authentication required');
     }
 
-    const { plan, billingCycle, successUrl, cancelUrl } = req.body as {
-      plan?: SubscriptionPlan;
-      billingCycle?: 'monthly' | 'annual';
-      successUrl?: string;
-      cancelUrl?: string;
-    };
+    const { plan, billingCycle } = req.body as { plan?: string; billingCycle?: unknown };
 
-    const validPlan: SubscriptionPlan = ['starter', 'premium', 'family', 'enterprise'].includes(
-      plan ?? ''
-    )
-      ? (plan as SubscriptionPlan)
-      : 'starter';
-
-    const validCycle: 'monthly' | 'annual' = billingCycle === 'annual' ? 'annual' : 'monthly';
+    // Free is not bought, and enterprise is arranged by hand: neither has a checkout.
+    if (!isSelfServePurchasablePlan(plan)) {
+      throw new ValidationError('Invalid plan');
+    }
+    const validCycle = parseBillingCycle(billingCycle, 'monthly');
+    if (!validCycle) {
+      throw new ValidationError('Invalid billing cycle');
+    }
 
     const existing = await subscriptionRepo.findByUserId(userId);
     if (existing?.storeSubscriptionId && RUNNING_STATUSES.has(existing.status)) {
@@ -226,17 +260,59 @@ export function billingRouter(deps: IBillingRouterDeps): Router {
       );
     }
 
-    const origin = webOrigin(req);
+    // The store hears of a payment before its event reaches this server. A buyer who
+    // paid a moment ago looks unsubscribed here, and a second link would bill them twice.
+    let held: IStoreEntitlements;
+    try {
+      held = await deps.storeClient.getEntitlements(userId);
+    } catch (err) {
+      logger.warn({ err }, 'Could not ask the store what the buyer holds; checkout refused');
+      throw new AppError('Checkout is not available right now. Try again in a few minutes.', {
+        status: 502,
+        code: CHECKOUT_UNAVAILABLE_CODE,
+      });
+    }
+    if (held.active) {
+      throw new AppError(
+        'Your payment went through and your plan is being activated. You do not need to buy again.',
+        { status: 409, code: CHECKOUT_ALREADY_PAID_CODE }
+      );
+    }
+
+    // The return address is this site's billing page and nothing a caller names: the
+    // store sends every buyer there, and the page then asks GET /checkout/status.
     const checkout = await deps.storeClient.createCheckout({
       userId,
       email,
-      plan: validPlan,
+      plan,
       billingCycle: validCycle,
-      successUrl: successUrl ?? `${origin}/dashboard/billing?checkout=success`,
-      cancelUrl: cancelUrl ?? `${origin}/dashboard/billing?checkout=cancelled`,
+      returnUrl: `${webOrigin(req)}${CHECKOUT_RETURN_PATH}`,
     });
 
     res.json({ success: true, sessionId: checkout.sessionId, url: checkout.url });
+  }
+
+  async function checkoutState(
+    userId: string,
+    subscription: SubscriptionRecord | null
+  ): Promise<CheckoutState> {
+    if (subscription?.storeSubscriptionId && subscription.isActive()) return 'active';
+    try {
+      const held = await deps.storeClient.getEntitlements(userId);
+      return held.active ? 'confirming' : 'none';
+    } catch (err) {
+      logger.warn({ err }, 'Could not ask the store what the buyer holds');
+      return 'unknown';
+    }
+  }
+
+  async function handleCheckoutStatus(req: IAuthenticatedRequest, res: Response): Promise<void> {
+    const userId = req.userId;
+    if (!userId) {
+      throw new AuthenticationError('Authentication required');
+    }
+    const subscription = await subscriptionRepo.findByUserId(userId);
+    res.json({ success: true, state: await checkoutState(userId, subscription) });
   }
 
   async function handlePortal(req: IAuthenticatedRequest, res: Response): Promise<void> {
@@ -560,11 +636,17 @@ export function billingRouter(deps: IBillingRouterDeps): Router {
     });
   }
 
-  /** Origin for store return URLs: the caller's Origin, else the configured web app. */
+  /**
+   * Origin for store return URLs: the caller's Origin when it is one of this server's
+   * own web origins, else the configured web app. A caller cannot name anywhere else.
+   */
   function webOrigin(req: IAuthenticatedRequest): string {
+    const trim = (value: string): string => value.trim().replace(/\/$/, '');
+    const fallback = trim(deps.webBaseUrl ?? 'http://localhost:2800');
     const origin = req.headers.origin;
-    if (origin && /^https?:\/\//.test(origin)) return origin.replace(/\/$/, '');
-    return (deps.webBaseUrl ?? 'http://localhost:2800').replace(/\/$/, '');
+    if (!origin) return fallback;
+    const own = [fallback, ...(deps.returnOrigins ?? []).map(trim)];
+    return own.includes(trim(origin)) ? trim(origin) : fallback;
   }
 
   return router;

@@ -27,6 +27,8 @@ import { PlanIncludesCard } from '@/components/billing/PlanIncludesCard';
 import { UpgradePlanPicker } from '@/components/billing/UpgradePlanPicker';
 import { ChangePlanConfirmDialog } from '@/components/billing/ChangePlanConfirmDialog';
 import { InvoiceHistoryList } from '@/components/billing/InvoiceHistoryList';
+import { CheckoutReturnCard } from '@/components/billing/CheckoutReturnCard';
+import { isCheckoutUnsettled, useCheckoutReturn } from '@/lib/billing/useCheckoutReturn';
 import type { BillingCycle } from '@/lib/billing/planCatalog';
 import { ApiClientError } from '@/lib/api/client';
 
@@ -54,6 +56,8 @@ function BillingPageContent() {
   );
 
   const couponParam = useMemo(() => searchParams.get('coupon') ?? null, [searchParams]);
+  // Set once: the store sends every buyer back with ?checkout=…, paid or not.
+  const [isReturningFromStore] = useState(() => searchParams.get('checkout') !== null);
 
   const [subscription, setSubscription] = useState<ISubscriptionInfo | null>(null);
   const [invoices, setInvoices] = useState<IInvoice[]>([]);
@@ -92,6 +96,33 @@ function BillingPageContent() {
     setToastType(type);
     setToast(message);
   }, []);
+
+  const handlePlanActive = useCallback(() => {
+    void (async () => {
+      const [sub, inv] = await Promise.all([
+        billingApi.getSubscription(),
+        billingApi.getInvoices(),
+      ]);
+      setSubscription(sub);
+      setInvoices(inv);
+      const label = PLAN_LABELS[sub.plan];
+      showToast(
+        label && sub.plan !== 'free'
+          ? `Payment received. Your ${label} plan is active.`
+          : 'Payment received. Your plan is active.',
+        'success'
+      );
+    })();
+  }, [showToast]);
+
+  const checkoutReturn = useCheckoutReturn(isReturningFromStore, handlePlanActive);
+
+  // Once the answer is final, drop ?checkout=… so a reload does not ask again.
+  useEffect(() => {
+    if (checkoutReturn === 'active' || checkoutReturn === 'not_paid') {
+      window.history.replaceState(null, '', window.location.pathname);
+    }
+  }, [checkoutReturn]);
 
   const handleManageBilling = async () => {
     setIsPortalLoading(true);
@@ -160,11 +191,14 @@ function BillingPageContent() {
 
   const handleUpgrade = async (plan: string, billingCycle: BillingCycle = 'monthly') => {
     setToast(null);
-    const url = await billingApi.createCheckout(plan, billingCycle);
-    if (url) {
-      window.location.href = url;
-    } else {
-      showToast('Failed to start checkout', 'error');
+    try {
+      window.location.href = await billingApi.createCheckout(plan, billingCycle);
+    } catch (error) {
+      // The API says why: already paid, or the store cannot be reached.
+      showToast(
+        error instanceof ApiClientError ? error.message : 'Failed to start checkout',
+        'error'
+      );
     }
   };
 
@@ -241,6 +275,8 @@ function BillingPageContent() {
         </div>
       )}
 
+      <CheckoutReturnCard phase={checkoutReturn} />
+
       <div className="grid gap-6 md:grid-cols-2 md:items-start" data-testid="billing-plan-overview">
         <Card data-testid="current-plan-card">
           <CardHeader>
@@ -305,7 +341,7 @@ function BillingPageContent() {
         <PlanIncludesCard subscription={subscription} />
       </div>
 
-      {(isFreePlan || canSwitch) && (
+      {((isFreePlan && !isCheckoutUnsettled(checkoutReturn)) || canSwitch) && (
         <UpgradePlanPicker
           mode={isFreePlan ? 'checkout' : 'switch'}
           initialPlan={isFreePlan ? upgradePlan : paidPlan}
