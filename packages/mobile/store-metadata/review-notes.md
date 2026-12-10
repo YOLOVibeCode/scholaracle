@@ -51,6 +51,8 @@ Support: https://scholarmancy.com/support
 | --- | --- |
 | No purchase UI, prices or checkout | `src/plan/planStudentWiring.test.ts` ("is read-only"), `src/screens/PlanScreen.tsx` |
 | Links on iOS + US English only, never on Android | `canLinkToWebPlans` in `src/utils/usStorefrontLocale.ts`, used by `PlanScreen.tsx` and `OnboardingScreen.tsx`; guarded by `src/store/storeComplianceWiring.test.ts` |
+| The two links name and open scholarmancy.com | True of the store build, which uses the production API. `planWebLinks` in `src/store/legalUrls.ts` picks the website that goes with the build's API, so a test build on the test server names and opens web-uat.scholarmancy.com instead; guarded by `src/store/legalUrls.test.ts` and `src/plan/planViewModel.test.ts` |
+| At the student limit the app shows its own sentence, never the server's wording for the website | `src/plan/studentLimit.ts`, used by `PlanScreen.tsx`, onboarding, the sync screens and sync history; the server's sentence is replaced in `src/api/ApiError.ts`; guarded by `src/plan/studentLimit.test.ts` and `src/api/clientPlanStudents.test.ts` |
 | Deletion happens in the app | `src/screens/DeleteAccountSheet.tsx`; guarded by `storeComplianceWiring.test.ts` |
 | Portal sign-in stays on the device | `src/screens/ConnectSourceScreen.tsx`, `src/screens/SyncScreen.tsx` (SecureStore) |
 

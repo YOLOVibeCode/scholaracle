@@ -8,6 +8,7 @@
  */
 
 import type { ISubscriptionWire, SubscriptionPlanWire } from '@scholaracle/contracts';
+import type { IPlanWebLinks } from '../store/legalUrls';
 
 /** Mirrors PAID_PLAN_GRACE_DAYS in packages/database (Subscription model). */
 export const PAID_PLAN_GRACE_DAYS = 7;
@@ -84,6 +85,11 @@ export function studentsSummary(
   };
 }
 
+/** The account's student limit; null when unlimited (-1) or not reported by the server. */
+export function studentsAllowed(sub: Pick<ISubscriptionWire, 'maxStudents'>): number | null {
+  return typeof sub.maxStudents === 'number' && sub.maxStudents >= 0 ? sub.maxStudents : null;
+}
+
 export function buildPlanViewModel(input: IPlanViewModelInput): IPlanViewModel {
   const { subscription: sub, studentCount, now } = input;
   const label = planLabel(sub.plan);
@@ -91,8 +97,7 @@ export function buildPlanViewModel(input: IPlanViewModelInput): IPlanViewModel {
   const periodEnd = parseDate(sub.currentPeriodEnd);
   const trialEnd = parseDate(sub.trialEnd);
 
-  const allowed =
-    typeof sub.maxStudents === 'number' && sub.maxStudents >= 0 ? sub.maxStudents : null;
+  const allowed = studentsAllowed(sub);
   const students = studentsSummary(studentCount, allowed);
 
   let statusText: string;
@@ -165,7 +170,7 @@ export function showsEffectivePlanNote(vm: IPlanViewModel): boolean {
   return vm.effectivePlanLabel !== vm.planLabel;
 }
 
-/** Shown in place of the web links wherever they are not allowed (same wording as onboarding). */
+/** Shown in place of the web links wherever they are not allowed. */
 export const PLAN_NEUTRAL_TEXT =
   'Membership is managed on the web — not in this app. This screen is read-only.';
 
@@ -181,23 +186,26 @@ export interface IPlanManageLinks {
   readonly neutralText: string | null;
 }
 
-export function planManageLinks(
-  canLinkOut: boolean,
-  urls: { readonly pricing: string; readonly billing: string }
-): IPlanManageLinks {
+/** "See plans on <host>": the label names the host the link really opens. */
+export function seePlansLink(web: IPlanWebLinks): IPlanManageLink {
+  return {
+    label: `See plans on ${web.host}`,
+    url: web.pricing,
+    testID: 'link-see-plans-scholarmancy',
+  };
+}
+
+/** `web` comes from planWebLinks: the website that goes with the API this build talks to. */
+export function planManageLinks(canLinkOut: boolean, web: IPlanWebLinks): IPlanManageLinks {
   if (!canLinkOut) return { links: [], neutralText: PLAN_NEUTRAL_TEXT };
   return {
     links: [
       {
-        label: 'Manage plan on scholarmancy.com',
-        url: urls.billing,
+        label: `Manage plan on ${web.host}`,
+        url: web.billing,
         testID: 'link-manage-plan-scholarmancy',
       },
-      {
-        label: 'See plans on scholarmancy.com',
-        url: urls.pricing,
-        testID: 'link-see-plans-scholarmancy',
-      },
+      seePlansLink(web),
     ],
     neutralText: null,
   };

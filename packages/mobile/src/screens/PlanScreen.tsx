@@ -1,8 +1,9 @@
 /**
  * PlanScreen — read-only plan & usage. The app sells nothing in-app; the
- * "Manage plan on scholarmancy.com" links are offered on iOS to US-locale devices
- * only (same gate as OnboardingScreen: canLinkToWebPlans). Android and every other
- * locale see neutral text with no link.
+ * "Manage plan on <website>" links are offered on iOS to US-locale devices
+ * only (same gate as OnboardingScreen: canLinkToWebPlans). They open the website
+ * that goes with the API this build talks to (planWebLinks). Android and every
+ * other locale see neutral text with no link.
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
@@ -17,7 +18,7 @@ import {
   Platform,
 } from 'react-native';
 import { apiClient } from '../api/client';
-import { STORE_LEGAL_URLS } from '../store/legalUrls';
+import { planWebLinks } from '../store/legalUrls';
 import { canLinkToWebPlans, resolvedDeviceLocale } from '../utils/usStorefrontLocale';
 import {
   buildPlanViewModel,
@@ -26,6 +27,7 @@ import {
   type IPlanViewModel,
   type PlanTone,
 } from '../plan/planViewModel';
+import { STUDENT_LIMIT_TEXT } from '../plan/studentLimit';
 
 interface IPlanScreenProps {
   onBack(): void;
@@ -42,7 +44,11 @@ export function PlanScreen({ onBack }: IPlanScreenProps): React.ReactElement {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const canLinkOut = useMemo(() => canLinkToWebPlans(Platform.OS, resolvedDeviceLocale()), []);
-  const manage = useMemo(() => planManageLinks(canLinkOut, STORE_LEGAL_URLS), [canLinkOut]);
+  // Links go to the website that goes with the API this build talks to.
+  const manage = useMemo(
+    () => planManageLinks(canLinkOut, planWebLinks(apiClient.baseUrlValue)),
+    [canLinkOut]
+  );
 
   const load = useCallback(async () => {
     setIsLoading(true);
@@ -122,8 +128,7 @@ export function PlanScreen({ onBack }: IPlanScreenProps): React.ReactElement {
               </Text>
               {vm.atLimit ? (
                 <Text style={styles.muted} testID="plan-at-limit">
-                  You are at your student limit. To add another student, change your membership on
-                  the web.
+                  {STUDENT_LIMIT_TEXT}
                 </Text>
               ) : null}
             </View>

@@ -8,8 +8,10 @@ import type {
   IIngestSourceRegisterRequest,
   IStudentCreateRequest,
   IStudentListItem,
+  ISubscriptionWire,
 } from '@scholaracle/contracts';
-import { ApiError } from '../api/ApiError';
+import { studentsAllowed } from '../plan/planViewModel';
+import { STUDENT_LIMIT_TEXT, isStudentLimitError, studentLimitNotice } from '../plan/studentLimit';
 import {
   ADAPTER_IDS,
   buildCredentialKey,
@@ -41,12 +43,22 @@ export interface IApplyOnboardingDeps {
   readonly registerIngestSource: IOnboardingSourceRegistrar['registerIngestSource'];
   readonly upsertPortalAccount?: IHouseholdBindingRegistrar['upsertPortalAccount'];
   readonly upsertPortalBinding?: IHouseholdBindingRegistrar['upsertPortalBinding'];
+  /**
+   * Read the account's plan. Called only after the student limit stopped a child from being
+   * added, to learn the real limit for the notice. A failure here is not an onboarding failure.
+   */
+  readonly getSubscription?: () => Promise<ISubscriptionWire>;
   readonly sources: IConnectedSourceStore;
 }
 
 export interface IApplyOnboardingResult {
   readonly students: readonly IStudentListItem[];
   readonly planLimitReached: boolean;
+  /**
+   * The account's student limit, when the limit was reached and the phone could read it.
+   * Null otherwise (not reached, unlimited, not reported, or the read failed).
+   */
+  readonly studentLimit: number | null;
 }
 
 function parseGrade(raw: string): number | undefined {
@@ -54,8 +66,36 @@ function parseGrade(raw: string): number | undefined {
   return Number.isFinite(n) && n > 0 ? n : undefined;
 }
 
-function isPlanLimit(err: unknown): boolean {
-  return err instanceof ApiError && err.code === 'PLAN_LIMIT_REACHED';
+async function readStudentLimit(
+  getSubscription: IApplyOnboardingDeps['getSubscription']
+): Promise<number | null> {
+  if (!getSubscription) return null;
+  try {
+    return studentsAllowed(await getSubscription());
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The notice under "Stay in the loop" when the student limit kept a child from being added.
+ * Null when every child was added.
+ */
+export function onboardingLimitNotice(result: IApplyOnboardingResult): string | null {
+  if (!result.planLimitReached) return null;
+  return studentLimitNotice({
+    allowed: result.studentLimit,
+    studentNames: result.students.map((student) => student.name),
+  });
+}
+
+/**
+ * What the wizard shows when saving failed. The student limit gets the phone's own sentence,
+ * whatever text the server sent with it.
+ */
+export function onboardingErrorText(err: unknown): string {
+  if (isStudentLimitError(err)) return STUDENT_LIMIT_TEXT;
+  return err instanceof Error ? err.message : 'Could not finish setup';
 }
 
 export async function applyOnboarding(
@@ -95,7 +135,7 @@ export async function applyOnboarding(
         ...(grade != null ? { grade } : {}),
       });
     } catch (err: unknown) {
-      if (isPlanLimit(err) && students.length > 0) {
+      if (isStudentLimitError(err) && students.length > 0) {
         planLimitReached = true;
         break;
       }
@@ -152,7 +192,9 @@ export async function applyOnboarding(
     throw new Error('Add at least one child');
   }
 
-  return { students, planLimitReached };
+  const studentLimit = planLimitReached ? await readStudentLimit(deps.getSubscription) : null;
+
+  return { students, planLimitReached, studentLimit };
 }
 
 function providerLabel(provider: OnboardingProvider): string {

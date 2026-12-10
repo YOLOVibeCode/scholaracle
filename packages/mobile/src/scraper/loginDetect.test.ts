@@ -157,6 +157,37 @@ describe('describeSyncFailure', () => {
     expect(view.canSignInAgain).toBe(false);
   });
 
+  it('says a sync stopped by the student limit in the phone’s own words', () => {
+    const view = describeSyncFailure({
+      phase: 'upload',
+      message: 'Your free plan allows up to 1 student. Upgrade to add more.',
+      provider: 'canvas',
+      loginFormShowing: false,
+      isStudentLimit: true,
+    });
+    expect(view).toEqual({
+      kind: 'student-limit',
+      title: 'Student limit reached',
+      message:
+        'You are at your student limit. To add another student, change your membership on the web.',
+      canSignInAgain: false,
+    });
+    // Not the upload wording: being online again would not help.
+    expect(view.message).not.toMatch(/online|upgrade/i);
+  });
+
+  it('an upload failure that is not the limit keeps its own reason', () => {
+    const view = describeSyncFailure({
+      phase: 'upload',
+      message: 'Network request failed.',
+      provider: 'canvas',
+      loginFormShowing: false,
+      isStudentLimit: false,
+    });
+    expect(view.kind).toBe('upload');
+    expect(view.title).toBe('Couldn\u2019t save to Scholarmancy');
+  });
+
   it('falls back to a generic portal name and reason', () => {
     const view = describeSyncFailure({
       phase: undefined,

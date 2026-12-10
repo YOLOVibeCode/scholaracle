@@ -13,7 +13,8 @@ export function isUsStorefrontLocale(locale: string): boolean {
 }
 
 /**
- * Whether this app may show an outbound link to plans or billing on scholarmancy.com.
+ * Whether this app may show an outbound link to plans or billing on the Scholarmancy website
+ * (which website: planWebLinks in store/legalUrls.ts).
  *
  * - iOS: only on a US-locale device. The US App Store allows a link to purchases made
  *   outside the app; other storefronts do not.

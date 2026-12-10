@@ -1,11 +1,14 @@
 import type { ISubscriptionWire } from '@scholaracle/contracts';
+import { planWebLinks } from '../store/legalUrls';
 import {
   PLAN_NEUTRAL_TEXT,
   buildPlanViewModel,
   formatPlanDate,
   planLabel,
   planManageLinks,
+  seePlansLink,
   showsEffectivePlanNote,
+  studentsAllowed,
   studentsSummary,
 } from './planViewModel';
 
@@ -26,19 +29,94 @@ function vm(subscription: ISubscriptionWire, studentCount = 1) {
 }
 
 describe('planManageLinks', () => {
-  const urls = { pricing: 'https://x.test/pricing', billing: 'https://x.test/billing' };
+  const web = {
+    host: 'x.test',
+    pricing: 'https://x.test/pricing',
+    billing: 'https://x.test/billing',
+  };
 
   it('offers web links when the store allows them (iOS, US locale)', () => {
-    const us = planManageLinks(true, urls);
-    expect(us.links.map((l) => l.url)).toEqual([urls.billing, urls.pricing]);
+    const us = planManageLinks(true, web);
+    expect(us.links.map((l) => l.url)).toEqual([web.billing, web.pricing]);
     expect(us.neutralText).toBeNull();
   });
 
   it('shows read-only neutral text and no links everywhere else', () => {
-    const other = planManageLinks(false, urls);
+    const other = planManageLinks(false, web);
     expect(other.links).toEqual([]);
     expect(other.neutralText).toBe(PLAN_NEUTRAL_TEXT);
     expect(PLAN_NEUTRAL_TEXT).not.toMatch(/https?:|scholarmancy\.com/i);
+  });
+
+  it('names scholarmancy.com on a production build', () => {
+    const { links } = planManageLinks(true, planWebLinks('https://api.scholarmancy.com'));
+    expect(links).toEqual([
+      {
+        label: 'Manage plan on scholarmancy.com',
+        url: 'https://scholarmancy.com/dashboard/billing',
+        testID: 'link-manage-plan-scholarmancy',
+      },
+      {
+        label: 'See plans on scholarmancy.com',
+        url: 'https://scholarmancy.com/pricing',
+        testID: 'link-see-plans-scholarmancy',
+      },
+    ]);
+  });
+
+  it('names and opens the test website on a build that uses the test server', () => {
+    const { links } = planManageLinks(true, planWebLinks('https://api-uat.scholarmancy.com'));
+    expect(links).toEqual([
+      {
+        label: 'Manage plan on web-uat.scholarmancy.com',
+        url: 'https://web-uat.scholarmancy.com/dashboard/billing',
+        testID: 'link-manage-plan-scholarmancy',
+      },
+      {
+        label: 'See plans on web-uat.scholarmancy.com',
+        url: 'https://web-uat.scholarmancy.com/pricing',
+        testID: 'link-see-plans-scholarmancy',
+      },
+    ]);
+  });
+
+  it('every label names the host its link opens', () => {
+    for (const api of ['https://api.scholarmancy.com', 'https://api-uat.scholarmancy.com']) {
+      const links = planWebLinks(api);
+      for (const link of planManageLinks(true, links).links) {
+        expect(link.label.endsWith(` on ${links.host}`)).toBe(true);
+        expect(link.url.startsWith(`https://${links.host}/`)).toBe(true);
+      }
+    }
+  });
+
+  it('link labels are not a call to buy', () => {
+    const labels = planManageLinks(true, planWebLinks('https://api-uat.scholarmancy.com'))
+      .links.map((l) => l.label)
+      .join(' ');
+    expect(labels).not.toMatch(/upgrade|buy|purchase|price|\$\d/i);
+  });
+});
+
+describe('seePlansLink', () => {
+  it('is the plans page of the website passed in (used alone by onboarding)', () => {
+    expect(seePlansLink(planWebLinks('https://api-uat.scholarmancy.com'))).toEqual({
+      label: 'See plans on web-uat.scholarmancy.com',
+      url: 'https://web-uat.scholarmancy.com/pricing',
+      testID: 'link-see-plans-scholarmancy',
+    });
+  });
+});
+
+describe('studentsAllowed', () => {
+  it('is the reported limit', () => {
+    expect(studentsAllowed({ maxStudents: 1 })).toBe(1);
+    expect(studentsAllowed({ maxStudents: 3 })).toBe(3);
+  });
+
+  it('is null when unlimited or not reported', () => {
+    expect(studentsAllowed({ maxStudents: -1 })).toBeNull();
+    expect(studentsAllowed({})).toBeNull();
   });
 });
 
