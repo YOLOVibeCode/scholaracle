@@ -5,6 +5,7 @@
  * node-env jest harness. All URL comparison is string-based (see urlNormalize).
  */
 
+import { STUDENT_LIMIT_TEXT, STUDENT_LIMIT_TITLE } from '../plan/studentLimit';
 import { extractHostname, isSameNormalizedUrl } from '../utils/urlNormalize';
 
 export interface ILoginSuccessParams {
@@ -47,7 +48,8 @@ export function shouldTreatAsLoginSuccess(params: ILoginSuccessParams): boolean 
   return true;
 }
 
-export type SyncFailureKind = 'signed-out' | 'portal' | 'upload' | 'local' | 'student-mismatch';
+export type SyncFailureKind =
+  'signed-out' | 'portal' | 'upload' | 'local' | 'student-mismatch' | 'student-limit';
 
 export interface ISyncFailureView {
   readonly kind: SyncFailureKind;
@@ -68,13 +70,27 @@ const PROVIDER_LABEL: Record<string, string> = {
  * Turn a sync failure into what the parent sees. Only a failure that leaves
  * the portal on a sign-in form is called "signed out"; every other portal
  * failure shows the real reason instead of a blanket "Session Expired".
+ * A sync stopped by the student limit shows the phone's own sentence for it.
  */
 export function describeSyncFailure(params: {
   readonly phase: 'portal' | 'upload' | 'local' | 'STUDENT_MISMATCH' | undefined;
   readonly message: string;
   readonly provider: string;
   readonly loginFormShowing: boolean;
+  /**
+   * The API refused the upload because the account is at its student limit
+   * (isStudentLimitError). The phone says so in its own words, never the server's.
+   */
+  readonly isStudentLimit?: boolean;
 }): ISyncFailureView {
+  if (params.isStudentLimit === true) {
+    return {
+      kind: 'student-limit',
+      title: STUDENT_LIMIT_TITLE,
+      message: STUDENT_LIMIT_TEXT,
+      canSignInAgain: false,
+    };
+  }
   const portal = PROVIDER_LABEL[params.provider] ?? 'the portal';
   const reason = params.message.trim() || 'Unknown error';
   if (params.phase === 'portal' && params.loginFormShowing) {
