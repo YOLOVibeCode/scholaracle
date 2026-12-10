@@ -11,7 +11,9 @@ import { ApiClientError } from '@/lib/api/client';
 import { leaveForStore } from '@/lib/billing/leaveForStore';
 
 jest.mock('@/lib/api/billing');
-jest.mock('@/lib/billing/leaveForStore', () => ({ leaveForStore: jest.fn().mockResolvedValue(undefined) }));
+jest.mock('@/lib/billing/leaveForStore', () => ({
+  leaveForStore: jest.fn().mockResolvedValue(undefined),
+}));
 /** The page's query string; a test sets `checkout` to stand for a return from the store. */
 let mockQuery: Record<string, string> = {};
 jest.mock('next/navigation', () => ({
@@ -436,5 +438,173 @@ describe('BillingPage return from the store', () => {
     const notice = await screen.findByTestId('checkout-return');
     await waitFor(() => expect(notice).toHaveAttribute('data-phase', 'confirming'));
     expect(screen.getByTestId('current-plan')).toHaveTextContent('Free');
+  });
+});
+
+describe('BillingPage for a subscription the store still holds', () => {
+  const PERIOD_END = '2027-01-10T00:00:00.000Z';
+  const periodEndLabel = new Date(PERIOD_END).toLocaleDateString();
+  const pausedFamily = {
+    plan: 'family',
+    status: 'paused',
+    effectivePlan: 'free',
+    billingCycle: 'monthly',
+    currentPeriodEnd: PERIOD_END,
+    canChangePlan: false,
+    hasStoreSubscription: true,
+    canCancel: true,
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockQuery = {};
+    (billingApi.getInvoices as jest.Mock).mockResolvedValue([]);
+    (billingApi.isCheckoutOpen as jest.Mock).mockResolvedValue(true);
+  });
+
+  it('lets a buyer on a store trial cancel', async () => {
+    mockSubscription({
+      ...familySubscription,
+      status: 'trialing',
+      hasStoreSubscription: true,
+      canCancel: true,
+    });
+    render(<BillingPage />);
+
+    expect(await screen.findByTestId('button-cancel-subscription')).toBeInTheDocument();
+  });
+
+  it('offers no cancel on a coupon trial, which the store does not hold', async () => {
+    mockSubscription({
+      ...familySubscription,
+      status: 'trialing',
+      canChangePlan: false,
+      hasStoreSubscription: false,
+      canCancel: false,
+    });
+    render(<BillingPage />);
+
+    await waitFor(() => expect(screen.getByTestId('current-plan')).toBeInTheDocument());
+    expect(screen.queryByTestId('button-cancel-subscription')).not.toBeInTheDocument();
+  });
+
+  it('offers no cancel once one is already scheduled', async () => {
+    mockSubscription({
+      ...familySubscription,
+      currentPeriodEnd: PERIOD_END,
+      cancelAtPeriodEnd: true,
+      hasStoreSubscription: true,
+      canCancel: false,
+    });
+    render(<BillingPage />);
+
+    expect(await screen.findByTestId('plan-period')).toHaveTextContent(
+      `Cancels on ${periodEndLabel}`
+    );
+    expect(screen.queryByTestId('button-cancel-subscription')).not.toBeInTheDocument();
+  });
+
+  it('tells a paused buyer where they stand and offers no second purchase', async () => {
+    mockSubscription(pausedFamily);
+    render(<BillingPage />);
+
+    const notice = await screen.findByTestId('billing-subscription-paused');
+    expect(notice).toHaveTextContent('Your subscription is paused');
+    expect(notice).toHaveTextContent('To resume your Family plan');
+    expect(screen.getByRole('link', { name: 'contact support' })).toHaveAttribute(
+      'href',
+      '/support'
+    );
+    // Paused is free for now, and the store still holds the subscription: no checkout
+    // (the API would refuse it), no coupon trial over it, no renewal date.
+    expect(screen.queryByTestId('upgrade-plan-picker-mock')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('billing-coupon-card')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('billing-checkout-closed')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('plan-period')).not.toBeInTheDocument();
+    expect(screen.getByTestId('button-manage-billing')).toBeInTheDocument();
+    expect(screen.getByTestId('button-cancel-subscription')).toBeInTheDocument();
+  });
+
+  it('cancels a paused subscription and says what that means', async () => {
+    mockSubscription(pausedFamily);
+    (billingApi.cancelSubscription as jest.Mock).mockResolvedValue({
+      ...pausedFamily,
+      cancelAtPeriodEnd: true,
+      canCancel: false,
+    });
+    render(<BillingPage />);
+
+    fireEvent.click(await screen.findByTestId('button-cancel-subscription'));
+    expect(
+      screen.getByText(
+        `Your paused subscription ends on ${periodEndLabel} and you are not charged again. The account stays on the free plan.`
+      )
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('button-confirm-cancel'));
+
+    await waitFor(() => expect(billingApi.cancelSubscription).toHaveBeenCalledTimes(1));
+    expect(await screen.findByTestId('plan-period')).toHaveTextContent(
+      `Cancels on ${periodEndLabel}`
+    );
+    expect(screen.queryByTestId('button-cancel-subscription')).not.toBeInTheDocument();
+  });
+
+  it('tells a past-due buyer who still has the plan to update the card', async () => {
+    mockSubscription({
+      ...familySubscription,
+      status: 'past_due',
+      canChangePlan: false,
+      hasStoreSubscription: true,
+      canCancel: false,
+    });
+    render(<BillingPage />);
+
+    expect(await screen.findByTestId('billing-subscription-past-due')).toHaveTextContent(
+      'Update your card to keep your Family plan.'
+    );
+    expect(screen.getByTestId('button-manage-billing')).toBeInTheDocument();
+    expect(screen.queryByTestId('button-cancel-subscription')).not.toBeInTheDocument();
+  });
+
+  it('gives a past-due buyer whose plan has lapsed the card page, not a second checkout', async () => {
+    mockSubscription({
+      ...familySubscription,
+      status: 'past_due',
+      effectivePlan: 'free',
+      canChangePlan: false,
+      hasStoreSubscription: true,
+      canCancel: false,
+    });
+    render(<BillingPage />);
+
+    expect(await screen.findByTestId('billing-subscription-past-due')).toHaveTextContent(
+      "The account has the Free plan's limits until a payment goes through. Update your card to get your Family plan back."
+    );
+    expect(screen.getByTestId('button-manage-billing')).toBeInTheDocument();
+    expect(screen.queryByTestId('upgrade-plan-picker-mock')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('billing-coupon-card')).not.toBeInTheDocument();
+  });
+
+  it('shows no renewal date for a subscription that has ended', async () => {
+    mockSubscription({
+      plan: 'family',
+      status: 'cancelled',
+      effectivePlan: 'free',
+      currentPeriodEnd: PERIOD_END,
+      hasStoreSubscription: false,
+      canCancel: false,
+    });
+    render(<BillingPage />);
+
+    expect(await screen.findByTestId('billing-coupon-card')).toBeInTheDocument();
+    expect(screen.queryByTestId('plan-period')).not.toBeInTheDocument();
+    expect(screen.getByTestId('upgrade-plan-picker-mock')).toHaveAttribute('data-mode', 'checkout');
+  });
+
+  it('keeps the earlier cancel rule for an API that does not say who may cancel', async () => {
+    mockSubscription(familySubscription);
+    render(<BillingPage />);
+
+    expect(await screen.findByTestId('button-cancel-subscription')).toBeInTheDocument();
   });
 });

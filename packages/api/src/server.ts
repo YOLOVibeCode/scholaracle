@@ -823,7 +823,15 @@ export function createApp(config: IServerConfig = {}, database?: Db): Express {
       );
     }
 
-    if (webhookSecret) {
+    // The store's events are taken only when this server knows which store row it
+    // sells through: without the alias an event from another row could not be told apart.
+    const webhookStoreAlias = relayEnv['RELAY_STORE_ALIAS'];
+    if (webhookSecret && !webhookStoreAlias) {
+      logger.error(
+        'RELAY_WEBHOOK_SECRET is set without RELAY_STORE_ALIAS; the store webhook is not mounted'
+      );
+    }
+    if (webhookSecret && webhookStoreAlias) {
       app.use(
         '/api/webhooks/noctusoft',
         express.raw({ type: 'application/json' }),
@@ -837,7 +845,7 @@ export function createApp(config: IServerConfig = {}, database?: Db): Express {
           database,
           webhookSecret,
           // Events from another store row or in the other mode change nothing here.
-          ...(relayEnv['RELAY_STORE_ALIAS'] ? { storeAlias: relayEnv['RELAY_STORE_ALIAS'] } : {}),
+          storeAlias: webhookStoreAlias,
           storeMode: resolveStoreMode(relayEnv),
         })
       );

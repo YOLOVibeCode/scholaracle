@@ -8,10 +8,8 @@ import {
   SlcBindingRepository,
   PortalAccountRepository,
   AlertRepository,
-  SubscriptionRepository,
   UserRepository,
   CourseTutorialOverrideRepository,
-  PLAN_FEATURES,
   collapseSkywardMissingRows,
   latestCommittedRunIds,
   syncChangeMarkOf,
@@ -67,6 +65,7 @@ import {
 } from '@scholaracle/contracts';
 import type { IAuthenticatedRequest } from '../../middleware/auth';
 import { asyncHandler } from '../../middleware/asyncHandler';
+import { studentPlanLimitRefusal } from '../../services/billing/studentPlanLimit';
 import type { IEmailTransferConfirmationSender } from '../../services/EmailTransferConfirmationSender';
 import { mergeCourses, type ISourceCourse } from '@scholaracle/connector';
 import { encryptCredentials } from '../../utils/credentialsCipher';
@@ -456,7 +455,6 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
   const portalAccountRepository = new PortalAccountRepository(config.database);
   const ingestRunRepository = new IngestRunRepository(config.database);
   const alertRepository = new AlertRepository(config.database);
-  const subscriptionRepository = new SubscriptionRepository(config.database);
   const userRepository = new UserRepository(config.database);
   const webOrigin = config.baseUrl ?? process.env['BASE_URL'] ?? 'http://localhost:2800';
   const clock = config.clock ?? ((): Date => new Date());
@@ -3578,26 +3576,10 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
         throw new ValidationError('Missing required field: name');
       }
 
-      const subscription = await subscriptionRepository.findByUserId(userId);
-      // Cancelled, paused, lapsed and expired-trial subscriptions get the free cap.
-      const currentPlan = subscription?.effectivePlan() ?? 'free';
-      const planFeatures = PLAN_FEATURES[currentPlan];
-      const maxStudents = planFeatures.maxStudents;
-
-      if (maxStudents !== -1) {
-        // Owned only (sharing-spec §4.6): students shared with this account are on their owner's plan.
-        const existingStudents = await studentRepository.findOwnedByUserId(userId);
-        if (existingStudents.length >= maxStudents) {
-          res.status(403).json({
-            success: false,
-            error: `Your ${currentPlan} plan allows up to ${maxStudents} student${maxStudents === 1 ? '' : 's'}. Upgrade to add more.`,
-            code: 'PLAN_LIMIT_REACHED',
-            currentPlan,
-            maxStudents,
-            currentCount: existingStudents.length,
-          });
-          return;
-        }
+      const planLimitRefusal = await studentPlanLimitRefusal(config.database, userId);
+      if (planLimitRefusal) {
+        res.status(403).json(planLimitRefusal);
+        return;
       }
 
       const student = await studentRepository.create({
