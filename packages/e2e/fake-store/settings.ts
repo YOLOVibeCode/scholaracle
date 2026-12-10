@@ -21,8 +21,12 @@ export const FAKE_STORE_SERVER_ENV = [
   'FAKE_STORE_CALLBACK_URL=http://localhost:2801/api/webhooks/noctusoft',
 ].join(' ');
 
-/** Environment that points the local API at the fake store, in test mode. */
+/**
+ * Environment that points the local API at the fake store, in test mode, and lets it sell:
+ * holding store keys is not enough, a server sells only with BILLING_CHECKOUT_OPEN=true.
+ */
 export const FAKE_STORE_API_ENV = [
+  'BILLING_CHECKOUT_OPEN=true',
   `RELAY_URL=${FAKE_STORE.url}`,
   `RELAY_STORE_ALIAS=${FAKE_STORE.alias}`,
   `RELAY_API_KEY=${FAKE_STORE.apiKey}`,

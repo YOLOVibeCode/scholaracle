@@ -20,7 +20,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { isSafeRelativePath } from '@scholaracle/contracts';
 import {
-  APP_DOWNLOADS,
+  appDownloads,
   NO_APP_NOTE,
   PLATFORM_DEVICES,
   detectPhonePlatform,
@@ -43,9 +43,10 @@ interface IAppNotInstalledProps {
 
 /** Shown on a phone when the app did not open: get the app, or sign in on the web. */
 function AppNotInstalled({ token, platform }: IAppNotInstalledProps): React.ReactElement {
-  const download = APP_DOWNLOADS[platform];
+  const downloads = appDownloads();
+  const download = downloads[platform];
   const other = otherPlatform(platform);
-  const otherDownload = APP_DOWNLOADS[other];
+  const otherDownload = downloads[other];
   const webSignIn = `/login?magic=${encodeURIComponent(token)}`;
 
   return (
