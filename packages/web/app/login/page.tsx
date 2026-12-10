@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { ScholarmancyLogo } from '@/components/brand/ScholarmancyLogo';
@@ -10,6 +10,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { OAuthButtons, type OAuthProviderId } from '@/components/auth/OAuthButtons';
 import { authApi } from '@/lib/api/auth';
+import { apiClient } from '@/lib/api/client';
+import { getTokenRole } from '@/lib/jwt';
 import { postLoginDestination } from '@/lib/auth/destinationForRole';
 import {
   claimMagicTokenOnce,
@@ -20,6 +22,17 @@ import { markSetPasswordPrompt } from '@/lib/sharing/setPasswordPrompt';
 import { takeSessionRedirectReason } from '@/lib/auth/clearParentSession';
 import { FormErrorAlert, FormStatusAlert } from '@/components/common';
 
+/** How long the sign-in page waits for a remembered sign-in to renew before it shows its form. */
+const RENEWAL_WAIT_MS = 5000;
+
+/**
+ * Whether the browser holds the cookie the middleware reads. A renewal that leaves no cookie
+ * (cookies blocked) must not send the visitor on: the middleware would send them straight back.
+ */
+function hasSignInCookie(): boolean {
+  return document.cookie.split('; ').some((part) => part.startsWith('auth_token='));
+}
+
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -28,10 +41,12 @@ function LoginForm() {
   const [rememberMe, setRememberMe] = useState(true);
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [isRenewing, setIsRenewing] = useState(false);
   const [hasOAuth, setHasOAuth] = useState(false);
   // The API client's redirect to /login?reason=session_expired is dropped by the browser when a
   // reload or typed URL is already in flight; the reason then arrives through sessionStorage.
   const [rememberedSessionExpired, setRememberedSessionExpired] = useState(false);
+  const isBusy = isLoading || isRenewing;
   const redirectTo = searchParams.get('redirect');
   const sessionExpired = searchParams.get('reason') === 'session_expired' || rememberedSessionExpired;
   const resetSuccess = searchParams.get('reset') === 'success';
@@ -40,6 +55,35 @@ function LoginForm() {
   useEffect(() => {
     if (takeSessionRedirectReason() === 'session_expired') setRememberedSessionExpired(true);
   }, []);
+
+  // "Remember me" keeps a refresh token for weeks, but the cookie the middleware reads lasts 15
+  // minutes. A parent who comes back after that (a closed tab, or a few minutes on the store's
+  // payment page) is sent here still remembered: renew the sign-in and go on to the page they
+  // asked for. The form is for a refusal. A one-time link signs in whoever it was sent to, so it
+  // goes first.
+  const hasTriedRenewal = useRef(false);
+  useEffect(() => {
+    if (hasTriedRenewal.current || magicToken !== null) {
+      return;
+    }
+    hasTriedRenewal.current = true;
+    if (apiClient.getRefreshToken() === null) {
+      return;
+    }
+    setIsRenewing(true);
+    void (async () => {
+      const isRenewed = await Promise.race([
+        apiClient.renewSession(),
+        new Promise<boolean>((resolve) => setTimeout(() => resolve(false), RENEWAL_WAIT_MS)),
+      ]);
+      if (isRenewed && hasSignInCookie()) {
+        const role = getTokenRole(localStorage.getItem('auth_token')) ?? undefined;
+        router.replace(postLoginDestination(role, redirectTo));
+        return;
+      }
+      setIsRenewing(false);
+    })();
+  }, [magicToken, redirectTo, router]);
 
   useEffect(() => {
     if (magicToken === null || typeof sessionStorage === 'undefined') {
@@ -142,7 +186,7 @@ function LoginForm() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
-                disabled={isLoading}
+                disabled={isBusy}
               />
             </div>
             <div className="space-y-2">
@@ -155,7 +199,7 @@ function LoginForm() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required
-                disabled={isLoading}
+                disabled={isBusy}
               />
               <div className="flex items-center justify-between text-sm">
                 <label className="flex items-center gap-2 cursor-pointer">
@@ -163,7 +207,7 @@ function LoginForm() {
                     type="checkbox"
                     checked={rememberMe}
                     onChange={(e) => setRememberMe(e.target.checked)}
-                    disabled={isLoading}
+                    disabled={isBusy}
                     className="h-6 w-6 shrink-0 rounded border-gray-300"
                     data-testid="input-remember-me"
                   />
@@ -181,7 +225,7 @@ function LoginForm() {
           </CardContent>
           <CardFooter className="flex flex-col space-y-4">
             <OAuthButtons
-              disabled={isLoading}
+              disabled={isBusy}
               onError={setError}
               onProvidersResolved={(ids: OAuthProviderId[]) => setHasOAuth(ids.length > 0)}
             />
@@ -190,8 +234,8 @@ function LoginForm() {
                 <span className="bg-white px-2 dark:bg-gray-900">or</span>
               </div>
             )}
-            <Button type="submit" className="w-full" disabled={isLoading} data-testid="button-login">
-              {isLoading ? 'Signing in...' : 'Sign in'}
+            <Button type="submit" className="w-full" disabled={isBusy} data-testid="button-login">
+              {isBusy ? 'Signing in...' : 'Sign in'}
             </Button>
             <div className="text-center text-sm text-gray-600 dark:text-gray-400">
               Don&apos;t have an account?{' '}
