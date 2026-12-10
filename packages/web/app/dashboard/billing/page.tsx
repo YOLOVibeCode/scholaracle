@@ -1,6 +1,7 @@
 'use client';
 
 import { Suspense, useEffect, useState, useMemo, useCallback } from 'react';
+import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { CreditCard, ExternalLink, FileText, Gift } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -45,8 +46,12 @@ const STATUS_VARIANTS: Record<string, 'default' | 'secondary' | 'destructive' | 
   active: 'default',
   trialing: 'secondary',
   past_due: 'destructive',
+  paused: 'secondary',
   cancelled: 'outline',
 };
+
+/** Statuses whose subscription has no next charge to announce. */
+const NO_RENEWAL_STATUSES = new Set(['paused', 'cancelled']);
 
 function BillingPageContent() {
   const searchParams = useSearchParams();
@@ -251,6 +256,26 @@ function BillingPageContent() {
   // A switch needs a running paid store subscription. A coupon trial, an admin grant or a
   // past-due card gets no switch picker: the API would refuse it with a 409.
   const canSwitch = !isFreePlan && Boolean(subscription?.canChangePlan);
+  // The store still holds a subscription (running, paused or past due): the buyer manages
+  // that one, and is offered no second purchase and no coupon trial over it.
+  const hasStoreSubscription = Boolean(subscription?.hasStoreSubscription);
+  const isPaused = hasStoreSubscription && subscription?.status === 'paused';
+  const isPastDue = hasStoreSubscription && subscription?.status === 'past_due';
+  // The API says who may cancel. An API that does not say yet keeps the earlier rule.
+  const canCancel =
+    subscription?.canCancel ??
+    (!isFreePlan && subscription?.status === 'active' && !subscription.cancelAtPeriodEnd);
+  const periodEndLabel = subscription?.currentPeriodEnd
+    ? new Date(subscription.currentPeriodEnd).toLocaleDateString()
+    : null;
+  const periodLine = !periodEndLabel
+    ? null
+    : subscription?.cancelAtPeriodEnd
+      ? `Cancels on ${periodEndLabel}`
+      : NO_RENEWAL_STATUSES.has(subscription?.status ?? '')
+        ? null
+        : `Renews on ${periodEndLabel}`;
+  const paidPlanLabel = PLAN_LABELS[paidPlan] ?? 'paid';
 
   return (
     <div className="space-y-6" data-testid="billing-page">
@@ -310,15 +335,13 @@ function BillingPageContent() {
               </p>
             )}
 
-            {subscription?.currentPeriodEnd && (
-              <p className="text-sm text-gray-600 dark:text-gray-400">
-                {subscription.cancelAtPeriodEnd
-                  ? `Cancels on ${new Date(subscription.currentPeriodEnd).toLocaleDateString()}`
-                  : `Renews on ${new Date(subscription.currentPeriodEnd).toLocaleDateString()}`}
+            {periodLine && (
+              <p className="text-sm text-gray-600 dark:text-gray-400" data-testid="plan-period">
+                {periodLine}
               </p>
             )}
           </CardContent>
-          {!isFreePlan && (
+          {(!isFreePlan || hasStoreSubscription) && (
             <CardFooter className="flex flex-wrap items-center gap-3">
               <Button
                 variant="outline"
@@ -329,7 +352,7 @@ function BillingPageContent() {
                 <ExternalLink className="mr-2 h-4 w-4" />
                 {isPortalLoading ? 'Opening...' : 'Update card'}
               </Button>
-              {subscription?.status === 'active' && !subscription.cancelAtPeriodEnd && (
+              {canCancel && (
                 <Button
                   variant="ghost"
                   onClick={() => setShowCancelConfirm(true)}
@@ -346,7 +369,36 @@ function BillingPageContent() {
         <PlanIncludesCard subscription={subscription} />
       </div>
 
-      {isFreePlan && !checkoutOpen && (
+      {isPaused && (
+        <Card data-testid="billing-subscription-paused">
+          <CardHeader>
+            <CardTitle>Your subscription is paused</CardTitle>
+            <CardDescription>
+              You are not charged while it is paused, and the account has the Free plan&apos;s
+              limits until it resumes. To resume your {paidPlanLabel} plan,{' '}
+              <Link href="/support" className="underline">
+                contact support
+              </Link>
+              . You can also cancel it here.
+            </CardDescription>
+          </CardHeader>
+        </Card>
+      )}
+
+      {isPastDue && (
+        <Card data-testid="billing-subscription-past-due">
+          <CardHeader>
+            <CardTitle>Your last payment did not go through</CardTitle>
+            <CardDescription>
+              {isFreePlan
+                ? `The account has the Free plan's limits until a payment goes through. Update your card to get your ${paidPlanLabel} plan back.`
+                : `Update your card to keep your ${paidPlanLabel} plan.`}
+            </CardDescription>
+          </CardHeader>
+        </Card>
+      )}
+
+      {isFreePlan && !checkoutOpen && !hasStoreSubscription && (
         <Card data-testid="billing-checkout-closed">
           <CardHeader>
             <CardTitle>Paid plans</CardTitle>
@@ -357,7 +409,11 @@ function BillingPageContent() {
         </Card>
       )}
 
-      {((isFreePlan && checkoutOpen && !isCheckoutUnsettled(checkoutReturn)) || canSwitch) && (
+      {((isFreePlan &&
+        checkoutOpen &&
+        !hasStoreSubscription &&
+        !isCheckoutUnsettled(checkoutReturn)) ||
+        canSwitch) && (
         <UpgradePlanPicker
           mode={isFreePlan ? 'checkout' : 'switch'}
           initialPlan={isFreePlan ? upgradePlan : paidPlan}
@@ -370,8 +426,8 @@ function BillingPageContent() {
         />
       )}
 
-      {isFreePlan && (
-        <Card>
+      {isFreePlan && !hasStoreSubscription && (
+        <Card data-testid="billing-coupon-card">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Gift className="h-5 w-5" />
@@ -434,11 +490,9 @@ function BillingPageContent() {
           <DialogHeader>
             <DialogTitle>Cancel your subscription?</DialogTitle>
             <DialogDescription>
-              You keep {PLAN_LABELS[subscription?.plan ?? 'free'] ?? 'your plan'} until
-              {subscription?.currentPeriodEnd
-                ? ` ${new Date(subscription.currentPeriodEnd).toLocaleDateString()}`
-                : ' the end of this billing period'}
-              . After that the account moves to the free plan and you are not charged again.
+              {isPaused
+                ? `Your paused subscription ends ${periodEndLabel ? `on ${periodEndLabel}` : 'at the end of this billing period'} and you are not charged again. The account stays on the free plan.`
+                : `You keep ${PLAN_LABELS[subscription?.plan ?? 'free'] ?? 'your plan'} until ${periodEndLabel ?? 'the end of this billing period'}. After that the account moves to the free plan and you are not charged again.`}
             </DialogDescription>
           </DialogHeader>
           <div className="flex justify-end gap-2 pt-4">

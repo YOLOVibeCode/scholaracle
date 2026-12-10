@@ -813,6 +813,94 @@ describe('Integrations API Routes', () => {
     });
   });
 
+  describe('POST /api/integrations/reconciliation/:id/create', () => {
+    const PENDING = 'slc_pending_student_reconciliation';
+
+    async function signedInUserId(): Promise<string> {
+      const user = await database
+        .collection('users')
+        .findOne({ email: 'integrations@example.com' });
+      return user!._id.toHexString();
+    }
+
+    async function addPending(userId: string, studentExternalId: string): Promise<string> {
+      const inserted = await database.collection(PENDING).insertOne({
+        userId,
+        studentExternalId,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+      return inserted.insertedId.toHexString();
+    }
+
+    beforeEach(async () => {
+      await database.collection(PENDING).deleteMany({});
+    });
+
+    it('creates the student when the plan has room', async () => {
+      const userId = await signedInUserId();
+      const pendingId = await addPending(userId, 'ext-first');
+
+      const res = await request(app)
+        .post(`/api/integrations/reconciliation/${pendingId}/create`)
+        .set('Authorization', `Bearer ${testToken}`)
+        .send({ name: 'First Kid' });
+
+      expect(res.status).toBe(201);
+      expect(res.body.student.name).toBe('First Kid');
+      expect(await database.collection('students').countDocuments({})).toBe(1);
+    });
+
+    it('refuses a student over the plan limit, as adding one by hand does', async () => {
+      const userId = await signedInUserId();
+      await database.collection('students').insertOne({
+        userId: new ObjectId(userId),
+        name: 'Existing Kid',
+        studentId: 'ext-existing',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+      const pendingId = await addPending(userId, 'ext-second');
+
+      const res = await request(app)
+        .post(`/api/integrations/reconciliation/${pendingId}/create`)
+        .set('Authorization', `Bearer ${testToken}`)
+        .send({ name: 'Second Kid' });
+
+      expect(res.status).toBe(403);
+      expect(res.body).toMatchObject({
+        success: false,
+        code: 'PLAN_LIMIT_REACHED',
+        currentPlan: 'free',
+        maxStudents: 1,
+        currentCount: 1,
+      });
+      expect(await database.collection('students').countDocuments({})).toBe(1);
+      const pending = await database.collection(PENDING).findOne({ _id: new ObjectId(pendingId) });
+      expect(pending!['linkedStudentId']).toBeUndefined();
+    });
+
+    it('still links to a student the account already has when the plan is full', async () => {
+      const userId = await signedInUserId();
+      const existing = await database.collection('students').insertOne({
+        userId: new ObjectId(userId),
+        name: 'Existing Kid',
+        studentId: 'ext-existing',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+      const pendingId = await addPending(userId, 'ext-second');
+
+      const res = await request(app)
+        .post(`/api/integrations/reconciliation/${pendingId}/link`)
+        .set('Authorization', `Bearer ${testToken}`)
+        .send({ studentId: existing.insertedId.toHexString() });
+
+      expect(res.status).toBe(200);
+      expect(res.body.linkedStudentId).toBe(existing.insertedId.toHexString());
+    });
+  });
+
   describe('GET /api/integrations/reconciliation/pending', () => {
     it('should return 401 without token', async () => {
       const res = await request(app).get('/api/integrations/reconciliation/pending');

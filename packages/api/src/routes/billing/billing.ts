@@ -96,6 +96,24 @@ interface ISubscriptionView {
   readonly cancelAtPeriodEnd: SubscriptionRecord['cancelAtPeriodEnd'];
   readonly trialEnd: SubscriptionRecord['trialEnd'];
   readonly canChangePlan: boolean;
+  readonly hasStoreSubscription: boolean;
+  readonly canCancel: boolean;
+}
+
+/** A subscription the store still holds: bought there and not ended. */
+function hasRunningStoreSubscription(subscription: SubscriptionRecord | null): boolean {
+  if (!subscription?.storeSubscriptionId) return false;
+  return RUNNING_STATUSES.has(subscription.status);
+}
+
+/**
+ * Whether the buyer can cancel from the billing page: a store subscription that is
+ * active, on a store trial or paused, and not already set to cancel. A past-due one is
+ * not offered here: cancelling at the period end would leave the unpaid bill being retried.
+ */
+function canCancelStoreSubscription(subscription: SubscriptionRecord | null): boolean {
+  if (!subscription?.storeSubscriptionId) return false;
+  return subscription.isActive() || subscription.status === 'paused';
 }
 
 function subscriptionView(subscription: SubscriptionRecord): ISubscriptionView {
@@ -116,6 +134,9 @@ function subscriptionView(subscription: SubscriptionRecord): ISubscriptionView {
     trialEnd: subscription.trialEnd,
     /** True only for a running paid store subscription (not a coupon trial or a past-due card). */
     canChangePlan: canChangeStorePlan(subscription),
+    /** True while the store holds a subscription for this buyer, paused and past-due ones included. */
+    hasStoreSubscription: hasRunningStoreSubscription(subscription),
+    canCancel: canCancelStoreSubscription(subscription) && subscription.cancelAtPeriodEnd !== true,
   };
 }
 
@@ -269,7 +290,7 @@ export function billingRouter(deps: IBillingRouterDeps): Router {
     }
 
     const existing = await subscriptionRepo.findByUserId(userId);
-    if (existing?.storeSubscriptionId && RUNNING_STATUSES.has(existing.status)) {
+    if (hasRunningStoreSubscription(existing)) {
       throw new ConflictError(
         'You already have a subscription. Manage it from the billing page instead of buying again.'
       );
@@ -341,10 +362,7 @@ export function billingRouter(deps: IBillingRouterDeps): Router {
 
     // Past-due customers need this page most: it is where they fix the card.
     const subscription = await subscriptionRepo.findByUserId(userId);
-    if (
-      subscription?.storeSubscriptionId &&
-      (subscription.isActive() || subscription.status === 'past_due')
-    ) {
+    if (subscription?.storeSubscriptionId && hasRunningStoreSubscription(subscription)) {
       const url = await deps.storeClient.updatePaymentMethod(
         subscription.storeSubscriptionId,
         billingUrl
@@ -497,7 +515,7 @@ export function billingRouter(deps: IBillingRouterDeps): Router {
     }
 
     const subscription = await subscriptionRepo.findByUserId(userId);
-    if (!subscription?.storeSubscriptionId || !subscription.isActive()) {
+    if (!subscription?.storeSubscriptionId || !canCancelStoreSubscription(subscription)) {
       throw new ConflictError('There is no paid subscription to cancel');
     }
 
@@ -507,14 +525,14 @@ export function billingRouter(deps: IBillingRouterDeps): Router {
       : subscription.currentPeriodEnd;
     await subscriptionRepo.update(userId, { cancelAtPeriodEnd: true, currentPeriodEnd });
 
+    // The whole view, as GET /subscription gives it: the page replaces what it holds with this.
     res.json({
       success: true,
       subscription: {
-        plan: subscription.plan,
-        status: subscription.status,
-        billingCycle: subscription.billingCycle,
+        ...subscriptionView(subscription),
         currentPeriodEnd,
         cancelAtPeriodEnd: true,
+        canCancel: false,
       },
     });
   }
@@ -539,6 +557,8 @@ export function billingRouter(deps: IBillingRouterDeps): Router {
           features: planFeaturesForApi(effectivePlan),
           featureLines: [...planFeatureLines(effectivePlan)],
           canChangePlan: false,
+          hasStoreSubscription: false,
+          canCancel: false,
         },
       });
       return;
@@ -576,6 +596,13 @@ export function billingRouter(deps: IBillingRouterDeps): Router {
     const existing = await subscriptionRepo.findByUserId(userId);
     if (existing && existing.effectivePlan() !== 'free') {
       throw new ConflictError('You already have an active subscription');
+    }
+    // A paused or lapsed store subscription has free limits and is still the store's:
+    // a coupon trial written over it would hide a subscription that can bill again.
+    if (hasRunningStoreSubscription(existing)) {
+      throw new ConflictError(
+        'You already have a subscription. Manage it from the billing page before using a coupon.'
+      );
     }
 
     const targetPlan: SubscriptionPlan = coupon.plan ?? plan ?? 'starter';

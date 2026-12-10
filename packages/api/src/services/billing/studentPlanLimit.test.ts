@@ -4,6 +4,7 @@ import type { ISlcDeltaOp } from '@scholaracle/contracts';
 import {
   assertIngestWithinStudentPlanLimit,
   countNewStudentsRequiredByIngestOps,
+  studentPlanLimitRefusal,
 } from './studentPlanLimit';
 
 describe('studentPlanLimit', () => {
@@ -24,6 +25,7 @@ describe('studentPlanLimit', () => {
 
   beforeEach(async () => {
     await database.collection('students').deleteMany({});
+    await database.collection('subscriptions').deleteMany({});
   });
 
   const assignmentOp = (studentExternalId: string): ISlcDeltaOp => ({
@@ -99,5 +101,104 @@ describe('studentPlanLimit', () => {
     expect(
       await countNewStudentsRequiredByIngestOps(database, coParent, [assignmentOp('own-kid')])
     ).toBe(1);
+  });
+
+  describe('studentPlanLimitRefusal', () => {
+    const FAR_FUTURE = new Date('2099-01-01T00:00:00Z');
+
+    async function addOwnedStudents(userId: string, count: number): Promise<void> {
+      const repo = new StudentRepository(database);
+      for (let i = 0; i < count; i += 1) {
+        await repo.create({ userId, name: `Kid ${i}`, studentId: `kid-${i}`, dataSources: [] });
+      }
+    }
+
+    async function setSubscription(userId: string, plan: string, status: string): Promise<void> {
+      const now = new Date();
+      await database.collection('subscriptions').insertOne({
+        userId,
+        plan,
+        status,
+        billingCycle: 'monthly',
+        currentPeriodStart: now,
+        currentPeriodEnd: FAR_FUTURE,
+        cancelAtPeriodEnd: false,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+
+    it('lets a free account add its first student', async () => {
+      const userId = new ObjectId().toHexString();
+
+      expect(await studentPlanLimitRefusal(database, userId)).toBeNull();
+    });
+
+    it('refuses a second student on the free plan and says why', async () => {
+      const userId = new ObjectId().toHexString();
+      await addOwnedStudents(userId, 1);
+
+      expect(await studentPlanLimitRefusal(database, userId)).toEqual({
+        success: false,
+        error: 'Your free plan allows up to 1 student. Upgrade to add more.',
+        code: 'PLAN_LIMIT_REACHED',
+        currentPlan: 'free',
+        maxStudents: 1,
+        currentCount: 1,
+      });
+    });
+
+    it('follows the paid plan: Family has room until its fifth student', async () => {
+      const userId = new ObjectId().toHexString();
+      await setSubscription(userId, 'family', 'active');
+      await addOwnedStudents(userId, 4);
+
+      expect(await studentPlanLimitRefusal(database, userId)).toBeNull();
+
+      await new StudentRepository(database).create({
+        userId,
+        name: 'Kid 4',
+        studentId: 'kid-4',
+        dataSources: [],
+      });
+      expect(await studentPlanLimitRefusal(database, userId)).toMatchObject({
+        currentPlan: 'family',
+        maxStudents: 5,
+        currentCount: 5,
+      });
+    });
+
+    it('gives a paused subscription the free limit', async () => {
+      const userId = new ObjectId().toHexString();
+      await setSubscription(userId, 'family', 'paused');
+      await addOwnedStudents(userId, 1);
+
+      expect(await studentPlanLimitRefusal(database, userId)).toMatchObject({
+        currentPlan: 'free',
+        maxStudents: 1,
+      });
+    });
+
+    it('does not count students shared with the account', async () => {
+      const coParent = new ObjectId().toHexString();
+      const owner = new ObjectId().toHexString();
+      await new StudentRepository(database).create({
+        userId: owner,
+        name: 'Shared Kid',
+        studentId: 'shared-kid',
+        dataSources: [],
+        sharedWith: [
+          {
+            userId: coParent,
+            email: 'co@example.com',
+            role: 'parent',
+            status: 'accepted',
+            invitedAt: new Date(),
+          },
+        ],
+      });
+
+      expect(await studentPlanLimitRefusal(database, coParent)).toBeNull();
+    });
   });
 });

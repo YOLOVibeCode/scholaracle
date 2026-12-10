@@ -140,6 +140,52 @@ export async function activateOrRenewSubscription(
 }
 
 /**
+ * Keeps a charge the store took while it still counts the subscription as past
+ * due. The payment is recorded once (by its store ref); the plan is not renewed
+ * and the paid period is not moved, because the store has not said it is paid up.
+ */
+export async function recordPastDuePayment(
+  deps: IBillingEntitlementDeps,
+  params: {
+    readonly userId: string;
+    readonly amountCents: number;
+    readonly currency: string;
+    readonly paymentId?: string;
+    readonly orderId?: string;
+    readonly storeSubscriptionId?: string;
+    readonly currentPeriodEnd?: Date;
+    readonly receiptUrl?: string;
+    readonly description: string;
+  }
+): Promise<void> {
+  const paymentRepo = new PaymentRepository(deps.database);
+  if (params.paymentId && params.amountCents > 0) {
+    const isRecorded = (await paymentRepo.findByStorePaymentId(params.paymentId)) !== null;
+    if (!isRecorded) {
+      await paymentRepo.create({
+        userId: params.userId,
+        amount: params.amountCents,
+        currency: params.currency,
+        status: 'succeeded',
+        paymentMethod: 'card',
+        storePaymentId: params.paymentId,
+        ...(params.orderId ? { storeOrderId: params.orderId } : {}),
+        ...(params.storeSubscriptionId ? { storeSubscriptionId: params.storeSubscriptionId } : {}),
+        ...(params.receiptUrl ? { receiptUrl: params.receiptUrl } : {}),
+        description: params.description,
+      });
+    } else if (params.receiptUrl) {
+      await paymentRepo.setReceiptUrlIfMissing(params.paymentId, params.receiptUrl);
+    }
+  }
+  await syncStoreSubscriptionState(deps, params.userId, {
+    ...(params.storeSubscriptionId ? { storeSubscriptionId: params.storeSubscriptionId } : {}),
+    status: 'past_due',
+    ...(params.currentPeriodEnd ? { currentPeriodEnd: params.currentPeriodEnd } : {}),
+  });
+}
+
+/**
  * Revokes or marks the subscription inactive after a cancel, a failed payment,
  * a pause or a lost dispute. When the store cancels a subscription this app has
  * no row for yet (events out of order), a cancelled row keyed by the store ref
