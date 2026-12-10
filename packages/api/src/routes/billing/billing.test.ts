@@ -90,9 +90,21 @@ const {
   __mockUserUpdateSubscription: jest.Mock;
 };
 
+/** What the store answers for a buyer it holds nothing for. */
+const holdsNothing = { active: false, status: null, planKey: null, subscriptionRef: null };
+
+/** What the store answers once a payment reached it. */
+const holdsFamily = {
+  active: true,
+  status: 'active',
+  planKey: 'family-monthly',
+  subscriptionRef: 'ns_sub_new',
+};
+
 function createMockStoreClient(): jest.Mocked<INoctusoftStoreClient> {
   return {
     createCheckout: jest.fn(),
+    getEntitlements: jest.fn().mockResolvedValue(holdsNothing),
     cancelSubscription: jest.fn(),
     updatePaymentMethod: jest.fn(),
     changePlan: jest.fn(),
@@ -134,6 +146,8 @@ describe('Billing Routes', () => {
       billingRouter({
         database: {} as unknown as import('mongodb').Db,
         storeClient: mockStoreClient,
+        webBaseUrl: 'https://scholarmancy.com/',
+        returnOrigins: ['https://web-uat.scholarmancy.com', 'https://scholarmancy.com'],
       })
     );
     app.use(createErrorHandler());
@@ -156,26 +170,57 @@ describe('Billing Routes', () => {
       expect(res.body.url).toBe('https://store.noctusoft.com/checkout/example');
     });
 
-    it('should default to starter plan if not provided', async () => {
+    it('names the plan and cycle the buyer chose', async () => {
       mockStoreClient.createCheckout.mockResolvedValue({
-        url: 'https://store.noctusoft.com/checkout/example',
-        sessionId: 'order_123',
+        url: 'https://store.noctusoft.com/buy/scholarmancy/family-annual',
+        sessionId: 'buy:abc',
       });
 
-      const res = await request(app).post('/api/billing/checkout').send({}).expect(200);
+      await request(app)
+        .post('/api/billing/checkout')
+        .send({ plan: 'family', billingCycle: 'annual' })
+        .expect(200);
 
       expect(mockStoreClient.createCheckout).toHaveBeenCalledWith(
         expect.objectContaining({
-          plan: 'starter',
-          billingCycle: 'monthly',
+          userId: 'user-1',
+          email: 'test@example.com',
+          plan: 'family',
+          billingCycle: 'annual',
         })
       );
-      expect(res.body.success).toBe(true);
     });
 
-    it('sends the buyer back to the billing page after the store checkout', async () => {
+    it('bills monthly when the request names no cycle', async () => {
       mockStoreClient.createCheckout.mockResolvedValue({
-        url: 'https://store.noctusoft.com/buy/scholarmancy/NOCTU-SCHOLARMANCY-STARTER-MONTHLY',
+        url: 'https://store.example/buy',
+        sessionId: 'buy:1',
+      });
+
+      await request(app).post('/api/billing/checkout').send({ plan: 'premium' }).expect(200);
+
+      expect(mockStoreClient.createCheckout).toHaveBeenCalledWith(
+        expect.objectContaining({ plan: 'premium', billingCycle: 'monthly' })
+      );
+    });
+
+    it.each([
+      ['no plan', {}],
+      ['a plan that does not exist', { plan: 'platinum' }],
+      ['the free plan', { plan: 'free' }],
+      ['enterprise, which is arranged by hand', { plan: 'enterprise' }],
+      ['a cycle that is neither monthly nor annual', { plan: 'starter', billingCycle: 'weekly' }],
+    ])('refuses %s and mints no link', async (_label, body) => {
+      const res = await request(app).post('/api/billing/checkout').send(body);
+
+      expect(res.status).toBe(400);
+      expect(mockStoreClient.getEntitlements).not.toHaveBeenCalled();
+      expect(mockStoreClient.createCheckout).not.toHaveBeenCalled();
+    });
+
+    it("returns the buyer to this site's billing page, one address for paid and not paid", async () => {
+      mockStoreClient.createCheckout.mockResolvedValue({
+        url: 'https://store.example/buy',
         sessionId: 'buy:abc',
       });
 
@@ -185,12 +230,146 @@ describe('Billing Routes', () => {
         .send({ plan: 'starter', billingCycle: 'monthly' })
         .expect(200);
 
+      const [params] = mockStoreClient.createCheckout.mock.calls[0] ?? [];
+      expect(params).toMatchObject({
+        returnUrl: 'https://web-uat.scholarmancy.com/dashboard/billing?checkout=return',
+      });
+      expect(params).not.toHaveProperty('successUrl');
+      expect(params).not.toHaveProperty('cancelUrl');
+    });
+
+    it('ignores a return address the caller names', async () => {
+      mockStoreClient.createCheckout.mockResolvedValue({
+        url: 'https://store.example/buy',
+        sessionId: 'buy:abc',
+      });
+
+      await request(app)
+        .post('/api/billing/checkout')
+        .set('Origin', 'https://web-uat.scholarmancy.com')
+        .send({
+          plan: 'starter',
+          successUrl: 'https://elsewhere.example/thanks',
+          cancelUrl: 'https://elsewhere.example/back',
+          returnUrl: 'https://elsewhere.example/return',
+        })
+        .expect(200);
+
       expect(mockStoreClient.createCheckout).toHaveBeenCalledWith(
         expect.objectContaining({
-          successUrl: 'https://web-uat.scholarmancy.com/dashboard/billing?checkout=success',
-          cancelUrl: 'https://web-uat.scholarmancy.com/dashboard/billing?checkout=cancelled',
+          returnUrl: 'https://web-uat.scholarmancy.com/dashboard/billing?checkout=return',
         })
       );
+    });
+
+    it("returns to the configured web app when the Origin is not one of this server's", async () => {
+      mockStoreClient.createCheckout.mockResolvedValue({
+        url: 'https://store.example/buy',
+        sessionId: 'buy:abc',
+      });
+
+      await request(app)
+        .post('/api/billing/checkout')
+        .set('Origin', 'https://elsewhere.example')
+        .send({ plan: 'starter' })
+        .expect(200);
+
+      expect(mockStoreClient.createCheckout).toHaveBeenCalledWith(
+        expect.objectContaining({
+          returnUrl: 'https://scholarmancy.com/dashboard/billing?checkout=return',
+        })
+      );
+    });
+
+    it('refuses a second checkout when the store already holds a payment this server has not recorded', async () => {
+      mockFindByUserId.mockResolvedValue(null);
+      mockStoreClient.getEntitlements.mockResolvedValue(holdsFamily);
+
+      const res = await request(app)
+        .post('/api/billing/checkout')
+        .send({ plan: 'family', billingCycle: 'monthly' });
+
+      expect(res.status).toBe(409);
+      expect(res.body).toMatchObject({ success: false, code: 'CHECKOUT_ALREADY_PAID' });
+      expect(mockStoreClient.getEntitlements).toHaveBeenCalledWith('user-1');
+      expect(mockStoreClient.createCheckout).not.toHaveBeenCalled();
+    });
+
+    it('mints no link when the store cannot be asked, and hides the store text', async () => {
+      mockFindByUserId.mockResolvedValue(null);
+      mockStoreClient.getEntitlements.mockRejectedValue(
+        new ExternalServiceError('Store 503 UPSTREAM: provider said no', { status: 503 })
+      );
+
+      const res = await request(app)
+        .post('/api/billing/checkout')
+        .send({ plan: 'family', billingCycle: 'monthly' });
+
+      expect(res.status).toBe(502);
+      expect(res.body).toMatchObject({ success: false, code: 'CHECKOUT_UNAVAILABLE' });
+      expect(JSON.stringify(res.body)).not.toContain('provider said no');
+      expect(mockStoreClient.createCheckout).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('GET /api/billing/checkout/status', () => {
+    it('is active once this server has recorded the running subscription, without asking the store', async () => {
+      mockFindByUserId.mockResolvedValue(paidSubscription);
+
+      const res = await request(app).get('/api/billing/checkout/status').expect(200);
+
+      expect(res.body).toEqual({ success: true, state: 'active' });
+      expect(mockStoreClient.getEntitlements).not.toHaveBeenCalled();
+    });
+
+    it('is confirming while the store holds a payment whose event has not arrived', async () => {
+      mockFindByUserId.mockResolvedValue(null);
+      mockStoreClient.getEntitlements.mockResolvedValue(holdsFamily);
+
+      const res = await request(app).get('/api/billing/checkout/status').expect(200);
+
+      expect(res.body).toEqual({ success: true, state: 'confirming' });
+    });
+
+    it('is none for a buyer who backed out: the return address alone proves nothing', async () => {
+      mockFindByUserId.mockResolvedValue(null);
+
+      const res = await request(app).get('/api/billing/checkout/status').expect(200);
+
+      expect(res.body).toEqual({ success: true, state: 'none' });
+    });
+
+    it('does not count a coupon trial or an ended subscription as a purchase', async () => {
+      mockFindByUserId.mockResolvedValue({
+        ...paidSubscription,
+        status: 'trialing',
+        storeSubscriptionId: undefined,
+      });
+      await expect(
+        request(app)
+          .get('/api/billing/checkout/status')
+          .then((r) => r.body.state)
+      ).resolves.toBe('none');
+
+      mockFindByUserId.mockResolvedValue({
+        ...paidSubscription,
+        status: 'cancelled',
+        isActive: () => false,
+      });
+      await expect(
+        request(app)
+          .get('/api/billing/checkout/status')
+          .then((r) => r.body.state)
+      ).resolves.toBe('none');
+    });
+
+    it('is unknown when the store cannot be asked', async () => {
+      mockFindByUserId.mockResolvedValue(null);
+      mockStoreClient.getEntitlements.mockRejectedValue(new ExternalServiceError('Store down'));
+
+      const res = await request(app).get('/api/billing/checkout/status').expect(200);
+
+      expect(res.body).toEqual({ success: true, state: 'unknown' });
     });
   });
 
@@ -295,7 +474,7 @@ describe('Billing Routes', () => {
         .expect(200);
 
       expect(mockStoreClient.changePlan).toHaveBeenCalledWith('ns_sub_1', {
-        plan: 'NOCTU-SCHOLARMANCY-PREMIUM-ANNUAL',
+        plan: 'premium-annual',
       });
       expect(mockUpdateSubscription).toHaveBeenCalledWith(
         'user-1',
@@ -380,7 +559,7 @@ describe('Billing Routes', () => {
         .expect(200);
 
       expect(mockStoreClient.changePlan).toHaveBeenCalledWith('ns_sub_1', {
-        plan: 'NOCTU-SCHOLARMANCY-PREMIUM-MONTHLY',
+        plan: 'premium-monthly',
       });
       expect(mockUpdateSubscription).toHaveBeenCalledWith(
         'user-1',
@@ -672,7 +851,7 @@ describe('Billing Routes', () => {
 
       expect(mockStoreClient.createCheckout).toHaveBeenCalledWith(
         expect.objectContaining({
-          successUrl: 'https://scholarmancy.com/dashboard/billing?checkout=success',
+          returnUrl: 'https://scholarmancy.com/dashboard/billing?checkout=return',
         })
       );
     });

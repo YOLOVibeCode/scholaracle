@@ -1,4 +1,5 @@
 import { ExternalServiceError } from '@scholaracle/contracts';
+import { createHmac } from 'node:crypto';
 import { NoctusoftStoreClient } from './NoctusoftStoreClient';
 
 describe('NoctusoftStoreClient', () => {
@@ -25,7 +26,7 @@ describe('NoctusoftStoreClient', () => {
     return { url, init };
   }
 
-  it('mints a signed /buy/:store/:code URL for the plan SKU', async () => {
+  it('mints a signed /buy/:store/:key URL that names the plan by its catalog key', async () => {
     const fetchMock = jest.fn();
     const client = new NoctusoftStoreClient(config, fetchMock);
     const result = await client.createCheckout({
@@ -33,17 +34,101 @@ describe('NoctusoftStoreClient', () => {
       email: 'parent@example.com',
       plan: 'starter',
       billingCycle: 'monthly',
-      successUrl: 'https://app/success',
-      cancelUrl: 'https://app/cancel',
+      returnUrl: 'https://app.example/dashboard/billing?checkout=return',
     });
 
     expect(result.url).toMatch(
-      /^https:\/\/store\.noctusoft\.com\/buy\/scholarmancy\/NOCTU-SCHOLARMANCY-STARTER-MONTHLY\?/
+      /^https:\/\/store\.noctusoft\.com\/buy\/scholarmancy\/starter-monthly\?/
+    );
+    expect(new URL(result.url).searchParams.get('return')).toBe(
+      'https://app.example/dashboard/billing?checkout=return'
     );
     expect(result.url).toContain('user=user-1');
     expect(result.url).toContain('sig=');
     expect(result.sessionId).toMatch(/^buy:/);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('signs the link the way the store checks it', async () => {
+    const client = new NoctusoftStoreClient(
+      { ...config, storeAlias: 'scholarmancy-uat' },
+      jest.fn()
+    );
+    const result = await client.createCheckout({
+      userId: 'user-1',
+      email: 'parent@example.com',
+      plan: 'family',
+      billingCycle: 'annual',
+      returnUrl: 'https://app.example/dashboard/billing?checkout=return',
+    });
+
+    // store/buy-link.js verifyBuyLink: the store and item come from the path, the rest from the query.
+    const link = new URL(result.url);
+    const [, , store, code] = link.pathname.split('/');
+    const q = link.searchParams;
+    const mac = [
+      'buy-link-v1',
+      decodeURIComponent(store ?? ''),
+      decodeURIComponent(code ?? ''),
+      q.get('user'),
+      q.get('email'),
+      q.get('return'),
+      Number(q.get('qty')),
+      Number(q.get('exp')),
+      q.get('nonce'),
+    ].join('|');
+    expect(store).toBe('scholarmancy-uat');
+    expect(code).toBe('family-annual');
+    expect(q.get('sig')).toBe(createHmac('sha256', config.webhookSecret).update(mac).digest('hex'));
+  });
+
+  it('reads what the store holds for a buyer', async () => {
+    const fetchMock = jest.fn().mockResolvedValue(
+      jsonResponse(200, {
+        userId: 'user 1',
+        plan: 'family-monthly',
+        active: true,
+        until: '2027-01-10T00:00:00.000Z',
+        subscription: { ref: 'ns_sub_9', status: 'active', planKey: 'family-monthly' },
+      })
+    );
+    const client = new NoctusoftStoreClient(config, fetchMock);
+
+    const result = await client.getEntitlements('user 1');
+
+    const { url, init } = lastCall(fetchMock);
+    expect(url).toBe('https://store.noctusoft.com/entitlements?userId=user%201');
+    expect(init.method).toBe('GET');
+    expect(init.body).toBeUndefined();
+    expect(init.headers).toEqual(
+      expect.objectContaining({
+        'X-Api-Key': 'nsk_test_billing',
+        'X-Test-Store': 'scholarmancy',
+        'X-Store-Mode': 'test',
+      })
+    );
+    expect(result).toEqual({
+      active: true,
+      status: 'active',
+      planKey: 'family-monthly',
+      subscriptionRef: 'ns_sub_9',
+    });
+  });
+
+  it('reads a buyer who owns nothing as not active', async () => {
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValue(
+        jsonResponse(200, { userId: 'user-1', plan: null, active: false, subscription: null })
+      );
+    const client = new NoctusoftStoreClient(config, fetchMock);
+
+    await expect(client.getEntitlements('user-1')).resolves.toEqual({
+      active: false,
+      status: null,
+      planKey: null,
+      subscriptionRef: null,
+    });
   });
 
   it('cancels a subscription at period end with the product key and store headers', async () => {

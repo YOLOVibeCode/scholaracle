@@ -113,12 +113,59 @@ describe('billingApi', () => {
       expect(result).toBe('https://store.noctusoft.com/checkout/example');
     });
 
-    it('returns null when the request fails', async () => {
-      fetchSpy.mockRejectedValue(new Error('Checkout failed'));
+    it('throws the reason the API gives, so the page can say why', async () => {
+      fetchSpy.mockResolvedValue(
+        fakeResponse(
+          {
+            success: false,
+            error: 'Your payment went through and your plan is being activated.',
+            code: 'CHECKOUT_ALREADY_PAID',
+          },
+          409
+        )
+      );
 
-      const result = await billingApi.createCheckout('starter', 'monthly');
+      await expect(billingApi.createCheckout('starter', 'monthly')).rejects.toMatchObject({
+        message: 'Your payment went through and your plan is being activated.',
+        status: 409,
+        code: 'CHECKOUT_ALREADY_PAID',
+      });
+    });
 
-      expect(result).toBeNull();
+    it('throws when the server cannot be reached', async () => {
+      fetchSpy.mockRejectedValue(new Error('socket hang up'));
+
+      await expect(billingApi.createCheckout('starter', 'monthly')).rejects.toThrow();
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // getCheckoutState
+  // -------------------------------------------------------------------------
+
+  describe('getCheckoutState', () => {
+    it('GETs /billing/checkout/status and returns the state', async () => {
+      fetchSpy.mockResolvedValue(fakeResponse({ success: true, state: 'confirming' }));
+
+      const result = await billingApi.getCheckoutState();
+
+      expect(fetchSpy).toHaveBeenCalledWith(
+        `${BASE}/billing/checkout/status`,
+        expect.objectContaining({ method: 'GET' })
+      );
+      expect(result).toBe('confirming');
+    });
+
+    it('reads a failure as unknown, never as not paid', async () => {
+      fetchSpy.mockRejectedValue(new Error('offline'));
+
+      await expect(billingApi.getCheckoutState()).resolves.toBe('unknown');
+    });
+
+    it('reads a state it does not know as unknown', async () => {
+      fetchSpy.mockResolvedValue(fakeResponse({ success: true, state: 'refunded' }));
+
+      await expect(billingApi.getCheckoutState()).resolves.toBe('unknown');
     });
   });
 

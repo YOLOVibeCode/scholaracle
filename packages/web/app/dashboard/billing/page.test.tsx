@@ -1,5 +1,6 @@
 /**
- * Billing page: plan overview layout and the paid plan switch flow.
+ * Billing page: plan overview layout, the paid plan switch flow, and a buyer's return
+ * from the store.
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
@@ -9,21 +10,32 @@ import { billingApi } from '@/lib/api/billing';
 import { ApiClientError } from '@/lib/api/client';
 
 jest.mock('@/lib/api/billing');
+/** The page's query string; a test sets `checkout` to stand for a return from the store. */
+let mockQuery: Record<string, string> = {};
 jest.mock('next/navigation', () => ({
   useSearchParams: () => ({
-    get: () => null,
+    get: (key: string) => mockQuery[key] ?? null,
     toString: () => '',
   }),
 }));
 jest.mock('@/components/billing/UpgradePlanPicker', () => ({
   UpgradePlanPicker: ({
     mode,
+    onCheckout,
     onSwitchRequest,
   }: {
     mode: string;
+    onCheckout?: (plan: string, cycle: string) => void;
     onSwitchRequest?: (plan: string, cycle: string) => void;
   }) => (
     <div data-testid="upgrade-plan-picker-mock" data-mode={mode}>
+      <button
+        type="button"
+        data-testid="mock-checkout"
+        onClick={() => onCheckout?.('family', 'monthly')}
+      >
+        buy
+      </button>
       <button
         type="button"
         data-testid="mock-request-switch"
@@ -258,5 +270,115 @@ describe('BillingPage plan switch flow', () => {
     fireEvent.click(screen.getByTestId('mock-request-switch'));
 
     expect(screen.getByTestId('mock-dialog-error')).toHaveTextContent('');
+  });
+});
+
+describe('BillingPage checkout', () => {
+  const freePlan = { plan: 'free', status: 'active', effectivePlan: 'free' };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockQuery = {};
+    (billingApi.getInvoices as jest.Mock).mockResolvedValue([]);
+    mockSubscription(freePlan);
+  });
+
+  it('shows the reason the API gives when a checkout cannot start', async () => {
+    (billingApi.createCheckout as jest.Mock).mockRejectedValue(
+      new ApiClientError(
+        'Your payment went through and your plan is being activated. You do not need to buy again.',
+        409,
+        'CHECKOUT_ALREADY_PAID'
+      )
+    );
+    render(<BillingPage />);
+    fireEvent.click(await screen.findByTestId('mock-checkout'));
+
+    expect(await screen.findByTestId('billing-toast')).toHaveTextContent(
+      'You do not need to buy again.'
+    );
+    expect(billingApi.createCheckout).toHaveBeenCalledWith('family', 'monthly');
+  });
+
+  it('falls back to a plain message for a failure with no reason', async () => {
+    (billingApi.createCheckout as jest.Mock).mockRejectedValue(new Error('socket hang up'));
+    render(<BillingPage />);
+    fireEvent.click(await screen.findByTestId('mock-checkout'));
+
+    expect(await screen.findByTestId('billing-toast')).toHaveTextContent(
+      'Failed to start checkout'
+    );
+  });
+});
+
+describe('BillingPage return from the store', () => {
+  const freePlan = { plan: 'free', status: 'active', effectivePlan: 'free' };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockQuery = { checkout: 'return' };
+    window.history.replaceState(null, '', '/dashboard/billing?checkout=return');
+    (billingApi.getInvoices as jest.Mock).mockResolvedValue([]);
+    mockSubscription(freePlan);
+  });
+
+  afterEach(() => {
+    mockQuery = {};
+  });
+
+  it('asks nothing and shows no notice for a visitor who did not come from a checkout', async () => {
+    mockQuery = {};
+    render(<BillingPage />);
+
+    await screen.findByTestId('upgrade-plan-picker-mock');
+    expect(screen.queryByTestId('checkout-return')).not.toBeInTheDocument();
+    expect(billingApi.getCheckoutState).not.toHaveBeenCalled();
+  });
+
+  it('says the payment was received and offers no second purchase while the plan is turned on', async () => {
+    (billingApi.getCheckoutState as jest.Mock).mockResolvedValue('confirming');
+    render(<BillingPage />);
+
+    const notice = await screen.findByTestId('checkout-return');
+    await waitFor(() => expect(notice).toHaveAttribute('data-phase', 'confirming'));
+    expect(notice).toHaveTextContent('Payment received');
+    expect(screen.getByTestId('current-plan')).toHaveTextContent('Free');
+    expect(screen.queryByTestId('upgrade-plan-picker-mock')).not.toBeInTheDocument();
+  });
+
+  it('offers no purchase while it is still checking', async () => {
+    (billingApi.getCheckoutState as jest.Mock).mockReturnValue(new Promise(() => undefined));
+    render(<BillingPage />);
+
+    const notice = await screen.findByTestId('checkout-return');
+    expect(notice).toHaveAttribute('data-phase', 'checking');
+    await waitFor(() => expect(screen.getByTestId('current-plan')).toBeInTheDocument());
+    expect(screen.queryByTestId('upgrade-plan-picker-mock')).not.toBeInTheDocument();
+  });
+
+  it('shows the new plan, says so, and drops the return marker once the plan is on', async () => {
+    (billingApi.getCheckoutState as jest.Mock).mockResolvedValue('active');
+    (billingApi.getSubscription as jest.Mock)
+      .mockResolvedValueOnce(freePlan)
+      .mockResolvedValue(familySubscription);
+    render(<BillingPage />);
+
+    await waitFor(() => expect(screen.getByTestId('current-plan')).toHaveTextContent('Family'));
+    expect(screen.getByTestId('billing-toast')).toHaveTextContent(
+      'Payment received. Your Family plan is active.'
+    );
+    expect(screen.queryByTestId('checkout-return')).not.toBeInTheDocument();
+    expect(window.location.search).toBe('');
+    expect(screen.getByTestId('upgrade-plan-picker-mock')).toHaveAttribute('data-mode', 'switch');
+  });
+
+  it('treats an older ?checkout=success link the same way: the address proves nothing', async () => {
+    mockQuery = { checkout: 'success' };
+    (billingApi.getCheckoutState as jest.Mock).mockResolvedValue('confirming');
+    render(<BillingPage />);
+
+    const notice = await screen.findByTestId('checkout-return');
+    await waitFor(() => expect(notice).toHaveAttribute('data-phase', 'confirming'));
+    expect(screen.getByTestId('current-plan')).toHaveTextContent('Free');
   });
 });
