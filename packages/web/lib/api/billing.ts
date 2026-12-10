@@ -62,6 +62,20 @@ interface ISubscriptionResponse {
 
 interface IChangePlanResponse extends ISubscriptionResponse, IChangePlanResult {}
 
+/**
+ * Where a buyer who came back from the store stands (GET /billing/checkout/status):
+ * `active` the plan is on, `confirming` the store has the payment and the plan is being
+ * turned on, `none` no payment has come through, `unknown` it could not be checked.
+ */
+export type CheckoutState = 'active' | 'confirming' | 'none' | 'unknown';
+
+const CHECKOUT_STATES: readonly CheckoutState[] = ['active', 'confirming', 'none', 'unknown'];
+
+interface ICheckoutStateResponse {
+  readonly success: boolean;
+  readonly state: CheckoutState;
+}
+
 interface IInvoicesResponse {
   readonly success: boolean;
   readonly invoices: IInvoice[];
@@ -85,14 +99,15 @@ export const billingApi = {
   },
 
   /**
-   * Create a store checkout session and return its URL.
-   * @param plan - Subscription plan (starter, premium, family, enterprise)
+   * Start a store checkout and return the address of its payment page. Throws on
+   * failure so the page can say why (already paid, store unavailable).
+   * @param plan - Subscription plan (starter, premium, family)
    * @param billingCycle - monthly or annual
    */
   async createCheckout(
     plan: string,
     billingCycle: 'monthly' | 'annual' = 'monthly'
-  ): Promise<string | null> {
+  ): Promise<string> {
     try {
       const res = await apiClient.post<ICheckoutResponse>('/billing/checkout', {
         plan,
@@ -101,7 +116,21 @@ export const billingApi = {
       return res.url;
     } catch (error) {
       console.error('Failed to create checkout:', error);
-      return null;
+      throw error;
+    }
+  },
+
+  /**
+   * Where a buyer who came back from the store stands. The store returns a buyer who
+   * paid and one who backed out to the same address, so the page asks. Any failure
+   * reads as `unknown`, never as "not paid".
+   */
+  async getCheckoutState(): Promise<CheckoutState> {
+    try {
+      const res = await apiClient.get<ICheckoutStateResponse>('/billing/checkout/status');
+      return CHECKOUT_STATES.includes(res.state) ? res.state : 'unknown';
+    } catch {
+      return 'unknown';
     }
   },
 

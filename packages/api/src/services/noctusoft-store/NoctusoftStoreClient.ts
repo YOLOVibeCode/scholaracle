@@ -10,8 +10,22 @@ export interface ICreateNoctusoftCheckoutParams {
   readonly email: string;
   readonly plan: SubscriptionPlan;
   readonly billingCycle: BillingCycle;
-  readonly successUrl: string;
-  readonly cancelUrl: string;
+  /**
+   * The one page the store sends the buyer back to, paid or not: a buy link carries no
+   * separate address for a buyer who backs out. So the address proves nothing about payment.
+   */
+  readonly returnUrl: string;
+}
+
+/** What the store holds for one buyer in this store row and mode (GET /entitlements). */
+export interface IStoreEntitlements {
+  /** True while the store holds a subscription for the buyer that has not ended. */
+  readonly active: boolean;
+  /** The store's subscription state (`active`, `trialing`, `past_due`, …), or null. */
+  readonly status: string | null;
+  /** The catalog key of the plan the buyer holds (`family-monthly`), or null. */
+  readonly planKey: string | null;
+  readonly subscriptionRef: string | null;
 }
 
 export interface IStoreCancelResult {
@@ -55,6 +69,11 @@ export interface IStoreChangePlanResult {
 
 export interface INoctusoftStoreClient {
   createCheckout(params: ICreateNoctusoftCheckoutParams): Promise<INoctusoftStoreCheckoutResult>;
+  /**
+   * What the store holds for this buyer. The store learns of a payment before its event
+   * reaches this server, so this answers "did they pay?" in the gap between the two.
+   */
+  getEntitlements(userId: string): Promise<IStoreEntitlements>;
   /** Cancels at the end of the paid period; the store sends subscription.canceled then. */
   cancelSubscription(subscriptionRef: string): Promise<IStoreCancelResult>;
   /** The store-hosted page where the buyer replaces their card. */
@@ -136,7 +155,7 @@ export class NoctusoftStoreClient implements INoctusoftStoreClient {
         code: sku,
         user: params.userId,
         email: params.email,
-        returnUrl: params.successUrl,
+        returnUrl: params.returnUrl,
         baseUrl: this._config.baseUrl,
       });
       return { url: link.url, sessionId: link.sessionId };
@@ -144,6 +163,25 @@ export class NoctusoftStoreClient implements INoctusoftStoreClient {
       const detail = err instanceof Error ? err.message : String(err);
       throw new ExternalServiceError(`Store checkout failed: ${detail}`);
     }
+  }
+
+  public async getEntitlements(userId: string): Promise<IStoreEntitlements> {
+    const body = await this._request<{
+      active?: boolean;
+      plan?: string | null;
+      subscription?: {
+        ref?: string | null;
+        status?: string | null;
+        planKey?: string | null;
+      } | null;
+    }>('GET', `/entitlements?userId=${encodeURIComponent(userId)}`);
+    const subscription = body.subscription ?? null;
+    return {
+      active: body.active === true,
+      status: subscription?.status ?? null,
+      planKey: subscription?.planKey ?? body.plan ?? null,
+      subscriptionRef: subscription?.ref ?? null,
+    };
   }
 
   public async cancelSubscription(subscriptionRef: string): Promise<IStoreCancelResult> {
@@ -206,19 +244,27 @@ export class NoctusoftStoreClient implements INoctusoftStoreClient {
     return { refundRef: body.refundRef, status: body.status, amountCents: body.amountCents };
   }
 
-  private async _post<T>(path: string, payload: Record<string, unknown>): Promise<T> {
+  private _post<T>(path: string, payload: Record<string, unknown>): Promise<T> {
+    return this._request<T>('POST', path, payload);
+  }
+
+  private async _request<T>(
+    method: 'GET' | 'POST',
+    path: string,
+    payload?: Record<string, unknown>
+  ): Promise<T> {
     const url = `${this._config.baseUrl.replace(/\/$/, '')}${path}`;
     let res: Response;
     try {
       res = await this._fetch(url, {
-        method: 'POST',
+        method,
         headers: {
-          'Content-Type': 'application/json',
+          ...(payload ? { 'Content-Type': 'application/json' } : {}),
           'X-Api-Key': this._config.apiKey,
           'X-Test-Store': this._config.storeAlias,
           'X-Store-Mode': this._config.storeMode,
         },
-        body: JSON.stringify(payload),
+        ...(payload ? { body: JSON.stringify(payload) } : {}),
       });
     } catch (err) {
       const detail = err instanceof Error ? err.message : String(err);

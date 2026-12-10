@@ -111,3 +111,5 @@ push → dev auto-deploys instantly → CI Gate + dev-commit-verification + Play
 - `companionDevSeed.generated.ts` is generated (metro locally, ensure-script in CI) — never commit it, never import it without the ensure-script path.
 - Grades course ids are merged 12-char hashes; action-board ids are raw — **never join grades↔action-board on courseExternalId**; only `assignmentExternalId` is raw in both.
 - pnpm version comes from `packageManager` in root package.json only — never pin it in workflows or Dockerfiles independently.
+- **Store: name a plan by its catalog key (`starter-monthly`), never by an item code.** Each store row has its own codes (the test site's row differs from production's), and every row shares the keys. `resolveStoreSku` returns the key.
+- **Store: the return address proves nothing.** The store sends a buyer who paid and one who backed out to the same page. Never grant or announce a plan from `?checkout=…`; the page asks `GET /api/billing/checkout/status`, which asks the store.

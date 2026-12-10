@@ -42,6 +42,7 @@ describe('Admin mutation audit sweep', () => {
 
     const storeClient: jest.Mocked<INoctusoftStoreClient> = {
       createCheckout: jest.fn(),
+      getEntitlements: jest.fn(),
       cancelSubscription: jest.fn(),
       updatePaymentMethod: jest.fn(),
       changePlan: jest.fn(),
