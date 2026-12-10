@@ -6,7 +6,7 @@
 import '@testing-library/jest-dom';
 import { act, render, screen } from '@testing-library/react';
 import MagicPage from './page';
-import { APP_DOWNLOADS } from '@/lib/app-downloads';
+import { appDownloads } from '@/lib/app-downloads';
 
 const replace = jest.fn();
 let params: Record<string, string> = {};
@@ -129,18 +129,35 @@ describe('MagicPage', () => {
     });
   });
 
-  it('on an iPhone without the app, offers the download that exists today', () => {
+  it('on an iPhone on the real site, offers the web sign-in and no test download', () => {
     setUserAgent(IPHONE);
     renderAndWaitForFallback();
 
-    expect(screen.getByTestId('link-magic-get-app')).toHaveAttribute(
-      'href',
-      APP_DOWNLOADS.ios?.url
-    );
+    expect(screen.queryByTestId('link-magic-get-app')).toBeNull();
+    expect(allHrefs().filter((href) => href.includes('testflight.apple.com'))).toEqual([]);
     expect(screen.getByTestId('link-magic-continue-web')).toHaveAttribute(
       'href',
       '/login?magic=tok-123'
     );
+  });
+
+  it('on an iPhone on the test site, offers the test version', () => {
+    process.env['NEXT_PUBLIC_APP_LANE'] = 'tester';
+    try {
+      setUserAgent(IPHONE);
+      renderAndWaitForFallback();
+
+      expect(screen.getByTestId('link-magic-get-app')).toHaveAttribute(
+        'href',
+        appDownloads('tester').ios?.url
+      );
+      expect(screen.getByTestId('link-magic-continue-web')).toHaveAttribute(
+        'href',
+        '/login?magic=tok-123'
+      );
+    } finally {
+      delete process.env['NEXT_PUBLIC_APP_LANE'];
+    }
   });
 
   it('on an Android phone without the app, offers the Play beta and the web sign-in', () => {
@@ -149,7 +166,7 @@ describe('MagicPage', () => {
 
     expect(screen.getByTestId('link-magic-get-app')).toHaveAttribute(
       'href',
-      APP_DOWNLOADS.android?.url
+      appDownloads('production').android?.url
     );
     expect(screen.getByTestId('link-magic-continue-web')).toHaveAttribute(
       'href',

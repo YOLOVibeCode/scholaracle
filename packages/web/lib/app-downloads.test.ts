@@ -1,4 +1,4 @@
-import { APP_DOWNLOADS, NO_APP_NOTE, detectPhonePlatform } from './app-downloads';
+import { NO_APP_NOTE, appDownloads, appLane, detectPhonePlatform } from './app-downloads';
 
 describe('detectPhonePlatform', () => {
   it('recognises an iPhone and an iPad', () => {
@@ -29,27 +29,52 @@ describe('detectPhonePlatform', () => {
   });
 });
 
-describe('APP_DOWNLOADS', () => {
-  it('links Android to the Play closed-testing page for this app', () => {
-    expect(APP_DOWNLOADS.android?.url).toBe(
+describe('appLane', () => {
+  it('is the test site only for the exact value "tester"', () => {
+    expect(appLane('tester')).toBe('tester');
+    for (const value of [undefined, '', 'production', 'Tester', 'true']) {
+      expect(appLane(value)).toBe('production');
+    }
+  });
+});
+
+describe('appDownloads', () => {
+  const lanes = ['production', 'tester'] as const;
+
+  it('keeps the TestFlight public link off the real site', () => {
+    expect(appDownloads('production').ios).toBeNull();
+    expect(appDownloads('tester').ios?.url).toBe('https://testflight.apple.com/join/YMAKAqh8');
+    expect(appDownloads('tester').ios?.label).toMatch(/test version/);
+  });
+
+  it('links the real site to the Play closed-testing page, and says who can join', () => {
+    expect(appDownloads('production').android?.url).toBe(
       'https://play.google.com/apps/testing/com.scholarmancy.app'
     );
-    expect(APP_DOWNLOADS.android?.hint).toMatch(/tester/);
+    expect(appDownloads('production').android?.hint).toMatch(/tester/);
+  });
+
+  it('offers no Android test download before the Play test link works', () => {
+    expect(appDownloads('tester').android).toBeNull();
   });
 
   it('offers only https links', () => {
-    for (const download of Object.values(APP_DOWNLOADS)) {
-      if (download) {
-        expect(download.url).toMatch(/^https:\/\//);
-        expect(download.label.length).toBeGreaterThan(0);
+    for (const lane of lanes) {
+      for (const download of Object.values(appDownloads(lane))) {
+        if (download) {
+          expect(download.url).toMatch(/^https:\/\//);
+          expect(download.label.length).toBeGreaterThan(0);
+        }
       }
     }
   });
 
   it('has a plain sentence for every platform that has no download', () => {
-    for (const platform of ['ios', 'android'] as const) {
-      if (APP_DOWNLOADS[platform] === null) {
-        expect(NO_APP_NOTE[platform].length).toBeGreaterThan(0);
+    for (const lane of lanes) {
+      for (const platform of ['ios', 'android'] as const) {
+        if (appDownloads(lane)[platform] === null) {
+          expect(NO_APP_NOTE[platform].length).toBeGreaterThan(0);
+        }
       }
     }
   });

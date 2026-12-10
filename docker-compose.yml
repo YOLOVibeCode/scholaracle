@@ -78,6 +78,7 @@ services:
       RELAY_WEBHOOK_SECRET: ${RELAY_WEBHOOK_SECRET:-}
       RELAY_STORE_ALIAS: ${RELAY_STORE_ALIAS:-scholarmancy}
       RELAY_STORE_MODE: ${RELAY_STORE_MODE:-test}
+      BILLING_CHECKOUT_OPEN: ${BILLING_CHECKOUT_OPEN:-true}
       # Credential encryption (for non-portal secrets, e.g. API tokens stored at rest)
       CREDENTIALS_ENCRYPTION_KEY: ${CREDENTIALS_ENCRYPTION_KEY:-dev-encryption-key-change-in-production}
       # AI (optional). The relay key wins; the vendor key is the fallback when it is empty.

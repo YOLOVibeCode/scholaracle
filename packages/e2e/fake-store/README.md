@@ -33,7 +33,7 @@ The store learns of a payment before its event reaches the app. A test can repro
 
 ## Run
 
-Playwright starts it in local mode (`playwright.config.ts`, `webServer`). By hand, from `packages/e2e`:
+Playwright starts it in local mode (`playwright.config.ts`, `webServer`), and starts the local API with the store settings and `BILLING_CHECKOUT_OPEN=true` (`settings.ts`): a server with store keys still does not sell until that switch is on. By hand, from `packages/e2e`:
 
 ```bash
 FAKE_STORE_SIGNING_VALUE=e2e-fake-store-signing-value FAKE_STORE_API_KEY=e2e-fake-store-key node fake-store/server.mjs

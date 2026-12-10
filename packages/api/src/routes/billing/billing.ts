@@ -49,7 +49,15 @@ export interface IBillingRouterDeps {
    * the caller's Origin only when it is one of these; any other caller gets `webBaseUrl`.
    */
   readonly returnOrigins?: readonly string[];
+  /**
+   * Whether this server sells plans (`isCheckoutOpen`). Left out means closed: checkout is
+   * refused, and everything else on this router (reading the plan, cancel, card) still works.
+   */
+  readonly checkoutOpen?: boolean;
 }
+
+/** The code a refused checkout carries, so a client can say "not open yet" instead of "failed". */
+export const CHECKOUT_CLOSED_CODE = 'CHECKOUT_CLOSED';
 
 /** Store subscription states in which a second checkout would double-bill the buyer. */
 const RUNNING_STATUSES = new Set(['active', 'trialing', 'past_due', 'paused']);
@@ -240,6 +248,13 @@ export function billingRouter(deps: IBillingRouterDeps): Router {
 
     if (!userId || !email) {
       throw new AuthenticationError('Authentication required');
+    }
+
+    if (deps.checkoutOpen !== true) {
+      throw new AppError('Paid plans are not open yet.', {
+        status: 403,
+        code: CHECKOUT_CLOSED_CODE,
+      });
     }
 
     const { plan, billingCycle } = req.body as { plan?: string; billingCycle?: unknown };

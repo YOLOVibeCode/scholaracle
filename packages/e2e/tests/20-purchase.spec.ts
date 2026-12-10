@@ -105,7 +105,12 @@ test.describe('Buying a plan through the store @local-only', () => {
     // so there a missing store is a failure, not a skip.
     const store = await request.get(`${FAKE_STORE.url}/`).catch(() => null);
     const billing = await request.get(`${API}/billing/checkout/status`).catch(() => null);
-    const isReady = store?.ok() === true && billing?.status() === 401;
+    // Holding store keys is not enough: a server sells only when its selling switch is on.
+    const selling = await request.get(`${API}/billing/status`).catch(() => null);
+    const isSelling =
+      selling?.ok() === true &&
+      ((await selling.json()) as { checkoutOpen?: boolean }).checkoutOpen === true;
+    const isReady = store?.ok() === true && billing?.status() === 401 && isSelling;
     if (process.env.CI) {
       expect(isReady, 'the fake store is up and the local API sells through it').toBe(true);
     }

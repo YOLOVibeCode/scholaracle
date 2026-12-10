@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import {
-  APP_DOWNLOADS,
+  appDownloads,
   NO_APP_NOTE,
   PLATFORM_DEVICES,
   otherPlatform,
@@ -51,7 +51,7 @@ interface IPlatformDownloadProps {
  */
 function noAppSentence(platform: PhonePlatform): string {
   const other = otherPlatform(platform);
-  if (!APP_DOWNLOADS[other]) {
+  if (!appDownloads()[other]) {
     return NO_APP_NOTE[platform];
   }
   return `${NO_APP_NOTE[platform]} Until it is, connecting a school needs ${PLATFORM_DEVICES[other]}.`;
@@ -96,8 +96,8 @@ export default function GetAppPage(): React.ReactElement {
       </div>
 
       <div className="flex flex-col items-center gap-6">
-        <PlatformDownload platform="ios" download={APP_DOWNLOADS.ios} />
-        <PlatformDownload platform="android" download={APP_DOWNLOADS.android} />
+        <PlatformDownload platform="ios" download={appDownloads().ios} />
+        <PlatformDownload platform="android" download={appDownloads().android} />
       </div>
 
       <p className="text-xs text-gray-400">
