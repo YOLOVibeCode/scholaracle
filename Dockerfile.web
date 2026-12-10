@@ -36,6 +36,9 @@ COPY . .
 
 ARG NEXT_PUBLIC_API_URL
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
+# "tester" on the test site (public test downloads); unset on the real site.
+ARG NEXT_PUBLIC_APP_LANE
+ENV NEXT_PUBLIC_APP_LANE=$NEXT_PUBLIC_APP_LANE
 
 # Web imports compiled contracts / studio-core (`main: dist/index.js`); Next cannot resolve the TS source.
 RUN pnpm --filter @scholaracle/contracts build

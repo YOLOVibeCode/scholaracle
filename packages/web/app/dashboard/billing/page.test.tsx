@@ -126,12 +126,35 @@ describe('BillingPage plan picker', () => {
     (billingApi.getInvoices as jest.Mock).mockResolvedValue([]);
   });
 
-  it('offers checkout on the free plan', async () => {
+  it('offers checkout on the free plan where plans are sold', async () => {
+    (billingApi.isCheckoutOpen as jest.Mock).mockResolvedValue(true);
     mockSubscription({ plan: 'free', status: 'active', effectivePlan: 'free' });
     render(<BillingPage />);
 
     const picker = await screen.findByTestId('upgrade-plan-picker-mock');
     expect(picker).toHaveAttribute('data-mode', 'checkout');
+    expect(screen.queryByTestId('billing-checkout-closed')).not.toBeInTheDocument();
+  });
+
+  it('offers no checkout on the free plan where plans are not open yet, and says so', async () => {
+    (billingApi.isCheckoutOpen as jest.Mock).mockResolvedValue(false);
+    mockSubscription({ plan: 'free', status: 'active', effectivePlan: 'free' });
+    render(<BillingPage />);
+
+    expect(await screen.findByTestId('billing-checkout-closed')).toHaveTextContent(
+      'Paid plans are not open yet.'
+    );
+    expect(screen.queryByTestId('upgrade-plan-picker-mock')).not.toBeInTheDocument();
+  });
+
+  it('still offers a plan switch to a paying customer where new plans are not open', async () => {
+    (billingApi.isCheckoutOpen as jest.Mock).mockResolvedValue(false);
+    mockSubscription(familySubscription);
+    render(<BillingPage />);
+
+    const picker = await screen.findByTestId('upgrade-plan-picker-mock');
+    expect(picker).toHaveAttribute('data-mode', 'switch');
+    expect(screen.queryByTestId('billing-checkout-closed')).not.toBeInTheDocument();
   });
 
   it('offers a plan switch on a running paid store subscription', async () => {
@@ -282,6 +305,7 @@ describe('BillingPage checkout', () => {
     jest.clearAllMocks();
     mockQuery = {};
     (billingApi.getInvoices as jest.Mock).mockResolvedValue([]);
+    (billingApi.isCheckoutOpen as jest.Mock).mockResolvedValue(true);
     mockSubscription(freePlan);
   });
 
@@ -350,6 +374,7 @@ describe('BillingPage return from the store', () => {
     mockQuery = { checkout: 'return' };
     window.history.replaceState(null, '', '/dashboard/billing?checkout=return');
     (billingApi.getInvoices as jest.Mock).mockResolvedValue([]);
+    (billingApi.isCheckoutOpen as jest.Mock).mockResolvedValue(true);
     mockSubscription(freePlan);
   });
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Check } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -12,6 +12,14 @@ import { PRICING_PAGE_PLANS, type BillingCycle } from '@/lib/billing/planCatalog
 
 const PLANS = PRICING_PAGE_PLANS;
 
+/** The button under a plan: free sign-up always works; a paid plan only where plans are sold. */
+function paidPlanLabel(plan: string | null, checkoutOpen: boolean | null): string {
+  if (!plan) {
+    return 'Sign Up Free';
+  }
+  return checkoutOpen === false ? 'Opens soon' : 'Get Started';
+}
+
 export default function PricingPage() {
   const router = useRouter();
   const [billingCycle, setBillingCycle] = useState<BillingCycle>('monthly');
@@ -22,10 +30,27 @@ export default function PricingPage() {
     error?: string;
   } | null>(null);
   const [validating, setValidating] = useState(false);
+  // null while the site is still asking whether plans can be bought here.
+  const [checkoutOpen, setCheckoutOpen] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    let isCurrent = true;
+    void billingApi.isCheckoutOpen().then((isOpen) => {
+      if (isCurrent) {
+        setCheckoutOpen(isOpen);
+      }
+    });
+    return () => {
+      isCurrent = false;
+    };
+  }, []);
 
   const handleSelectPlan = (plan: string | null) => {
     if (!plan) {
       router.push('/register');
+      return;
+    }
+    if (checkoutOpen !== true) {
       return;
     }
     const couponParam = couponResult?.valid && couponCode ? `&coupon=${encodeURIComponent(couponCode)}` : '';
@@ -62,6 +87,14 @@ export default function PricingPage() {
             Sharing a student with co-parents, guardians and caregivers is included and does not count
             against their plan.
           </p>
+          {checkoutOpen === false && (
+            <p
+              className="mx-auto mt-4 max-w-xl rounded-md border border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100"
+              data-testid="pricing-checkout-closed"
+            >
+              Paid plans are not open yet. The Free plan is available today.
+            </p>
+          )}
         </div>
 
         <div className="mx-auto mt-8 flex items-center justify-center gap-3" data-testid="billing-cycle-toggle">
@@ -139,9 +172,10 @@ export default function PricingPage() {
                   className="w-full"
                   variant={plan.popular ? 'default' : 'outline'}
                   onClick={() => handleSelectPlan(plan.plan)}
+                  disabled={plan.plan !== null && checkoutOpen !== true}
                   data-testid={`select-${plan.id}`}
                 >
-                  {plan.plan ? 'Get Started' : 'Sign Up Free'}
+                  {paidPlanLabel(plan.plan, checkoutOpen)}
                 </Button>
               </CardFooter>
             </Card>
@@ -149,6 +183,7 @@ export default function PricingPage() {
           })}
         </div>
 
+        {checkoutOpen !== false && (
         <div className="mx-auto mt-10 max-w-sm text-center" data-testid="coupon-section">
           <p className="mb-2 text-sm text-muted-foreground">Have a coupon code?</p>
           <div className="flex gap-2">
@@ -182,6 +217,7 @@ export default function PricingPage() {
             </p>
           )}
         </div>
+        )}
       </div>
     </div>
   );

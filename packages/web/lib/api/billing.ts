@@ -62,6 +62,11 @@ interface ISubscriptionResponse {
 
 interface IChangePlanResponse extends ISubscriptionResponse, IChangePlanResult {}
 
+interface ICheckoutStatusResponse {
+  readonly success: boolean;
+  readonly checkoutOpen: boolean;
+}
+
 /**
  * Where a buyer who came back from the store stands (GET /billing/checkout/status):
  * `active` the plan is on, `confirming` the store has the payment and the plan is being
@@ -99,8 +104,21 @@ export const billingApi = {
   },
 
   /**
+   * Whether this site sells plans yet (GET /billing/status, no sign-in needed).
+   * Any failure reads as closed, so the site never offers a checkout the API would refuse.
+   */
+  async isCheckoutOpen(): Promise<boolean> {
+    try {
+      const res = await apiClient.get<ICheckoutStatusResponse>('/billing/status');
+      return res.checkoutOpen === true;
+    } catch {
+      return false;
+    }
+  },
+
+  /**
    * Start a store checkout and return the address of its payment page. Throws on
-   * failure so the page can say why (already paid, store unavailable).
+   * failure so the page can say why (not open yet, already paid, store unavailable).
    * @param plan - Subscription plan (starter, premium, family)
    * @param billingCycle - monthly or annual
    */

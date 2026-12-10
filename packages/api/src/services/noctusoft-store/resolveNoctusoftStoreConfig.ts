@@ -38,6 +38,15 @@ export function resolveNoctusoftStoreConfig(
   };
 }
 
+/**
+ * Whether this server sells plans. Closed unless BILLING_CHECKOUT_OPEN is exactly "true"
+ * and the store keys are set, so a server that has the keys but no go-ahead (production
+ * before go-live) cannot send a buyer to a checkout that will not take their card.
+ */
+export function isCheckoutOpen(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env['BILLING_CHECKOUT_OPEN'] === 'true' && resolveNoctusoftStoreConfig(env) !== null;
+}
+
 /** True when checkout + billing routes can be mounted. */
 export function isNoctusoftBillingEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   const cfg = resolveNoctusoftStoreConfig(env);

@@ -87,8 +87,9 @@ import { noctusoftWebhookRouter } from './routes/webhooks/noctusoft';
 import { twilioWebhookRouter } from './routes/webhooks/twilio';
 import { smsOptInRouter } from './routes/sms/smsOptIn';
 import { shortLinksRouter } from './routes/shortLinks/shortLinks';
-import { billingRouter } from './routes/billing';
+import { billingRouter, billingStatusRouter } from './routes/billing';
 import {
+  isCheckoutOpen,
   NoctusoftStoreClient,
   resolveNoctusoftStoreConfig,
   resolveStoreMode,
@@ -803,6 +804,10 @@ export function createApp(config: IServerConfig = {}, database?: Db): Express {
     // Twilio webhooks (inbound SMS, delivery status callbacks)
     app.use('/api/webhooks/twilio', twilioWebhookRouter({ database }));
 
+    // Public, and mounted before the signed-in billing routes so it answers first.
+    const checkoutOpen = isCheckoutOpen(relayEnv);
+    app.use('/api/billing/status', billingStatusRouter({ checkoutOpen }));
+
     if (storeClient && storeConfig) {
       app.use(
         '/api/billing',
@@ -813,6 +818,7 @@ export function createApp(config: IServerConfig = {}, database?: Db): Express {
           storeClient,
           webBaseUrl: baseUrl,
           returnOrigins: allowedOrigins,
+          checkoutOpen,
         })
       );
     }

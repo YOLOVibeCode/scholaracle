@@ -1,6 +1,7 @@
 export { NoctusoftStoreClient, type INoctusoftStoreClient } from './NoctusoftStoreClient';
 export { resolveStoreSku } from './planStoreSkus';
 export {
+  isCheckoutOpen,
   isNoctusoftBillingEnabled,
   resolveNoctusoftStoreConfig,
   resolveStoreMode,

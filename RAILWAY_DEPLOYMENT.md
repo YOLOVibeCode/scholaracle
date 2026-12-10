@@ -106,6 +106,7 @@ Variables are set per service and per environment. A variable on the API is not 
 | `SENDGRID_API_KEY`, `SENDGRID_BASE_URL`, `SENDGRID_FROM_EMAIL`, `SENDGRID_FROM_NAME` | yes | yes | — | Email. It goes through the Noctusoft relay: the key is the product's relay key, not a SendGrid key, and `SENDGRID_BASE_URL` is the relay's address. |
 | `RELAY_API_KEY`, `RELAY_WEBHOOK_SECRET`, `RELAY_STORE_ALIAS` | yes | — | — | Billing through the Noctusoft store. `RELAY_STORE_ALIAS=scholarmancy`. Billing needs all three. |
 | `RELAY_STORE_MODE` | production | — | — | `live` on production. Unset, the store mode is `live` when `NODE_ENV=production` and `test` otherwise. The dev API runs with `NODE_ENV=development`, which is what keeps UAT in the sandbox: set `RELAY_STORE_MODE=test` there before ever changing its `NODE_ENV`. |
+| `BILLING_CHECKOUT_OPEN` | where plans are sold | — | — | `true` lets a visitor start a purchase. Any other value, or unset, keeps checkout closed: the pricing and billing pages say paid plans are not open yet, and `POST /api/billing/checkout` answers 403 `CHECKOUT_CLOSED`. Reading a plan, cancelling and changing a card still work. Leave it unset on production until the store row is live; `GET /api/billing/status` shows what a server answers. |
 | `CONNECTOR_JWT_SECRET` | yes | — | — | Signs device (connector) tokens. It must differ from `JWT_SECRET`, so a parent's session token cannot be used as a device token. |
 | `CREDENTIALS_ENCRYPTION_KEY` | yes | yes | — | Encrypts the school-portal sign-ins a parent saves. 32 or more characters, or 64 hex digits. Without it the API refuses to save them. The workers need the same value to read the encrypted run skeletons the nightly scraper repair works from. |
 | `INTERNAL_API_SECRET` | yes | — | yes | The web server proves itself to `POST /api/auth/oauth` with it; the same value on both. It must never reach a browser or a phone build. |
@@ -114,6 +115,7 @@ Variables are set per service and per environment. A variable on the API is not 
 | `LITELLM_API_KEY`, `LITELLM_BASE_URL` | yes | yes | — | Model calls, through the Noctusoft LLM relay (`LITELLM_BASE_URL` defaults to `https://ai.noctusoft.com`). Without the key, everything that uses a model is skipped. |
 | `ASSET_STORE`, `ASSET_STORAGE_PATH` | yes | — | — | Where uploaded files live. `local` keeps them on the volume at `ASSET_STORAGE_PATH`. `relay` needs `NOCTUSOFT_RELAY_API_KEY`. See `packages/api/docs/ASSET_STORAGE.md`. |
 | `NEXT_PUBLIC_API_URL` | — | — | yes | For example `https://api.scholarmancy.com/api`. Baked in at build time. |
+| `NEXT_PUBLIC_APP_LANE` | — | — | test site only | `tester` on the test site: `/get-app` and the sign-in link page offer the public test downloads, whose apps talk to the test server. Unset on the real site, which must never offer them. Baked in at build time. |
 
 `PORT` is set by Railway.
 

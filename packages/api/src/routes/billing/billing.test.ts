@@ -148,9 +148,52 @@ describe('Billing Routes', () => {
         storeClient: mockStoreClient,
         webBaseUrl: 'https://scholarmancy.com/',
         returnOrigins: ['https://web-uat.scholarmancy.com', 'https://scholarmancy.com'],
+        checkoutOpen: true,
       })
     );
     app.use(createErrorHandler());
+  });
+
+  describe('when this server does not sell plans yet', () => {
+    let closed: Express;
+
+    beforeEach(() => {
+      closed = express();
+      closed.use(express.json());
+      closed.use((req, _res, next) => {
+        (req as unknown as { userId: string; userEmail: string }).userId = 'user-1';
+        (req as unknown as { userId: string; userEmail: string }).userEmail = 'test@example.com';
+        next();
+      });
+      closed.use(
+        '/api/billing',
+        billingRouter({
+          database: {} as unknown as import('mongodb').Db,
+          storeClient: mockStoreClient,
+        })
+      );
+      closed.use(createErrorHandler());
+    });
+
+    it('refuses checkout with CHECKOUT_CLOSED and never asks the store', async () => {
+      const res = await request(closed)
+        .post('/api/billing/checkout')
+        .send({ plan: 'family', billingCycle: 'monthly' });
+
+      expect(res.status).toBe(403);
+      expect(res.body).toMatchObject({ success: false, code: 'CHECKOUT_CLOSED' });
+      expect(mockStoreClient.createCheckout).not.toHaveBeenCalled();
+      expect(mockStoreClient.getEntitlements).not.toHaveBeenCalled();
+    });
+
+    it('still reads the plan', async () => {
+      mockFindByUserId.mockResolvedValue(null);
+
+      const res = await request(closed).get('/api/billing/subscription');
+
+      expect(res.status).toBe(200);
+      expect(res.body.subscription.plan).toBe('free');
+    });
   });
 
   describe('POST /api/billing/checkout', () => {
@@ -843,6 +886,7 @@ describe('Billing Routes', () => {
           database: {} as unknown as import('mongodb').Db,
           storeClient: mockStoreClient,
           webBaseUrl: 'https://scholarmancy.com/',
+          checkoutOpen: true,
         })
       );
       native.use(createErrorHandler());

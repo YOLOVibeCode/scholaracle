@@ -118,17 +118,17 @@ describe('billingApi', () => {
         fakeResponse(
           {
             success: false,
-            error: 'Your payment went through and your plan is being activated.',
-            code: 'CHECKOUT_ALREADY_PAID',
+            error: 'Paid plans are not open yet.',
+            code: 'CHECKOUT_CLOSED',
           },
-          409
+          403
         )
       );
 
       await expect(billingApi.createCheckout('starter', 'monthly')).rejects.toMatchObject({
-        message: 'Your payment went through and your plan is being activated.',
-        status: 409,
-        code: 'CHECKOUT_ALREADY_PAID',
+        message: 'Paid plans are not open yet.',
+        status: 403,
+        code: 'CHECKOUT_CLOSED',
       });
     });
 
@@ -166,6 +166,35 @@ describe('billingApi', () => {
       fetchSpy.mockResolvedValue(fakeResponse({ success: true, state: 'refunded' }));
 
       await expect(billingApi.getCheckoutState()).resolves.toBe('unknown');
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // isCheckoutOpen
+  // -------------------------------------------------------------------------
+
+  describe('isCheckoutOpen', () => {
+    it('GETs /billing/status and reports plans as sold here', async () => {
+      fetchSpy.mockResolvedValue(fakeResponse({ success: true, checkoutOpen: true }));
+
+      const isOpen = await billingApi.isCheckoutOpen();
+
+      expect(fetchSpy).toHaveBeenCalledWith(`${BASE}/billing/status`, expect.anything());
+      expect(isOpen).toBe(true);
+    });
+
+    it('reports closed when the API says so', async () => {
+      fetchSpy.mockResolvedValue(fakeResponse({ success: true, checkoutOpen: false }));
+
+      expect(await billingApi.isCheckoutOpen()).toBe(false);
+    });
+
+    it('reports closed when the answer is missing or the request fails', async () => {
+      fetchSpy.mockResolvedValue(fakeResponse({ success: true }));
+      expect(await billingApi.isCheckoutOpen()).toBe(false);
+
+      fetchSpy.mockRejectedValue(new Error('offline'));
+      expect(await billingApi.isCheckoutOpen()).toBe(false);
     });
   });
 

@@ -63,6 +63,8 @@ function BillingPageContent() {
   const [subscription, setSubscription] = useState<ISubscriptionInfo | null>(null);
   const [invoices, setInvoices] = useState<IInvoice[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  // Whether this site sells plans yet; closed until the API says otherwise.
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [isPortalLoading, setIsPortalLoading] = useState(false);
   const [isCancelling, setIsCancelling] = useState(false);
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
@@ -81,12 +83,14 @@ function BillingPageContent() {
   useEffect(() => {
     void (async () => {
       try {
-        const [sub, inv] = await Promise.all([
+        const [sub, inv, isOpen] = await Promise.all([
           billingApi.getSubscription(),
           billingApi.getInvoices(),
+          billingApi.isCheckoutOpen(),
         ]);
         setSubscription(sub);
         setInvoices(inv);
+        setCheckoutOpen(isOpen === true);
       } finally {
         setIsLoading(false);
       }
@@ -195,7 +199,7 @@ function BillingPageContent() {
     try {
       await leaveForStore(await billingApi.createCheckout(plan, billingCycle));
     } catch (error) {
-      // The API says why: already paid, or the store cannot be reached.
+      // The API says why: not open yet, already paid, or the store cannot be reached.
       showToast(
         error instanceof ApiClientError ? error.message : 'Failed to start checkout',
         'error'
@@ -342,7 +346,18 @@ function BillingPageContent() {
         <PlanIncludesCard subscription={subscription} />
       </div>
 
-      {((isFreePlan && !isCheckoutUnsettled(checkoutReturn)) || canSwitch) && (
+      {isFreePlan && !checkoutOpen && (
+        <Card data-testid="billing-checkout-closed">
+          <CardHeader>
+            <CardTitle>Paid plans</CardTitle>
+            <CardDescription>
+              Paid plans are not open yet. You are on the Free plan, and nothing is charged.
+            </CardDescription>
+          </CardHeader>
+        </Card>
+      )}
+
+      {((isFreePlan && checkoutOpen && !isCheckoutUnsettled(checkoutReturn)) || canSwitch) && (
         <UpgradePlanPicker
           mode={isFreePlan ? 'checkout' : 'switch'}
           initialPlan={isFreePlan ? upgradePlan : paidPlan}
