@@ -15,6 +15,7 @@ import { apiClient } from '../api/client';
 import type { IConnectedSource } from '../sources/ConnectedSourceStore';
 import { ensureBindingAfterSync } from '../sources/ensureBindingAfterSync';
 import { runLedger } from '../ledger/RunLedger';
+import { isStudentLimitError } from '../plan/studentLimit';
 import type { ISyncOrchestratorConfig } from '../scraper/SyncOrchestrator';
 import { useSyncKeepAwake } from '../sync/useSyncKeepAwake';
 import { usePortalLoginAutomation } from '../sync/usePortalLoginAutomation';
@@ -147,6 +148,7 @@ export function SyncAllScreen({
             message,
             provider: item.config.provider,
             loginFormShowing: false,
+            isStudentLimit: isStudentLimitError(err),
           })
         );
         setSyncState('error');

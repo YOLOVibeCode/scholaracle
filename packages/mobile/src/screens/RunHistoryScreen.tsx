@@ -15,6 +15,7 @@ import {
   ScrollView,
 } from 'react-native';
 import { runLedger, type IRunEntry } from '../ledger/RunLedger';
+import { withPhoneLimitWording } from '../plan/studentLimit';
 import { gapLinesFromCoverage } from './runHistoryCoverage';
 
 interface IRunHistoryScreenProps {
@@ -80,7 +81,7 @@ export function RunHistoryScreen({ onBack }: IRunHistoryScreenProps): React.Reac
               </View>
               {item.errorMessage && (
                 <Text style={styles.cardError} numberOfLines={1}>
-                  {item.errorMessage}
+                  {withPhoneLimitWording(item.errorMessage)}
                 </Text>
               )}
             </TouchableOpacity>
@@ -167,7 +168,7 @@ function RunDetailView({ run, onBack }: { run: IRunEntry; onBack(): void }): Rea
         {run.errorMessage && (
           <View style={[styles.detailSection, styles.errorSection]}>
             <Text style={styles.sectionTitle}>Error</Text>
-            <Text style={styles.errorText}>{run.errorMessage}</Text>
+            <Text style={styles.errorText}>{withPhoneLimitWording(run.errorMessage)}</Text>
           </View>
         )}
 

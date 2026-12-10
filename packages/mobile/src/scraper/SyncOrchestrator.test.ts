@@ -10,7 +10,10 @@ import {
   type IScraperModule,
 } from '@scholaracle/scraper-core';
 import { runSyncPipeline, SyncError } from './SyncOrchestrator';
+import { describeSyncFailure } from './loginDetect';
+import { ApiError } from '../api/ApiError';
 import type { IEnvelopeUploader, IRunRecorder } from '../api/interfaces';
+import { STUDENT_LIMIT_TEXT, STUDENT_LIMIT_TITLE, isStudentLimitError } from '../plan/studentLimit';
 
 const NOW = '2026-01-15T10:00:00.000Z';
 
@@ -270,6 +273,51 @@ describe('runSyncPipeline', () => {
       expect((err as SyncError).phase).toBe('upload');
       expect((err as SyncError).message).toBe('HTTP 503');
       expect((err as SyncError).cause).toBe(underlying);
+    });
+
+    it('a sync stopped by the student limit never carries the server’s sales sentence', async () => {
+      const serverText = 'Your free plan allows up to 1 student. Upgrade to add more.';
+      const refusal = {
+        ok: false,
+        status: 403,
+        json: async () => ({ success: false, error: serverText, code: 'PLAN_LIMIT' }),
+      } as unknown as Response;
+      const uploader: IEnvelopeUploader = {
+        uploadEnvelope: jest.fn(async () => {
+          throw await ApiError.fromResponse(refusal, 'Envelope upload');
+        }),
+        reportRunFailure: jest.fn(async () => undefined),
+        uploadRunSkeleton: jest.fn(async () => undefined),
+      };
+      const recorder = makeRecorder();
+
+      const err = await captureError(uploader, recorder, stubResolver({}));
+
+      // What the sync screens read: the phase, the message and whether it is the limit.
+      expect(err).toBeInstanceOf(SyncError);
+      expect((err as SyncError).phase).toBe('upload');
+      expect((err as SyncError).message).toBe(STUDENT_LIMIT_TEXT);
+      expect(isStudentLimitError(err)).toBe(true);
+      // What the phone saves in its sync history.
+      expect(recorder.completeRun).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({ status: 'failed', errorMessage: STUDENT_LIMIT_TEXT })
+      );
+      // What the parent sees.
+      const view = describeSyncFailure({
+        phase: (err as SyncError).phase,
+        message: (err as SyncError).message,
+        provider: config.provider,
+        loginFormShowing: false,
+        isStudentLimit: isStudentLimitError(err),
+      });
+      expect(view).toEqual({
+        kind: 'student-limit',
+        title: STUDENT_LIMIT_TITLE,
+        message: STUDENT_LIMIT_TEXT,
+        canSignInAgain: false,
+      });
+      expect(JSON.stringify([view, (err as SyncError).message])).not.toMatch(/upgrade/i);
     });
   });
 

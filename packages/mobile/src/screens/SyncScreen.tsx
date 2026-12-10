@@ -38,6 +38,7 @@ import { apiClient } from '../api/client';
 import type { IConnectedSource } from '../sources/ConnectedSourceStore';
 import { ensureBindingAfterSync } from '../sources/ensureBindingAfterSync';
 import { runLedger } from '../ledger/RunLedger';
+import { isStudentLimitError } from '../plan/studentLimit';
 import {
   clearSelectorPatchForHost,
   pickSelectorPatchForSync,
@@ -230,7 +231,13 @@ export function SyncScreen({
       const loginFormShowing = phase === 'portal' ? (await checkLoginForm()) === true : false;
       if (cancelledRef.current) return;
       setFailure(
-        describeSyncFailure({ phase, message, provider: config.provider, loginFormShowing })
+        describeSyncFailure({
+          phase,
+          message,
+          provider: config.provider,
+          loginFormShowing,
+          isStudentLimit: isStudentLimitError(err),
+        })
       );
       setSyncState('error');
     } finally {

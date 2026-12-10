@@ -35,7 +35,9 @@ describe('Plan & usage wiring', () => {
 
   it('web links come only from planManageLinks gated by platform and US locale', () => {
     expect(PLAN).toContain('canLinkToWebPlans(Platform.OS, resolvedDeviceLocale())');
-    expect(PLAN).toContain('planManageLinks(canLinkOut, STORE_LEGAL_URLS)');
+    // For the website that goes with the API this build talks to, not a fixed address.
+    expect(PLAN).toContain('planManageLinks(canLinkOut, planWebLinks(apiClient.baseUrlValue))');
+    expect(PLAN).not.toContain('STORE_LEGAL_URLS');
     // The locale-only check must not come back: it showed the links on Android.
     expect(PLAN).not.toContain('isUsStorefrontLocale');
     // The screen itself never opens a URL outside the gated link list.
@@ -45,7 +47,12 @@ describe('Plan & usage wiring', () => {
   });
 
   it('is read-only: no checkout, purchase or price text', () => {
-    expect(PLAN).not.toMatch(/purchase|subscribe|checkout|\$\d/i);
+    expect(PLAN).not.toMatch(/purchase|subscribe|checkout|upgrade|\bbuy\b|\$\d/i);
+  });
+
+  it('says the student limit with the one sentence every screen shares', () => {
+    expect(PLAN).toContain('{STUDENT_LIMIT_TEXT}');
+    expect(PLAN).not.toMatch(/You are at your student limit/);
   });
 });
 

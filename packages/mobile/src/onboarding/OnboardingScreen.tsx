@@ -21,7 +21,12 @@ import { useAuth } from '../auth/AuthContext';
 import { apiClient } from '../api/client';
 import { saveLogin } from '../credentials/savedLoginStore';
 import { connectedSourceStore } from '../sources/ConnectedSourceStore';
-import { applyOnboarding, type IApplyOnboardingResult } from './applyOnboarding';
+import {
+  applyOnboarding,
+  onboardingErrorText,
+  onboardingLimitNotice,
+  type IApplyOnboardingResult,
+} from './applyOnboarding';
 import {
   addChild,
   canAdvance,
@@ -33,7 +38,8 @@ import {
   type OnboardingProvider,
 } from './onboardingMachine';
 import { registerForPushNotifications } from '../notifications/pushSetup';
-import { STORE_LEGAL_URLS } from '../store/legalUrls';
+import { seePlansLink } from '../plan/planViewModel';
+import { planWebLinks } from '../store/legalUrls';
 import { canLinkToWebPlans, resolvedDeviceLocale } from '../utils/usStorefrontLocale';
 
 const PROVIDERS: readonly { id: OnboardingProvider; name: string; urlHint: string }[] = [
@@ -68,6 +74,8 @@ export function OnboardingScreen({
 
   const ready = useMemo(() => canAdvance(state), [state]);
   const canLinkOut = useMemo(() => canLinkToWebPlans(Platform.OS, resolvedDeviceLocale()), []);
+  // The plans page of the website that goes with the API this build talks to.
+  const plansLink = useMemo(() => seePlansLink(planWebLinks(apiClient.baseUrlValue)), []);
 
   const submitAccount = async (): Promise<void> => {
     const email = state.email.trim();
@@ -105,11 +113,12 @@ export function OnboardingScreen({
       const result = await applyOnboarding(state, {
         createStudent: (req) => apiClient.createStudent(req),
         registerIngestSource: (src) => apiClient.registerIngestSource(src),
+        getSubscription: () => apiClient.getSubscription(),
         sources: connectedSourceStore,
       });
       setApplyResult(result);
     } catch (err: unknown) {
-      setLocalError(err instanceof Error ? err.message : 'Could not finish setup');
+      setLocalError(onboardingErrorText(err));
     } finally {
       setBusy(false);
     }
@@ -123,6 +132,7 @@ export function OnboardingScreen({
   };
 
   if (applyResult && !alertsDone) {
+    const limitNotice = onboardingLimitNotice(applyResult);
     return (
       <View style={styles.body}>
         <Text style={styles.stepTitle}>Stay in the loop</Text>
@@ -130,20 +140,18 @@ export function OnboardingScreen({
           After the first sync, Scholarmancy can notify you about missing work and grade drops. You
           can change this later in Settings.
         </Text>
-        {applyResult.planLimitReached && (
+        {limitNotice !== null && (
           <>
-            <Text style={styles.warn}>
-              This account currently supports one student.{' '}
-              {applyResult.students[0]?.name ?? 'The first child'} is set up. To add another
-              student, manage membership on the web — not in this app.
+            <Text style={styles.warn} testID="text-onboarding-student-limit">
+              {limitNotice}
             </Text>
             {canLinkOut && (
               <TouchableOpacity
                 style={styles.plansLinkRow}
-                onPress={() => void Linking.openURL(STORE_LEGAL_URLS.pricing)}
-                testID="link-see-plans-scholarmancy"
+                onPress={() => void Linking.openURL(plansLink.url)}
+                testID={plansLink.testID}
               >
-                <Text style={styles.plansLinkText}>See plans on scholarmancy.com</Text>
+                <Text style={styles.plansLinkText}>{plansLink.label}</Text>
               </TouchableOpacity>
             )}
           </>
