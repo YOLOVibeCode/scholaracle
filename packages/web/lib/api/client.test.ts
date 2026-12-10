@@ -435,5 +435,56 @@ describe('ApiClient', () => {
       );
       expect(locationHref).toBe('');
     });
+
+    // The sign-in page asks this for a parent the browser still remembers.
+    describe('renewSession', () => {
+      it('stores the new sign-in and says yes', async () => {
+        fetchSpy.mockResolvedValueOnce(
+          fakeResponse({ success: true, token: 'jwt-new', refreshToken: 'refresh-new', rememberMe: true }),
+        );
+
+        await expect(client.renewSession()).resolves.toBe(true);
+
+        expect(fetchSpy).toHaveBeenCalledTimes(1);
+        expect(fetchSpy.mock.calls[0]?.[0]).toBe('https://api.test/auth/refresh');
+        expect(mockStorage['auth_token']).toBe('jwt-new');
+        expect(mockStorage['refresh_token']).toBe('refresh-new');
+        expect(client.getToken()).toBe('jwt-new');
+      });
+
+      it('says no and ends nothing when the API refuses', async () => {
+        fetchSpy.mockResolvedValueOnce(fakeResponse({ success: false, error: 'Unauthorized' }, 401));
+
+        await expect(client.renewSession()).resolves.toBe(false);
+
+        expect(locationHref).toBe('');
+        expect(mockStorage['refresh_token']).toBe('refresh-dead');
+        expect(mockStorage['session:session_redirect_reason']).toBeUndefined();
+      });
+
+      it('says no when the API cannot be reached', async () => {
+        fetchSpy.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+
+        await expect(client.renewSession()).resolves.toBe(false);
+        expect(locationHref).toBe('');
+      });
+
+      it('does not call the API when no sign-in is remembered', async () => {
+        delete mockStorage['refresh_token'];
+
+        await expect(client.renewSession()).resolves.toBe(false);
+        expect(fetchSpy).not.toHaveBeenCalled();
+      });
+
+      it('makes one call when asked twice at once', async () => {
+        fetchSpy.mockResolvedValue(fakeResponse({ success: true, token: 'jwt-new' }));
+
+        const [first, second] = await Promise.all([client.renewSession(), client.renewSession()]);
+
+        expect(first).toBe(true);
+        expect(second).toBe(true);
+        expect(fetchSpy).toHaveBeenCalledTimes(1);
+      });
+    });
   });
 });
