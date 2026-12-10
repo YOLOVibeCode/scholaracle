@@ -67,7 +67,7 @@
       },
       "android": {
         "serviceAccountKeyPath": "$GOOGLE_SERVICE_ACCOUNT_KEY_PATH",
-        "track": "internal",
+        "track": "beta",
         "releaseStatus": "completed",
         "changesNotSentForReview": true
       }
