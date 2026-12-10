@@ -33,3 +33,6 @@ export function websiteUrl(path: string, apiUrl?: string): string {
 
 /** "Messages to you" on the website: every email, text and notification sent to this adult. */
 export const MESSAGES_PATH = '/dashboard/messages';
+
+/** Where a parent manages the school portals an account syncs from. */
+export const SOURCES_PATH = '/dashboard/sources';
