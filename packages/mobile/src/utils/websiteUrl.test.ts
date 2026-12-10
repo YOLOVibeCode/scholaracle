@@ -1,4 +1,10 @@
-import { MESSAGES_PATH, planWebsiteOrigin, websiteOrigin, websiteUrl } from './websiteUrl';
+import {
+  MESSAGES_PATH,
+  SOURCES_PATH,
+  planWebsiteOrigin,
+  websiteOrigin,
+  websiteUrl,
+} from './websiteUrl';
 
 describe('websiteOrigin', () => {
   it('is scholarmancy.com for production builds', () => {
@@ -71,6 +77,16 @@ describe('websiteUrl', () => {
   it('opens Messages on the website of a production build', () => {
     expect(websiteUrl(MESSAGES_PATH, 'https://api.scholarmancy.com')).toBe(
       'https://scholarmancy.com/dashboard/messages'
+    );
+  });
+  it('opens the sources page on the test website for a test build', () => {
+    expect(websiteUrl(SOURCES_PATH, 'https://api-uat.scholarmancy.com')).toBe(
+      'https://web-uat.scholarmancy.com/dashboard/sources'
+    );
+  });
+  it('opens the sources page on scholarmancy.com for a production build', () => {
+    expect(websiteUrl(SOURCES_PATH, 'https://api.scholarmancy.com')).toBe(
+      'https://scholarmancy.com/dashboard/sources'
     );
   });
   it('adds the leading slash when it is missing', () => {

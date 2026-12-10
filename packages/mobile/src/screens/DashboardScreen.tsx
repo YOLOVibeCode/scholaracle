@@ -22,11 +22,10 @@ import type {
   IStudentMaterialsResponse,
 } from '@scholaracle/contracts';
 import { openURL } from 'expo-linking';
+import { SOURCES_PATH, websiteUrl } from '../utils/websiteUrl';
 import { connectedSourceStore, type IConnectedSource } from '../sources/ConnectedSourceStore';
 import { providerDisplayName } from '../sync/syncAllByPortalAccount';
 import { SyncChangeMark, SyncChangesSummary } from '../components/SyncChangeMark';
-
-const MANAGE_SOURCES_URL = 'https://scholarmancy.com/dashboard/sources';
 
 interface IDashboardData {
   readonly assignments: IAssignmentItem[];
@@ -207,7 +206,7 @@ export function DashboardScreen({
           ))
         )}
         <TouchableOpacity
-          onPress={() => void openURL(MANAGE_SOURCES_URL)}
+          onPress={() => void openURL(websiteUrl(SOURCES_PATH))}
           testID="link-manage-sources-website"
         >
           <Text style={styles.manageLink}>Manage on website</Text>
