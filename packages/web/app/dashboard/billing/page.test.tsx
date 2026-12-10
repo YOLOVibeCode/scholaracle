@@ -8,8 +8,10 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import BillingPage from './page';
 import { billingApi } from '@/lib/api/billing';
 import { ApiClientError } from '@/lib/api/client';
+import { leaveForStore } from '@/lib/billing/leaveForStore';
 
 jest.mock('@/lib/api/billing');
+jest.mock('@/lib/billing/leaveForStore', () => ({ leaveForStore: jest.fn().mockResolvedValue(undefined) }));
 /** The page's query string; a test sets `checkout` to stand for a return from the store. */
 let mockQuery: Record<string, string> = {};
 jest.mock('next/navigation', () => ({
@@ -308,6 +310,35 @@ describe('BillingPage checkout', () => {
     expect(await screen.findByTestId('billing-toast')).toHaveTextContent(
       'Failed to start checkout'
     );
+  });
+
+  it('leaves for the store through the step that renews the sign-in', async () => {
+    const storeUrl = 'https://store.example/buy/shop/family-monthly?sig=abc';
+    (billingApi.createCheckout as jest.Mock).mockResolvedValue(storeUrl);
+    render(<BillingPage />);
+    fireEvent.click(await screen.findByTestId('mock-checkout'));
+
+    await waitFor(() => expect(leaveForStore).toHaveBeenCalledWith(storeUrl));
+    expect(screen.queryByTestId('billing-toast')).not.toBeInTheDocument();
+  });
+
+  it('does not leave when the checkout could not start', async () => {
+    (billingApi.createCheckout as jest.Mock).mockRejectedValue(new Error('socket hang up'));
+    render(<BillingPage />);
+    fireEvent.click(await screen.findByTestId('mock-checkout'));
+
+    await screen.findByTestId('billing-toast');
+    expect(leaveForStore).not.toHaveBeenCalled();
+  });
+
+  it('leaves for the card page the same way', async () => {
+    const cardUrl = 'https://store.example/wallet/shop?sig=abc';
+    mockSubscription(familySubscription);
+    (billingApi.createPortal as jest.Mock).mockResolvedValue(cardUrl);
+    render(<BillingPage />);
+    fireEvent.click(await screen.findByTestId('button-manage-billing'));
+
+    await waitFor(() => expect(leaveForStore).toHaveBeenCalledWith(cardUrl));
   });
 });
 
