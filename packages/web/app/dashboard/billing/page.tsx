@@ -28,6 +28,7 @@ import { UpgradePlanPicker } from '@/components/billing/UpgradePlanPicker';
 import { ChangePlanConfirmDialog } from '@/components/billing/ChangePlanConfirmDialog';
 import { InvoiceHistoryList } from '@/components/billing/InvoiceHistoryList';
 import { CheckoutReturnCard } from '@/components/billing/CheckoutReturnCard';
+import { leaveForStore } from '@/lib/billing/leaveForStore';
 import { isCheckoutUnsettled, useCheckoutReturn } from '@/lib/billing/useCheckoutReturn';
 import type { BillingCycle } from '@/lib/billing/planCatalog';
 import { ApiClientError } from '@/lib/api/client';
@@ -130,7 +131,7 @@ function BillingPageContent() {
     const url = await billingApi.createPortal();
     setIsPortalLoading(false);
     if (url) {
-      window.location.href = url;
+      await leaveForStore(url);
     } else {
       setToast('Failed to open billing portal');
     }
@@ -192,7 +193,7 @@ function BillingPageContent() {
   const handleUpgrade = async (plan: string, billingCycle: BillingCycle = 'monthly') => {
     setToast(null);
     try {
-      window.location.href = await billingApi.createCheckout(plan, billingCycle);
+      await leaveForStore(await billingApi.createCheckout(plan, billingCycle));
     } catch (error) {
       // The API says why: already paid, or the store cannot be reached.
       showToast(

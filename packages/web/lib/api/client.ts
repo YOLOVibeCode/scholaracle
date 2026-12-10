@@ -145,6 +145,23 @@ export class ApiClient {
   }
 
   /**
+   * Renew the access token from the stored refresh token and say whether it worked. Unlike a 401
+   * on a request, a refusal here ends nothing: the sign-in page calls this for a parent who is
+   * still remembered, and shows its form when the answer is no.
+   */
+  public async renewSession(): Promise<boolean> {
+    if (this.getRefreshToken() === null) {
+      return false;
+    }
+    if (!this._refreshPromise) {
+      this._refreshPromise = this._tryRefresh().finally(() => {
+        this._refreshPromise = null;
+      });
+    }
+    return this._refreshPromise;
+  }
+
+  /**
    * Proactively refresh the access token in the background if it is about to expire.
    * This is a fire-and-forget call that does not block the current request.
    */
