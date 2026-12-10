@@ -57,7 +57,8 @@ describe('sync now covers every source on a child', () => {
     expect(DASH).toMatch(/testID="child-sources"/);
     expect(DASH).toMatch(/listForStudentRecord/);
     expect(DASH).toMatch(/Manage on website/);
-    expect(DASH).toMatch(/scholarmancy\.com\/dashboard\/sources/);
+    // The sources page of the website this build belongs with (a test build opens the test site).
+    expect(DASH).toMatch(/openURL\(websiteUrl\(SOURCES_PATH\)\)/);
     expect(APP).toMatch(/studentExternalId=\{nav\.student\.studentId\}/);
   });
 });

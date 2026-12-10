@@ -60,3 +60,19 @@ describe('student dashboard header layout', () => {
     expect(SMOKE).toMatch(/visible:\s*\n\s*id: button-sync/);
   });
 });
+
+/**
+ * "Manage on website" opens the account's own sources page. A test build signs in to the test
+ * server, where the account does not exist on scholarmancy.com.
+ */
+describe('student dashboard "Manage on website" link', () => {
+  it('opens the sources page of the website this build belongs with', () => {
+    const link = DASH.indexOf('testID="link-manage-sources-website"');
+    expect(link).toBeGreaterThan(-1);
+    expect(DASH.slice(link - 200, link)).toContain('openURL(websiteUrl(SOURCES_PATH))');
+  });
+
+  it('names no website of its own', () => {
+    expect(DASH).not.toMatch(/https:\/\/(web-uat\.)?scholarmancy\.com/);
+  });
+});
