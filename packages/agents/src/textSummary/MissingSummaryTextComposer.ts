@@ -111,7 +111,7 @@ function newWorkOf(triggerData: unknown): INewWork {
 
 /**
  * The text after a sync that found new missing work for a child, for one person:
- * "Christian 2 new missing (5 total)." with a short link to its own record, whose page lists
+ * "Cornelius 2 new missing (5 total)." with a short link to its own record, whose page lists
  * the work. The total is counted at send time by the action board's rule.
  */
 export class MissingSummaryTextComposer implements IMissingSyncTextComposer {

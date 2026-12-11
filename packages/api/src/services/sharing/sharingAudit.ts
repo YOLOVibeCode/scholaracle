@@ -24,7 +24,7 @@ export type SharingAuditRecorder = (
 /**
  * Best-effort audit trail for sharing changes; never fails the request.
  * The actor is a PARENT (owner, admin, or the invitee), recorded in the adminUserId/adminEmail
- * fields so support can answer "who removed Robert from Ava?".
+ * fields so support can answer "who removed Rupert from Amy?".
  */
 export function createSharingAuditRecorder(database: Db): SharingAuditRecorder {
   const auditLogRepository = new AuditLogRepository(database);

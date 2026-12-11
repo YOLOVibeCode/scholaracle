@@ -281,7 +281,7 @@ describe('Alerts API Routes', () => {
       const students = new StudentRepository(database);
       const shared = await students.create({
         userId: testUserId,
-        name: 'Ava',
+        name: 'Amy',
         studentId: 'skyward:12345',
         sharedWith: [
           {
@@ -296,7 +296,7 @@ describe('Alerts API Routes', () => {
           },
         ],
       });
-      const priv = await students.create({ userId: testUserId, name: 'Gideon' });
+      const priv = await students.create({ userId: testUserId, name: 'Graham' });
       sharedStudentId = shared._id!.toString();
       privateStudentId = priv._id!.toString();
 
@@ -309,7 +309,7 @@ describe('Alerts API Routes', () => {
           studentId: sharedStudentId,
           type: 'grade_drop',
           severity: 'warning',
-          message: 'Ava: Math fell to 72',
+          message: 'Amy: Math fell to 72',
         })
       ).id!;
       missingAlertId = (
@@ -318,7 +318,7 @@ describe('Alerts API Routes', () => {
           studentId: sharedStudentId,
           type: 'missing_assignment',
           severity: 'critical',
-          message: 'Ava: Lab 4 missing',
+          message: 'Amy: Lab 4 missing',
         })
       ).id!;
       legacyPortalAlertId = (
@@ -327,7 +327,7 @@ describe('Alerts API Routes', () => {
           studentId: '12345',
           type: 'missing_assignment',
           severity: 'critical',
-          message: 'Ava (legacy row): Lab 3 missing',
+          message: 'Amy (legacy row): Lab 3 missing',
         })
       ).id!;
       privateAlertId = (
@@ -336,7 +336,7 @@ describe('Alerts API Routes', () => {
           studentId: privateStudentId,
           type: 'grade_drop',
           severity: 'warning',
-          message: 'Gideon: Science fell',
+          message: 'Graham: Science fell',
         })
       ).id!;
     });

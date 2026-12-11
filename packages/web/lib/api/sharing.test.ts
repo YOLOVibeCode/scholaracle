@@ -33,7 +33,7 @@ describe('sharingApi', () => {
     fetchSpy.mockResolvedValue(fakeResponse(result, 201));
 
     const body = {
-      email: 'jessica@example.com',
+      email: 'juliana@example.com',
       label: 'parent' as const,
       isAdmin: true,
       studentIds: ['s1', 's2'],

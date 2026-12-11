@@ -2,8 +2,8 @@ import { firstNameOf } from './firstName';
 
 describe('firstNameOf', () => {
   it('takes the first token, trimmed', () => {
-    expect(firstNameOf('Gideon Vega')).toBe('Gideon');
-    expect(firstNameOf('  Ava  Marie Smith ')).toBe('Ava');
+    expect(firstNameOf('Graham Voss')).toBe('Graham');
+    expect(firstNameOf('  Amy  Marie Smith ')).toBe('Amy');
     expect(firstNameOf('Cher')).toBe('Cher');
   });
 

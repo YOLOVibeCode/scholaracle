@@ -4,8 +4,8 @@
  */
 import { MongoClient, ObjectId } from 'mongodb';
 
-const AVA_STUDENT_ID = '69a4f1b53671c632ca591c7f';
-const AVA_ALERT_EMAIL = 'student.one@exampleisd.net';
+const AMY_STUDENT_ID = '69a4f1b53671c632ca591c7f';
+const AMY_ALERT_EMAIL = 'student.one@exampleisd.net';
 
 const uri = process.env.MONGODB_URI;
 const dbName = process.env.MONGODB_DB_NAME || 'scholaracle';
@@ -36,9 +36,9 @@ function toSharedParent(entry) {
 async function main() {
   await client.connect();
 
-  const student = await students.findOne({ _id: new ObjectId(AVA_STUDENT_ID) });
+  const student = await students.findOne({ _id: new ObjectId(AMY_STUDENT_ID) });
   if (!student) {
-    console.error('Student not found:', AVA_STUDENT_ID);
+    console.error('Student not found:', AMY_STUDENT_ID);
     await client.close();
     process.exit(1);
   }
@@ -58,7 +58,7 @@ async function main() {
   const update = {
     $set: {
       sharedWith,
-      alertEmail: AVA_ALERT_EMAIL,
+      alertEmail: AMY_ALERT_EMAIL,
       updatedAt: new Date(),
     },
   };
@@ -67,7 +67,7 @@ async function main() {
   }
 
   const result = await students.updateOne(
-    { _id: new ObjectId(AVA_STUDENT_ID) },
+    { _id: new ObjectId(AMY_STUDENT_ID) },
     update
   );
 
@@ -75,7 +75,7 @@ async function main() {
     console.error('Student not found for update');
     process.exit(1);
   }
-  console.log('Updated student', AVA_STUDENT_ID, '| sharedWith:', sharedWith.length, '| alertEmail:', AVA_ALERT_EMAIL);
+  console.log('Updated student', AMY_STUDENT_ID, '| sharedWith:', sharedWith.length, '| alertEmail:', AMY_ALERT_EMAIL);
   if (secondaryParents.length > 0) {
     console.log('Removed secondaryParents (migrated', secondaryParents.length, 'entries)');
   }

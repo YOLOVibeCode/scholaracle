@@ -7,10 +7,10 @@ function fakeJwt(payload: Record<string, unknown>): string {
 
 describe('getSessionUser', () => {
   it('reads user id and lower-cased email from the stored parent JWT', () => {
-    const token = fakeJwt({ userId: 'u-jess', email: 'Jessica@Example.com', role: 'parent' });
+    const token = fakeJwt({ userId: 'u-jess', email: 'Juliana@Example.com', role: 'parent' });
     expect(getSessionUser({ getItem: () => token })).toEqual({
       userId: 'u-jess',
-      email: 'jessica@example.com',
+      email: 'juliana@example.com',
     });
   });
 

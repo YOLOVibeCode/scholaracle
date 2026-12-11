@@ -96,7 +96,7 @@ export function buildShareInvite(state: IShareFormState): ShareFormBuild {
   };
 }
 
-/** "1 student selected: Ava" · "No students selected". */
+/** "1 student selected: Amy" · "No students selected". */
 export function selectedSummary(
   state: Pick<IShareFormState, 'studentIds'>,
   namesById: ReadonlyMap<string, string>

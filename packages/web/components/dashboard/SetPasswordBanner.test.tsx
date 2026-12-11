@@ -11,7 +11,7 @@ function fakeJwt(payload: Record<string, unknown>): string {
   return `${b64('{"alg":"HS256"}')}.${b64(JSON.stringify(payload))}.sig`;
 }
 
-const JEN_TOKEN = fakeJwt({ userId: 'u-jen', email: 'jennifer@example.com', role: 'parent' });
+const JEN_TOKEN = fakeJwt({ userId: 'u-jen', email: 'jeanette@example.com', role: 'parent' });
 
 describe('SetPasswordBanner', () => {
   beforeEach(() => {
@@ -38,7 +38,7 @@ describe('SetPasswordBanner', () => {
     render(<SetPasswordBanner />);
 
     const link = await screen.findByTestId('set-password-link');
-    expect(link).toHaveAttribute('href', '/forgot-password?required=1&email=jennifer%40example.com');
+    expect(link).toHaveAttribute('href', '/forgot-password?required=1&email=jeanette%40example.com');
 
     fireEvent.click(screen.getByTestId('set-password-dismiss'));
     await waitFor(() => expect(screen.queryByTestId('set-password-banner')).not.toBeInTheDocument());

@@ -94,7 +94,7 @@ export class UserRepository implements IUserRepository {
   /**
    * Find user by email. New accounts store the address lower-cased and trimmed; rows written
    * before that rule keep their original casing, so an exact miss falls back to a
-   * case-insensitive match. "Jessica@Example.com" and "jessica@example.com" are one account.
+   * case-insensitive match. "Juliana@Example.com" and "juliana@example.com" are one account.
    *
    * @param email - User email (any casing)
    * @returns User or null if not found

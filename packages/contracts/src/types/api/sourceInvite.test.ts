@@ -14,7 +14,7 @@ import {
   type ISourceInvitePayload,
 } from './sourceInvite';
 
-const AVA_PAYLOAD: ISourceInvitePayload = {
+const AMY_PAYLOAD: ISourceInvitePayload = {
   provider: 'skyward',
   adapterId: SOURCE_INVITE_ADAPTER_IDS.skyward,
   portalBaseUrl: 'https://skyward.iscorp.com',
@@ -30,7 +30,7 @@ describe('source invite contracts', () => {
   });
 
   it('payload JSON keys are exactly the allowlist', () => {
-    expect(Object.keys(AVA_PAYLOAD).sort()).toEqual([...SOURCE_INVITE_PAYLOAD_KEYS].sort());
+    expect(Object.keys(AMY_PAYLOAD).sort()).toEqual([...SOURCE_INVITE_PAYLOAD_KEYS].sort());
   });
 
   it('issue response type allowlist excludes token and landingUrl', () => {
@@ -48,11 +48,11 @@ describe('source invite contracts', () => {
   });
 
   it('assertNoSecrets accepts a valid payload', () => {
-    expect(() => assertNoSecrets(AVA_PAYLOAD)).not.toThrow();
+    expect(() => assertNoSecrets(AMY_PAYLOAD)).not.toThrow();
   });
 
   it('payload JSON fails assertNoSecrets if password is added', () => {
-    expect(() => assertNoSecrets({ ...AVA_PAYLOAD, password: 'secret' })).toThrow(/secret/i);
+    expect(() => assertNoSecrets({ ...AMY_PAYLOAD, password: 'secret' })).toThrow(/secret/i);
   });
 
   it('rejects username, connector-like jwt, and nested secrets', () => {

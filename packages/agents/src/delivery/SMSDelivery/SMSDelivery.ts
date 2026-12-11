@@ -23,7 +23,7 @@ export interface ISmsDeliveryOptions {
   /** Web origin for the details link; defaults to BASE_URL, then https://scholarmancy.com. */
   readonly webOrigin?: string;
   /**
-   * Builds the text for new missing work ("Christian 2 new missing (5 total)" with a short
+   * Builds the text for new missing work ("Cornelius 2 new missing (5 total)" with a short
    * link to its own record). Without it, or when it cannot build one, the alert's own
    * template is sent.
    */

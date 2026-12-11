@@ -26,11 +26,11 @@ import type {
 
 const BASE_URL = 'http://test.example';
 const OWNER = 'owner-s1@example.com';
-const JESSICA = 'jessica-s1@example.com';
-const ROBERT = 'robert-s1@example.com';
+const JULIANA = 'juliana-s1@example.com';
+const RUPERT = 'rupert-s1@example.com';
 const STRANGER = 'stranger-s1@example.com';
 const NEWBIE = 'newbie-s1@example.com';
-const ALL_EMAILS = [OWNER, JESSICA, ROBERT, STRANGER, NEWBIE];
+const ALL_EMAILS = [OWNER, JULIANA, RUPERT, STRANGER, NEWBIE];
 
 interface IUserCtx {
   id: string;
@@ -75,8 +75,8 @@ describe('/api/sharing (S1)', () => {
   let sharing: SharingService;
   let harness: Awaited<ReturnType<typeof createTestApp>>;
   let owner: IUserCtx;
-  let jessica: IUserCtx;
-  let robert: IUserCtx;
+  let juliana: IUserCtx;
+  let rupert: IUserCtx;
   let stranger: IUserCtx;
 
   beforeAll(async () => {
@@ -175,9 +175,9 @@ describe('/api/sharing (S1)', () => {
     await database.collection('magic_login_tokens').deleteMany({});
     await database.collection('sharing_rate_limits').deleteMany({});
     await database.collection('audit_logs').deleteMany({ entityType: 'student_sharing' });
-    owner = await register(OWNER, 'Ricardo Owner');
-    jessica = await register(JESSICA, 'Jessica Lewis');
-    robert = await register(ROBERT, 'Robert Lewis');
+    owner = await register(OWNER, 'Raymond Owner');
+    juliana = await register(JULIANA, 'Juliana Lyons');
+    rupert = await register(RUPERT, 'Rupert Lyons');
     stranger = await register(STRANGER, 'Stranger');
     await familyPlan(owner.id);
   });
@@ -186,42 +186,42 @@ describe('/api/sharing (S1)', () => {
 
   describe('POST /invites', () => {
     it('invites one person to three students with one group and ONE email', async () => {
-      const ava = await createStudent('Ava');
-      const christian = await createStudent('Christian');
-      const gideon = await createStudent('Gideon');
+      const amy = await createStudent('Amy');
+      const cornelius = await createStudent('Cornelius');
+      const graham = await createStudent('Graham');
 
       const res = await invite({
-        email: JESSICA.toUpperCase(),
-        name: 'Jessica',
+        email: JULIANA.toUpperCase(),
+        name: 'Juliana',
         label: 'parent',
         isAdmin: true,
-        studentIds: [ava, christian, gideon],
+        studentIds: [amy, cornelius, graham],
         alertChannels: ['email', 'push'],
       });
 
       expect(res.status).toBe(201);
       expect(typeof res.body.inviteGroupId).toBe('string');
       expect(res.body.perStudent).toEqual([
-        { studentId: ava, status: 'invited' },
-        { studentId: christian, status: 'invited' },
-        { studentId: gideon, status: 'invited' },
+        { studentId: amy, status: 'invited' },
+        { studentId: cornelius, status: 'invited' },
+        { studentId: graham, status: 'invited' },
       ]);
       expect(res.body.smsOptInUrl).toBeUndefined();
 
       expect(mail.invites).toHaveLength(1);
       const sent = mail.invites[0]!;
-      expect(sent.to).toBe(JESSICA);
-      expect(sent.recipientName).toBe('Jessica');
-      expect(sent.inviterName).toBe('Ricardo Owner');
-      expect(sent.studentNames).toEqual(['Ava', 'Christian', 'Gideon']);
+      expect(sent.to).toBe(JULIANA);
+      expect(sent.recipientName).toBe('Juliana');
+      expect(sent.inviterName).toBe('Raymond Owner');
+      expect(sent.studentNames).toEqual(['Amy', 'Cornelius', 'Graham']);
       expect(sent.inviteUrl).toMatch(/^http:\/\/test\.example\/magic\?token=/);
       expect(sent.expiresInDays).toBe(7);
 
-      for (const id of [ava, christian, gideon]) {
+      for (const id of [amy, cornelius, graham]) {
         const [entry] = await sharedWithOf(id);
         expect(entry).toMatchObject({
-          email: JESSICA,
-          name: 'Jessica',
+          email: JULIANA,
+          name: 'Juliana',
           role: 'parent',
           isAdmin: true,
           status: 'pending',
@@ -237,47 +237,47 @@ describe('/api/sharing (S1)', () => {
         .toArray();
       expect(tokens).toHaveLength(1);
       expect((tokens[0]!['studentIds'] as ObjectId[]).map(String).sort()).toEqual(
-        [ava, christian, gideon].sort()
+        [amy, cornelius, graham].sort()
       );
     });
 
     it('reports already-invited and already-accepted students per student, never as an error', async () => {
-      const ava = await createStudent('Ava');
-      const christian = await createStudent('Christian');
-      const first = await invite({ email: JESSICA, label: 'parent', studentIds: [ava] });
+      const amy = await createStudent('Amy');
+      const cornelius = await createStudent('Cornelius');
+      const first = await invite({ email: JULIANA, label: 'parent', studentIds: [amy] });
       expect(first.status).toBe(201);
       await request(app)
         .post('/api/sharing/invites/accept')
-        .set('Authorization', `Bearer ${jessica.token}`)
+        .set('Authorization', `Bearer ${juliana.token}`)
         .send({ inviteGroupId: first.body.inviteGroupId })
         .expect(200);
       expect(
-        (await invite({ email: JESSICA, label: 'parent', studentIds: [christian] })).status
+        (await invite({ email: JULIANA, label: 'parent', studentIds: [cornelius] })).status
       ).toBe(201);
       mail.invites.length = 0;
 
-      const gideon = await createStudent('Gideon');
+      const graham = await createStudent('Graham');
       const res = await invite({
-        email: JESSICA,
+        email: JULIANA,
         label: 'guardian',
-        studentIds: [ava, christian, gideon],
+        studentIds: [amy, cornelius, graham],
       });
 
       expect(res.status).toBe(201);
       expect(res.body.perStudent).toEqual([
-        { studentId: ava, status: 'already_accepted' },
-        { studentId: christian, status: 'already_invited' },
-        { studentId: gideon, status: 'invited' },
+        { studentId: amy, status: 'already_accepted' },
+        { studentId: cornelius, status: 'already_invited' },
+        { studentId: graham, status: 'invited' },
       ]);
       // One email, for the one newly invited student only.
       expect(mail.invites).toHaveLength(1);
-      expect(mail.invites[0]!.studentNames).toEqual(['Gideon']);
+      expect(mail.invites[0]!.studentNames).toEqual(['Graham']);
       // The accepted row was not touched.
-      expect((await sharedWithOf(ava))[0]!['status']).toBe('accepted');
+      expect((await sharedWithOf(amy))[0]!['status']).toBe('accepted');
 
       // Nothing new: no email, still not an error.
       mail.invites.length = 0;
-      const again = await invite({ email: JESSICA, label: 'parent', studentIds: [ava, christian] });
+      const again = await invite({ email: JULIANA, label: 'parent', studentIds: [amy, cornelius] });
       expect(again.status).toBe(201);
       expect(again.body.perStudent.map((p: { status: string }) => p.status)).toEqual([
         'already_accepted',
@@ -287,84 +287,84 @@ describe('/api/sharing (S1)', () => {
     });
 
     it('requires admin on EVERY student: 404 without access, 403 as a member, nothing written', async () => {
-      const ava = await createStudent('Ava');
-      const christian = await createStudent('Christian');
-      // Robert becomes a member (not admin) of Ava.
-      const inv = await invite({ email: ROBERT, label: 'guardian', studentIds: [ava] });
+      const amy = await createStudent('Amy');
+      const cornelius = await createStudent('Cornelius');
+      // Rupert becomes a member (not admin) of Amy.
+      const inv = await invite({ email: RUPERT, label: 'guardian', studentIds: [amy] });
       await request(app)
         .post('/api/sharing/invites/accept')
-        .set('Authorization', `Bearer ${robert.token}`)
+        .set('Authorization', `Bearer ${rupert.token}`)
         .send({ inviteGroupId: inv.body.inviteGroupId })
         .expect(200);
       mail.invites.length = 0;
 
       const noAccess = await invite(
-        { email: STRANGER, label: 'parent', studentIds: [christian] },
-        robert
+        { email: STRANGER, label: 'parent', studentIds: [cornelius] },
+        rupert
       );
       expect(noAccess.status).toBe(404);
-      const member = await invite({ email: STRANGER, label: 'parent', studentIds: [ava] }, robert);
+      const member = await invite({ email: STRANGER, label: 'parent', studentIds: [amy] }, rupert);
       expect(member.status).toBe(403);
       // A mixed list is refused as a whole before any write.
-      const ownKid = await createStudent('Roberts Kid', robert);
+      const ownKid = await createStudent('Ruperts Kid', rupert);
       const mixed = await invite(
-        { email: STRANGER, label: 'parent', studentIds: [ownKid, christian] },
-        robert
+        { email: STRANGER, label: 'parent', studentIds: [ownKid, cornelius] },
+        rupert
       );
       expect(mixed.status).toBe(404);
       expect(await sharedWithOf(ownKid)).toEqual([]);
-      expect((await sharedWithOf(christian)).length).toBe(0);
+      expect((await sharedWithOf(cornelius)).length).toBe(0);
       expect(mail.invites).toHaveLength(0);
     });
 
     it('validates the body and refuses self-invites', async () => {
-      const ava = await createStudent('Ava');
-      expect((await invite({ email: 'nope', label: 'parent', studentIds: [ava] })).status).toBe(
+      const amy = await createStudent('Amy');
+      expect((await invite({ email: 'nope', label: 'parent', studentIds: [amy] })).status).toBe(
         400
       );
-      expect((await invite({ email: JESSICA, label: 'parent', studentIds: [] })).status).toBe(400);
+      expect((await invite({ email: JULIANA, label: 'parent', studentIds: [] })).status).toBe(400);
       expect(
-        (await invite({ email: JESSICA, label: 'parent', studentIds: ['not-an-id'] })).status
+        (await invite({ email: JULIANA, label: 'parent', studentIds: ['not-an-id'] })).status
       ).toBe(400);
       expect(
         (
           await invite({
-            email: JESSICA,
+            email: JULIANA,
             label: 'parent',
-            studentIds: [ava],
+            studentIds: [amy],
             alertChannels: ['fax'],
           })
         ).status
       ).toBe(400);
-      expect((await invite({ email: OWNER, label: 'parent', studentIds: [ava] })).status).toBe(400);
+      expect((await invite({ email: OWNER, label: 'parent', studentIds: [amy] })).status).toBe(400);
       // Inviting the owner's own address on their student is a skip, not an error, when sent by an admin.
-      expect(await sharedWithOf(ava)).toEqual([]);
+      expect(await sharedWithOf(amy)).toEqual([]);
     });
 
     it('returns an SMS opt-in link (and texts nobody) when a phone and texts are requested', async () => {
-      const ava = await createStudent('Ava');
-      const christian = await createStudent('Christian');
+      const amy = await createStudent('Amy');
+      const cornelius = await createStudent('Cornelius');
       const res = await invite({
-        email: JESSICA,
+        email: JULIANA,
         label: 'parent',
         phone: '+15551234567',
         alertChannels: ['email', 'sms'],
-        studentIds: [ava, christian],
+        studentIds: [amy, cornelius],
       });
       expect(res.status).toBe(201);
       expect(res.body.smsOptInUrl).toMatch(/^http:\/\/test\.example\//);
       const list = await request(app)
-        .get(`/api/students/${ava}/contacts`)
+        .get(`/api/students/${amy}/contacts`)
         .set('Authorization', `Bearer ${owner.token}`)
         .expect(200);
-      const jess = list.body.find((c: { email?: string }) => c.email === JESSICA);
+      const jess = list.body.find((c: { email?: string }) => c.email === JULIANA);
       expect(jess.smsStatus).toBe('invited');
     });
 
     it('allows 20 invitations per account per day, then 429; no-op invites cost no slot', async () => {
-      const ava = await createStudent('Ava');
-      const christian = await createStudent('Christian');
-      expect((await invite({ email: JESSICA, label: 'parent', studentIds: [ava] })).status).toBe(
+      const amy = await createStudent('Amy');
+      const cornelius = await createStudent('Cornelius');
+      expect((await invite({ email: JULIANA, label: 'parent', studentIds: [amy] })).status).toBe(
         201
       );
       const day = new Date().toISOString().slice(0, 10);
@@ -374,22 +374,22 @@ describe('/api/sharing (S1)', () => {
       await counter.updateOne({ key }, { $set: { count: 20 } });
 
       // Already invited: reported, not refused, and the counter does not move.
-      const dup = await invite({ email: JESSICA, label: 'parent', studentIds: [ava] });
+      const dup = await invite({ email: JULIANA, label: 'parent', studentIds: [amy] });
       expect(dup.status).toBe(201);
-      expect(dup.body.perStudent).toEqual([{ studentId: ava, status: 'already_invited' }]);
+      expect(dup.body.perStudent).toEqual([{ studentId: amy, status: 'already_invited' }]);
       expect((await counter.findOne({ key }))?.['count']).toBe(20);
       // The per-student route's 409 is a no-op too.
       const dup409 = await request(app)
-        .post(`/api/students/${ava}/contacts`)
+        .post(`/api/students/${amy}/contacts`)
         .set('Authorization', `Bearer ${owner.token}`)
-        .send({ email: JESSICA, role: 'parent' });
+        .send({ email: JULIANA, role: 'parent' });
       expect(dup409.status).toBe(409);
       expect((await counter.findOne({ key }))?.['count']).toBe(20);
 
       // A real invitation over the cap is refused before anything is written.
-      const res = await invite({ email: JESSICA, label: 'parent', studentIds: [christian] });
+      const res = await invite({ email: JULIANA, label: 'parent', studentIds: [cornelius] });
       expect(res.status).toBe(429);
-      expect(await sharedWithOf(christian)).toEqual([]);
+      expect(await sharedWithOf(cornelius)).toEqual([]);
       expect(mail.invites).toHaveLength(1);
     });
   });
@@ -398,62 +398,62 @@ describe('/api/sharing (S1)', () => {
 
   describe('pending, accept and decline', () => {
     it('lists pending invitations for the caller only, from the JWT', async () => {
-      const ava = await createStudent('Ava');
-      const christian = await createStudent('Christian');
+      const amy = await createStudent('Amy');
+      const cornelius = await createStudent('Cornelius');
       const inv = await invite({
-        email: JESSICA,
+        email: JULIANA,
         label: 'parent',
         isAdmin: true,
-        studentIds: [ava, christian],
+        studentIds: [amy, cornelius],
       });
 
       const mine = await request(app)
         .get('/api/sharing/invites/pending')
-        .set('Authorization', `Bearer ${jessica.token}`)
+        .set('Authorization', `Bearer ${juliana.token}`)
         .expect(200);
       expect(mine.body).toHaveLength(2);
       expect(mine.body[0]).toMatchObject({
-        studentId: ava,
-        studentName: 'Ava',
+        studentId: amy,
+        studentName: 'Amy',
         invitedBy: owner.id,
-        invitedByName: 'Ricardo Owner',
+        invitedByName: 'Raymond Owner',
         inviteGroupId: inv.body.inviteGroupId,
-        invite: { email: JESSICA, role: 'parent', status: 'pending', isAdmin: true },
+        invite: { email: JULIANA, role: 'parent', status: 'pending', isAdmin: true },
       });
       // Someone else sees nothing, whatever they put in the query.
       const peek = await request(app)
-        .get(`/api/sharing/invites/pending?email=${encodeURIComponent(JESSICA)}`)
+        .get(`/api/sharing/invites/pending?email=${encodeURIComponent(JULIANA)}`)
         .set('Authorization', `Bearer ${stranger.token}`)
         .expect(200);
       expect(peek.body).toEqual([]);
     });
 
     it('accepts a whole group: the students appear with access and peopleCount, the link dies', async () => {
-      const ava = await createStudent('Ava');
-      const christian = await createStudent('Christian');
+      const amy = await createStudent('Amy');
+      const cornelius = await createStudent('Cornelius');
       const inv = await invite({
-        email: JESSICA,
+        email: JULIANA,
         label: 'parent',
         isAdmin: true,
-        studentIds: [ava, christian],
+        studentIds: [amy, cornelius],
       });
       const token = tokenOf(mail.invites[0]!.inviteUrl);
 
       const accept = await request(app)
         .post('/api/sharing/invites/accept')
-        .set('Authorization', `Bearer ${jessica.token}`)
+        .set('Authorization', `Bearer ${juliana.token}`)
         .send({ inviteGroupId: inv.body.inviteGroupId });
       expect(accept.status).toBe(200);
-      expect(accept.body.studentIds.sort()).toEqual([ava, christian].sort());
+      expect(accept.body.studentIds.sort()).toEqual([amy, cornelius].sort());
       // The invitation chose no channels, so accepting applies the S3 default (spec §8 Q4).
-      for (const id of [ava, christian]) {
+      for (const id of [amy, cornelius]) {
         const [entry] = await sharedWithOf(id);
         expect(entry).toMatchObject({ status: 'accepted', alertChannels: ['email', 'push'] });
       }
 
       const list = await request(app)
         .get('/api/students')
-        .set('Authorization', `Bearer ${jessica.token}`)
+        .set('Authorization', `Bearer ${juliana.token}`)
         .expect(200);
       expect(
         list.body
@@ -465,8 +465,8 @@ describe('/api/sharing (S1)', () => {
           .sort()
       ).toEqual(
         [
-          [ava, 'admin', 2],
-          [christian, 'admin', 2],
+          [amy, 'admin', 2],
+          [cornelius, 'admin', 2],
         ].sort()
       );
       const ownerList = await request(app)
@@ -479,56 +479,56 @@ describe('/api/sharing (S1)', () => {
             s.access === 'owner' && s.peopleCount === 2
         )
       ).toBe(true);
-      expect(await auditActions(ava)).toEqual(['sharing:accept', 'sharing:invite']);
+      expect(await auditActions(amy)).toEqual(['sharing:accept', 'sharing:invite']);
 
       // The accepted invitation's magic link is no longer valid.
       await request(app).post('/api/auth/magic').send({ token }).expect(401);
     });
 
     it('accepts a subset by studentIds and declines the rest; a declined person can be re-invited', async () => {
-      const ava = await createStudent('Ava');
-      const christian = await createStudent('Christian');
-      await invite({ email: JESSICA, label: 'parent', studentIds: [ava, christian] });
+      const amy = await createStudent('Amy');
+      const cornelius = await createStudent('Cornelius');
+      await invite({ email: JULIANA, label: 'parent', studentIds: [amy, cornelius] });
 
       const accept = await request(app)
         .post('/api/sharing/invites/accept')
-        .set('Authorization', `Bearer ${jessica.token}`)
-        .send({ studentIds: [ava] })
+        .set('Authorization', `Bearer ${juliana.token}`)
+        .send({ studentIds: [amy] })
         .expect(200);
-      expect(accept.body.studentIds).toEqual([ava]);
+      expect(accept.body.studentIds).toEqual([amy]);
       const decline = await request(app)
         .post('/api/sharing/invites/decline')
-        .set('Authorization', `Bearer ${jessica.token}`)
-        .send({ studentIds: [christian] })
+        .set('Authorization', `Bearer ${juliana.token}`)
+        .send({ studentIds: [cornelius] })
         .expect(200);
-      expect(decline.body.studentIds).toEqual([christian]);
-      expect((await sharedWithOf(christian))[0]!['status']).toBe('declined');
-      expect(await auditActions(christian)).toEqual(['sharing:decline', 'sharing:invite']);
+      expect(decline.body.studentIds).toEqual([cornelius]);
+      expect((await sharedWithOf(cornelius))[0]!['status']).toBe('declined');
+      expect(await auditActions(cornelius)).toEqual(['sharing:decline', 'sharing:invite']);
 
-      const again = await invite({ email: JESSICA, label: 'caregiver', studentIds: [christian] });
-      expect(again.body.perStudent).toEqual([{ studentId: christian, status: 'invited' }]);
-      const rows = await sharedWithOf(christian);
+      const again = await invite({ email: JULIANA, label: 'caregiver', studentIds: [cornelius] });
+      expect(again.body.perStudent).toEqual([{ studentId: cornelius, status: 'invited' }]);
+      const rows = await sharedWithOf(cornelius);
       expect(rows).toHaveLength(1);
       expect(rows[0]).toMatchObject({ status: 'pending', role: 'caregiver' });
     });
 
     it('never lets someone accept an invitation addressed to another email', async () => {
-      const ava = await createStudent('Ava');
-      const inv = await invite({ email: JESSICA, label: 'parent', studentIds: [ava] });
+      const amy = await createStudent('Amy');
+      const inv = await invite({ email: JULIANA, label: 'parent', studentIds: [amy] });
       const hijack = await request(app)
         .post('/api/sharing/invites/accept')
         .set('Authorization', `Bearer ${stranger.token}`)
-        .send({ inviteGroupId: inv.body.inviteGroupId, email: JESSICA });
+        .send({ inviteGroupId: inv.body.inviteGroupId, email: JULIANA });
       expect(hijack.status).toBe(404);
       const byIds = await request(app)
         .post('/api/sharing/invites/accept')
         .set('Authorization', `Bearer ${stranger.token}`)
-        .send({ studentIds: [ava] });
+        .send({ studentIds: [amy] });
       expect(byIds.status).toBe(404);
-      expect((await sharedWithOf(ava))[0]!['status']).toBe('pending');
+      expect((await sharedWithOf(amy))[0]!['status']).toBe('pending');
       const bad = await request(app)
         .post('/api/sharing/invites/accept')
-        .set('Authorization', `Bearer ${jessica.token}`)
+        .set('Authorization', `Bearer ${juliana.token}`)
         .send({});
       expect(bad.status).toBe(400);
     });
@@ -538,9 +538,9 @@ describe('/api/sharing (S1)', () => {
 
   describe('invitation links', () => {
     it('work once for a brand-new person, accept every student, and then are dead', async () => {
-      const ava = await createStudent('Ava');
-      const gideon = await createStudent('Gideon');
-      await invite({ email: NEWBIE, label: 'parent', studentIds: [ava, gideon] });
+      const amy = await createStudent('Amy');
+      const graham = await createStudent('Graham');
+      await invite({ email: NEWBIE, label: 'parent', studentIds: [amy, graham] });
       const token = tokenOf(mail.invites[0]!.inviteUrl);
 
       const first = await request(app).post('/api/auth/magic').send({ token });
@@ -549,7 +549,7 @@ describe('/api/sharing (S1)', () => {
       // Invitation-created account: the clients show "Set a password" (forcePasswordReset).
       expect(first.body.forcePasswordReset).toBe(true);
       const newUserId = first.body.user.id as string;
-      for (const id of [ava, gideon]) {
+      for (const id of [amy, graham]) {
         expect((await sharedWithOf(id))[0]).toMatchObject({
           status: 'accepted',
           userId: newUserId,
@@ -566,12 +566,12 @@ describe('/api/sharing (S1)', () => {
     });
 
     it('refuse an expired link', async () => {
-      const ava = await createStudent('Ava');
+      const amy = await createStudent('Amy');
       const raw = 'expired-raw-token';
       await database.collection('magic_login_tokens').insertOne({
         kind: 'inviteGroup',
         inviteEmail: NEWBIE,
-        studentIds: [new ObjectId(ava)],
+        studentIds: [new ObjectId(amy)],
         tokenHash: sha256(raw),
         expiresAt: new Date(Date.now() - 1000),
         createdAt: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000),
@@ -581,15 +581,15 @@ describe('/api/sharing (S1)', () => {
     });
 
     it('die when an admin removes the invitation', async () => {
-      const ava = await createStudent('Ava');
-      await invite({ email: NEWBIE, label: 'parent', studentIds: [ava] });
+      const amy = await createStudent('Amy');
+      await invite({ email: NEWBIE, label: 'parent', studentIds: [amy] });
       const token = tokenOf(mail.invites[0]!.inviteUrl);
       await request(app)
-        .delete(`/api/students/${ava}/contacts/${encodeURIComponent(NEWBIE)}`)
+        .delete(`/api/students/${amy}/contacts/${encodeURIComponent(NEWBIE)}`)
         .set('Authorization', `Bearer ${owner.token}`)
         .expect(200);
       await request(app).post('/api/auth/magic').send({ token }).expect(401);
-      expect(await auditActions(ava)).toEqual(['sharing:invite', 'sharing:remove']);
+      expect(await auditActions(amy)).toEqual(['sharing:invite', 'sharing:remove']);
     });
   });
 
@@ -597,9 +597,9 @@ describe('/api/sharing (S1)', () => {
 
   describe('POST /invites/:groupId/resend', () => {
     it('sends a fresh link (old one dead), admin only, 5 per group per day', async () => {
-      const ava = await createStudent('Ava');
-      const christian = await createStudent('Christian');
-      const inv = await invite({ email: JESSICA, label: 'parent', studentIds: [ava, christian] });
+      const amy = await createStudent('Amy');
+      const cornelius = await createStudent('Cornelius');
+      const inv = await invite({ email: JULIANA, label: 'parent', studentIds: [amy, cornelius] });
       const groupId = inv.body.inviteGroupId as string;
       const oldToken = tokenOf(mail.invites[0]!.inviteUrl);
 
@@ -616,13 +616,13 @@ describe('/api/sharing (S1)', () => {
         .post(`/api/sharing/invites/${groupId}/resend`)
         .set('Authorization', `Bearer ${owner.token}`);
       expect(res.status).toBe(200);
-      expect(res.body.studentIds.sort()).toEqual([ava, christian].sort());
+      expect(res.body.studentIds.sort()).toEqual([amy, cornelius].sort());
       expect(mail.invites).toHaveLength(2);
-      expect(mail.invites[1]!.studentNames).toEqual(['Ava', 'Christian']);
+      expect(mail.invites[1]!.studentNames).toEqual(['Amy', 'Cornelius']);
       const newToken = tokenOf(mail.invites[1]!.inviteUrl);
       expect(newToken).not.toBe(oldToken);
       await request(app).post('/api/auth/magic').send({ token: oldToken }).expect(401);
-      expect(await auditActions(ava)).toEqual(['sharing:invite', 'sharing:link_sent']);
+      expect(await auditActions(amy)).toEqual(['sharing:invite', 'sharing:link_sent']);
 
       const day = new Date().toISOString().slice(0, 10);
       await database
@@ -634,11 +634,11 @@ describe('/api/sharing (S1)', () => {
       expect(limited.status).toBe(429);
       expect(mail.invites).toHaveLength(2);
 
-      // The fresh link still signs Jessica in and accepts both.
+      // The fresh link still signs Juliana in and accepts both.
       const consume = await request(app).post('/api/auth/magic').send({ token: newToken });
       expect(consume.status).toBe(200);
       expect(consume.body.forcePasswordReset).toBe(false);
-      expect((await sharedWithOf(christian))[0]!['status']).toBe('accepted');
+      expect((await sharedWithOf(cornelius))[0]!['status']).toBe('accepted');
     });
   });
 
@@ -691,15 +691,15 @@ describe('/api/sharing (S1)', () => {
 
   describe('POST /invites/resend-contact', () => {
     it('mints a single-student group for a legacy pending row, then behaves like resend; admin only', async () => {
-      const ava = await createStudent('Ava');
+      const amy = await createStudent('Amy');
       // A row written before invitation groups existed: no inviteGroupId, no invitedByUserId.
       await database.collection('students').updateOne(
-        { _id: new ObjectId(ava) },
+        { _id: new ObjectId(amy) },
         {
           $push: {
             sharedWith: {
-              email: JESSICA,
-              name: 'Jessica',
+              email: JULIANA,
+              name: 'Juliana',
               role: 'parent',
               status: 'pending',
               invitedAt: new Date(),
@@ -713,113 +713,113 @@ describe('/api/sharing (S1)', () => {
       const asStranger = await request(app)
         .post('/api/sharing/invites/resend-contact')
         .set('Authorization', `Bearer ${stranger.token}`)
-        .send({ studentId: ava, email: JESSICA });
+        .send({ studentId: amy, email: JULIANA });
       expect(asStranger.status).toBe(404);
       const badId = await request(app)
         .post('/api/sharing/invites/resend-contact')
         .set('Authorization', `Bearer ${owner.token}`)
-        .send({ studentId: 'not-an-id', email: JESSICA });
+        .send({ studentId: 'not-an-id', email: JULIANA });
       expect(badId.status).toBe(400);
       const notPending = await request(app)
         .post('/api/sharing/invites/resend-contact')
         .set('Authorization', `Bearer ${owner.token}`)
-        .send({ studentId: ava, email: ROBERT });
+        .send({ studentId: amy, email: RUPERT });
       expect(notPending.status).toBe(404);
       expect(mail.invites).toHaveLength(0);
 
       const res = await request(app)
         .post('/api/sharing/invites/resend-contact')
         .set('Authorization', `Bearer ${owner.token}`)
-        .send({ studentId: ava, email: JESSICA.toUpperCase() });
+        .send({ studentId: amy, email: JULIANA.toUpperCase() });
       expect(res.status).toBe(200);
-      expect(res.body.studentIds).toEqual([ava]);
+      expect(res.body.studentIds).toEqual([amy]);
       expect(typeof res.body.inviteGroupId).toBe('string');
       expect(mail.invites).toHaveLength(1);
-      expect(mail.invites[0]!.to).toBe(JESSICA);
-      expect(mail.invites[0]!.studentNames).toEqual(['Ava']);
-      const row = (await sharedWithOf(ava))[0]!;
+      expect(mail.invites[0]!.to).toBe(JULIANA);
+      expect(mail.invites[0]!.studentNames).toEqual(['Amy']);
+      const row = (await sharedWithOf(amy))[0]!;
       expect(row['inviteGroupId']).toBe(res.body.inviteGroupId);
       expect(row['invitedByUserId']).toBe(owner.id);
       expect(row['status']).toBe('pending');
-      expect(await auditActions(ava)).toEqual(['sharing:link_sent']);
+      expect(await auditActions(amy)).toEqual(['sharing:link_sent']);
 
       // Now the row has a group: a second re-send is an ordinary group resend with a fresh link.
       const firstToken = tokenOf(mail.invites[0]!.inviteUrl);
       const again = await request(app)
         .post('/api/sharing/invites/resend-contact')
         .set('Authorization', `Bearer ${owner.token}`)
-        .send({ studentId: ava, email: JESSICA });
+        .send({ studentId: amy, email: JULIANA });
       expect(again.status).toBe(200);
       expect(again.body.inviteGroupId).toBe(res.body.inviteGroupId);
       expect(mail.invites).toHaveLength(2);
       await request(app).post('/api/auth/magic').send({ token: firstToken }).expect(401);
 
       // A member (accepted, not admin) may not re-send someone else's invitation.
-      const robertInvite = await invite({ email: ROBERT, label: 'parent', studentIds: [ava] });
+      const rupertInvite = await invite({ email: RUPERT, label: 'parent', studentIds: [amy] });
       await request(app)
         .post('/api/sharing/invites/accept')
-        .set('Authorization', `Bearer ${robert.token}`)
-        .send({ inviteGroupId: robertInvite.body.inviteGroupId })
+        .set('Authorization', `Bearer ${rupert.token}`)
+        .send({ inviteGroupId: rupertInvite.body.inviteGroupId })
         .expect(200);
       const asMember = await request(app)
         .post('/api/sharing/invites/resend-contact')
-        .set('Authorization', `Bearer ${robert.token}`)
-        .send({ studentId: ava, email: JESSICA });
+        .set('Authorization', `Bearer ${rupert.token}`)
+        .send({ studentId: amy, email: JULIANA });
       expect(asMember.status).toBe(403);
 
-      // The fresh link still signs Jessica in and accepts Ava.
+      // The fresh link still signs Juliana in and accepts Amy.
       const consume = await request(app)
         .post('/api/auth/magic')
         .send({ token: tokenOf(mail.invites[1]!.inviteUrl) });
       expect(consume.status).toBe(200);
-      const accepted = (await sharedWithOf(ava)).find((sp) => sp['email'] === JESSICA)!;
+      const accepted = (await sharedWithOf(amy)).find((sp) => sp['email'] === JULIANA)!;
       expect(accepted['status']).toBe('accepted');
     });
   });
 
   describe('POST /invites validation', () => {
     it('refuses an empty alertChannels array: a person must be reachable somehow', async () => {
-      const ava = await createStudent('Ava');
+      const amy = await createStudent('Amy');
       const res = await invite({
-        email: JESSICA,
+        email: JULIANA,
         label: 'parent',
-        studentIds: [ava],
+        studentIds: [amy],
         alertChannels: [],
       });
       expect(res.status).toBe(400);
-      expect(await sharedWithOf(ava)).toEqual([]);
+      expect(await sharedWithOf(amy)).toEqual([]);
       expect(mail.invites).toHaveLength(0);
     });
   });
 
   describe('invitedBy on the students list', () => {
     it('names the inviter for shared students on GET /students and GET /students/:id, never for the owner', async () => {
-      const ava = await createStudent('Ava');
+      const amy = await createStudent('Amy');
       const inv = await invite({
-        email: JESSICA,
+        email: JULIANA,
         label: 'parent',
         isAdmin: true,
-        studentIds: [ava],
+        studentIds: [amy],
       });
       await request(app)
         .post('/api/sharing/invites/accept')
-        .set('Authorization', `Bearer ${jessica.token}`)
+        .set('Authorization', `Bearer ${juliana.token}`)
         .send({ inviteGroupId: inv.body.inviteGroupId })
         .expect(200);
 
       const list = await request(app)
         .get('/api/students')
-        .set('Authorization', `Bearer ${jessica.token}`)
+        .set('Authorization', `Bearer ${juliana.token}`)
         .expect(200);
       expect(list.body).toHaveLength(1);
       expect(list.body[0].access).toBe('admin');
-      expect(list.body[0].invitedBy).toEqual({ userId: owner.id, name: 'Ricardo Owner' });
+      expect(list.body[0].invitedBy).toEqual({ userId: owner.id, name: 'Raymond Owner' });
 
       const one = await request(app)
-        .get(`/api/students/${ava}`)
-        .set('Authorization', `Bearer ${jessica.token}`)
+        .get(`/api/students/${amy}`)
+        .set('Authorization', `Bearer ${juliana.token}`)
         .expect(200);
-      expect(one.body.invitedBy).toEqual({ userId: owner.id, name: 'Ricardo Owner' });
+      expect(one.body.invitedBy).toEqual({ userId: owner.id, name: 'Raymond Owner' });
 
       const ownerList = await request(app)
         .get('/api/students')
@@ -834,35 +834,35 @@ describe('/api/sharing (S1)', () => {
 
   describe('POST /leave', () => {
     it('removes the caller, kills their links, audits, and emails the owner', async () => {
-      const ava = await createStudent('Ava');
-      const christian = await createStudent('Christian');
-      const inv = await invite({ email: JESSICA, label: 'parent', studentIds: [ava, christian] });
+      const amy = await createStudent('Amy');
+      const cornelius = await createStudent('Cornelius');
+      const inv = await invite({ email: JULIANA, label: 'parent', studentIds: [amy, cornelius] });
       await request(app)
         .post('/api/sharing/invites/accept')
-        .set('Authorization', `Bearer ${jessica.token}`)
+        .set('Authorization', `Bearer ${juliana.token}`)
         .send({ inviteGroupId: inv.body.inviteGroupId })
         .expect(200);
       await database.collection('magic_login_tokens').insertOne({
         kind: 'sharedParent',
-        userId: new ObjectId(jessica.id),
-        tokenHash: sha256('jessica-login-link'),
+        userId: new ObjectId(juliana.id),
+        tokenHash: sha256('juliana-login-link'),
         expiresAt: new Date(Date.now() + 60_000),
         createdAt: new Date(),
       });
 
       const res = await request(app)
         .post('/api/sharing/leave')
-        .set('Authorization', `Bearer ${jessica.token}`)
-        .send({ studentId: ava });
+        .set('Authorization', `Bearer ${juliana.token}`)
+        .send({ studentId: amy });
       expect(res.status).toBe(200);
 
       const list = await request(app)
         .get('/api/students')
-        .set('Authorization', `Bearer ${jessica.token}`)
+        .set('Authorization', `Bearer ${juliana.token}`)
         .expect(200);
-      expect(list.body.map((s: { id: string }) => s.id)).toEqual([christian]);
-      expect(await sharedWithOf(ava)).toEqual([]);
-      expect(await auditActions(ava)).toEqual([
+      expect(list.body.map((s: { id: string }) => s.id)).toEqual([cornelius]);
+      expect(await sharedWithOf(amy)).toEqual([]);
+      expect(await auditActions(amy)).toEqual([
         'sharing:accept',
         'sharing:invite',
         'sharing:leave',
@@ -870,62 +870,62 @@ describe('/api/sharing (S1)', () => {
       expect(mail.notices).toEqual([
         {
           to: OWNER,
-          leaverName: 'Jessica Lewis',
-          studentName: 'Ava',
+          leaverName: 'Juliana Lyons',
+          studentName: 'Amy',
           baseUrl: BASE_URL,
           // The notice is kept in the owner's message history, about the student.
           recipientUserId: owner.id,
-          studentId: ava,
+          studentId: amy,
         },
       ]);
-      await request(app).post('/api/auth/magic').send({ token: 'jessica-login-link' }).expect(401);
+      await request(app).post('/api/auth/magic').send({ token: 'juliana-login-link' }).expect(401);
       // The owner's view: back to one person.
       const ownerList = await request(app)
         .get('/api/students')
         .set('Authorization', `Bearer ${owner.token}`)
         .expect(200);
-      expect(ownerList.body.find((s: { id: string }) => s.id === ava).peopleCount).toBe(1);
+      expect(ownerList.body.find((s: { id: string }) => s.id === amy).peopleCount).toBe(1);
     });
 
     it("revokes only the links of the student being left; other students' links stay valid", async () => {
-      const ava = await createStudent('Ava');
-      const christian = await createStudent('Christian');
-      const inv = await invite({ email: ROBERT, label: 'guardian', studentIds: [ava, christian] });
+      const amy = await createStudent('Amy');
+      const cornelius = await createStudent('Cornelius');
+      const inv = await invite({ email: RUPERT, label: 'guardian', studentIds: [amy, cornelius] });
       await request(app)
         .post('/api/sharing/invites/accept')
-        .set('Authorization', `Bearer ${robert.token}`)
+        .set('Authorization', `Bearer ${rupert.token}`)
         .send({ inviteGroupId: inv.body.inviteGroupId })
         .expect(200);
-      const avaLink = tokenOf(
-        (await sharing.magicLoginLink.issueForContact(ava, robert.id, null)).loginUrl
+      const amyLink = tokenOf(
+        (await sharing.magicLoginLink.issueForContact(amy, rupert.id, null)).loginUrl
       );
-      const christianLink = tokenOf(
-        (await sharing.magicLoginLink.issueForContact(christian, robert.id, null)).loginUrl
+      const corneliusLink = tokenOf(
+        (await sharing.magicLoginLink.issueForContact(cornelius, rupert.id, null)).loginUrl
       );
 
       await request(app)
         .post('/api/sharing/leave')
-        .set('Authorization', `Bearer ${robert.token}`)
-        .send({ studentId: ava })
+        .set('Authorization', `Bearer ${rupert.token}`)
+        .send({ studentId: amy })
         .expect(200);
 
-      await request(app).post('/api/auth/magic').send({ token: avaLink }).expect(401);
-      const stillValid = await request(app).post('/api/auth/magic').send({ token: christianLink });
+      await request(app).post('/api/auth/magic').send({ token: amyLink }).expect(401);
+      const stillValid = await request(app).post('/api/auth/magic').send({ token: corneliusLink });
       expect(stillValid.status).toBe(200);
-      expect(stillValid.body.user.id).toBe(robert.id);
+      expect(stillValid.body.user.id).toBe(rupert.id);
     });
 
     it('refuses the owner, strangers and bad bodies', async () => {
-      const ava = await createStudent('Ava');
+      const amy = await createStudent('Amy');
       const asOwner = await request(app)
         .post('/api/sharing/leave')
         .set('Authorization', `Bearer ${owner.token}`)
-        .send({ studentId: ava });
+        .send({ studentId: amy });
       expect(asOwner.status).toBe(403);
       const asStranger = await request(app)
         .post('/api/sharing/leave')
         .set('Authorization', `Bearer ${stranger.token}`)
-        .send({ studentId: ava });
+        .send({ studentId: amy });
       expect(asStranger.status).toBe(404);
       const noBody = await request(app)
         .post('/api/sharing/leave')
@@ -940,37 +940,37 @@ describe('/api/sharing (S1)', () => {
 
   describe('GET /mine', () => {
     it('shows each accessible student with access, inviter and own alert prefs', async () => {
-      const ava = await createStudent('Ava');
-      const christian = await createStudent('Christian');
+      const amy = await createStudent('Amy');
+      const cornelius = await createStudent('Cornelius');
       const inv = await invite({
-        email: JESSICA,
+        email: JULIANA,
         label: 'parent',
         isAdmin: true,
-        studentIds: [ava],
+        studentIds: [amy],
       });
       await request(app)
         .post('/api/sharing/invites/accept')
-        .set('Authorization', `Bearer ${jessica.token}`)
+        .set('Authorization', `Bearer ${juliana.token}`)
         .send({ inviteGroupId: inv.body.inviteGroupId })
         .expect(200);
       await request(app)
-        .put(`/api/students/${ava}/contacts/${encodeURIComponent(JESSICA)}`)
-        .set('Authorization', `Bearer ${jessica.token}`)
+        .put(`/api/students/${amy}/contacts/${encodeURIComponent(JULIANA)}`)
+        .set('Authorization', `Bearer ${juliana.token}`)
         .send({ receiveAlerts: false, alertChannels: ['email', 'push'] })
         .expect(200);
 
       const mineJ = await request(app)
         .get('/api/sharing/mine')
-        .set('Authorization', `Bearer ${jessica.token}`)
+        .set('Authorization', `Bearer ${juliana.token}`)
         .expect(200);
       expect(mineJ.body).toEqual({
         students: [
           {
-            studentId: ava,
-            name: 'Ava',
+            studentId: amy,
+            name: 'Amy',
             access: 'admin',
-            invitedBy: { userId: owner.id, name: 'Ricardo Owner' },
-            contactEmail: JESSICA,
+            invitedBy: { userId: owner.id, name: 'Raymond Owner' },
+            contactEmail: JULIANA,
             alerts: {
               receiveAlerts: false,
               alertChannels: ['email', 'push'],
@@ -989,8 +989,8 @@ describe('/api/sharing (S1)', () => {
           .sort()
       ).toEqual(
         [
-          [ava, 'owner'],
-          [christian, 'owner'],
+          [amy, 'owner'],
+          [cornelius, 'owner'],
         ].sort()
       );
       expect(mineO.body.students[0].invitedBy).toBeUndefined();
@@ -1002,17 +1002,17 @@ describe('/api/sharing (S1)', () => {
     });
 
     it("shows text among each adult's channels when their own account has texts on", async () => {
-      const ava = await createStudent('Ava');
-      const christian = await createStudent('Christian');
-      const inv = await invite({ email: JESSICA, label: 'parent', studentIds: [ava] });
+      const amy = await createStudent('Amy');
+      const cornelius = await createStudent('Cornelius');
+      const inv = await invite({ email: JULIANA, label: 'parent', studentIds: [amy] });
       await request(app)
         .post('/api/sharing/invites/accept')
-        .set('Authorization', `Bearer ${jessica.token}`)
+        .set('Authorization', `Bearer ${juliana.token}`)
         .send({ inviteGroupId: inv.body.inviteGroupId })
         .expect(200);
-      // The owner chose channels for Christian, and none for Ava.
+      // The owner chose channels for Cornelius, and none for Amy.
       await request(app)
-        .put(`/api/students/${christian}/owner-alert-prefs`)
+        .put(`/api/students/${cornelius}/owner-alert-prefs`)
         .set('Authorization', `Bearer ${owner.token}`)
         .send({ receiveAlerts: true, alertChannels: ['push'] })
         .expect(200);
@@ -1024,7 +1024,7 @@ describe('/api/sharing (S1)', () => {
       };
       await database
         .collection('users')
-        .updateMany({ email: { $in: [OWNER, JESSICA] } }, { $set: textsOn });
+        .updateMany({ email: { $in: [OWNER, JULIANA] } }, { $set: textsOn });
 
       const channelsFor = async (who: IUserCtx): Promise<Record<string, unknown>> => {
         const mine = await request(app)
@@ -1038,27 +1038,27 @@ describe('/api/sharing (S1)', () => {
         );
       };
 
-      // Christian's channels were saved before the account had texts: they do not turn texts off.
+      // Cornelius's channels were saved before the account had texts: they do not turn texts off.
       expect(await channelsFor(owner)).toEqual({
-        Ava: ['email', 'sms'],
-        Christian: ['push', 'sms'],
+        Amy: ['email', 'sms'],
+        Cornelius: ['push', 'sms'],
       });
       // Another adult's texts follow their own account the same way: the accept-time email +
       // push on their row does not turn texts off.
-      expect(await channelsFor(jessica)).toEqual({ Ava: ['email', 'push', 'sms'] });
+      expect(await channelsFor(juliana)).toEqual({ Amy: ['email', 'push', 'sms'] });
 
-      // Leaving text out now, with texts on, turns texts off for Christian alone.
+      // Leaving text out now, with texts on, turns texts off for Cornelius alone.
       await request(app)
-        .put(`/api/students/${christian}/owner-alert-prefs`)
+        .put(`/api/students/${cornelius}/owner-alert-prefs`)
         .set('Authorization', `Bearer ${owner.token}`)
         .send({ receiveAlerts: true, alertChannels: ['push'] })
         .expect(200);
-      expect(await channelsFor(owner)).toEqual({ Ava: ['email', 'sms'], Christian: ['push'] });
+      expect(await channelsFor(owner)).toEqual({ Amy: ['email', 'sms'], Cornelius: ['push'] });
 
       await database
         .collection('users')
         .updateOne({ email: OWNER }, { $set: { 'preferences.notifications.sms': false } });
-      expect(await channelsFor(owner)).toEqual({ Ava: ['email'], Christian: ['push'] });
+      expect(await channelsFor(owner)).toEqual({ Amy: ['email'], Cornelius: ['push'] });
     });
   });
 
@@ -1066,29 +1066,29 @@ describe('/api/sharing (S1)', () => {
 
   describe('plan limits count owned students only', () => {
     it('lets a free-plan co-parent with shared students add her own child, and caps her own', async () => {
-      const ava = await createStudent('Ava');
-      const christian = await createStudent('Christian');
-      const gideon = await createStudent('Gideon');
+      const amy = await createStudent('Amy');
+      const cornelius = await createStudent('Cornelius');
+      const graham = await createStudent('Graham');
       const inv = await invite({
-        email: JESSICA,
+        email: JULIANA,
         label: 'parent',
-        studentIds: [ava, christian, gideon],
+        studentIds: [amy, cornelius, graham],
       });
       await request(app)
         .post('/api/sharing/invites/accept')
-        .set('Authorization', `Bearer ${jessica.token}`)
+        .set('Authorization', `Bearer ${juliana.token}`)
         .send({ inviteGroupId: inv.body.inviteGroupId })
         .expect(200);
-      // Jessica has no subscription row: the free cap of one owned student applies.
+      // Juliana has no subscription row: the free cap of one owned student applies.
       const own = await request(app)
         .post('/api/students')
-        .set('Authorization', `Bearer ${jessica.token}`)
-        .send({ name: 'Jessicas Kid', grade: 3 });
+        .set('Authorization', `Bearer ${juliana.token}`)
+        .send({ name: 'Julianas Kid', grade: 3 });
       expect(own.status).toBe(201);
       expect(own.body).toMatchObject({ access: 'owner', peopleCount: 1 });
       const second = await request(app)
         .post('/api/students')
-        .set('Authorization', `Bearer ${jessica.token}`)
+        .set('Authorization', `Bearer ${juliana.token}`)
         .send({ name: 'Second Kid', grade: 1 });
       expect(second.status).toBe(403);
       expect(second.body.code).toBe('PLAN_LIMIT_REACHED');
@@ -1100,35 +1100,35 @@ describe('/api/sharing (S1)', () => {
 
   describe('/:id/parents/* behave like /:id/contacts/*', () => {
     it('invite creates a single-student group with an email; duplicates are 409; removal is admin-only', async () => {
-      const ava = await createStudent('Ava');
+      const amy = await createStudent('Amy');
       const inv = await request(app)
-        .post(`/api/students/${ava}/parents/invite`)
+        .post(`/api/students/${amy}/parents/invite`)
         .set('Authorization', `Bearer ${owner.token}`)
-        .send({ email: ROBERT, role: 'guardian' });
+        .send({ email: RUPERT, role: 'guardian' });
       expect(inv.status).toBe(201);
-      expect(inv.body.message).toBe(`Invitation sent to ${ROBERT}`);
-      expect(inv.body.invite).toEqual({ email: ROBERT, role: 'guardian', status: 'pending' });
+      expect(inv.body.message).toBe(`Invitation sent to ${RUPERT}`);
+      expect(inv.body.invite).toEqual({ email: RUPERT, role: 'guardian', status: 'pending' });
       expect(typeof inv.body.inviteGroupId).toBe('string');
       expect(mail.invites).toHaveLength(1);
-      expect(mail.invites[0]!.studentNames).toEqual(['Ava']);
+      expect(mail.invites[0]!.studentNames).toEqual(['Amy']);
 
       const dup = await request(app)
-        .post(`/api/students/${ava}/contacts`)
+        .post(`/api/students/${amy}/contacts`)
         .set('Authorization', `Bearer ${owner.token}`)
-        .send({ email: ROBERT, role: 'parent' });
+        .send({ email: RUPERT, role: 'parent' });
       expect(dup.status).toBe(409);
 
       await request(app)
-        .post(`/api/students/${ava}/parents/accept`)
-        .set('Authorization', `Bearer ${robert.token}`)
+        .post(`/api/students/${amy}/parents/accept`)
+        .set('Authorization', `Bearer ${rupert.token}`)
         .send({})
         .expect(200);
       const parents = await request(app)
-        .get(`/api/students/${ava}/parents`)
-        .set('Authorization', `Bearer ${robert.token}`)
+        .get(`/api/students/${amy}/parents`)
+        .set('Authorization', `Bearer ${rupert.token}`)
         .expect(200);
-      const robertRow = parents.body.find((p: { email?: string }) => p.email === ROBERT);
-      expect(robertRow).toMatchObject({
+      const rupertRow = parents.body.find((p: { email?: string }) => p.email === RUPERT);
+      expect(rupertRow).toMatchObject({
         status: 'accepted',
         isAdmin: false,
         smsStatus: 'none',
@@ -1138,20 +1138,20 @@ describe('/api/sharing (S1)', () => {
 
       // No self-removal through the legacy route (use /api/sharing/leave).
       const selfRemove = await request(app)
-        .delete(`/api/students/${ava}/parents/${encodeURIComponent(ROBERT)}`)
-        .set('Authorization', `Bearer ${robert.token}`);
+        .delete(`/api/students/${amy}/parents/${encodeURIComponent(RUPERT)}`)
+        .set('Authorization', `Bearer ${rupert.token}`);
       expect(selfRemove.status).toBe(403);
       const promote = await request(app)
-        .put(`/api/students/${ava}/parents/${encodeURIComponent(ROBERT)}/admin`)
+        .put(`/api/students/${amy}/parents/${encodeURIComponent(RUPERT)}/admin`)
         .set('Authorization', `Bearer ${owner.token}`)
         .send({ isAdmin: true });
       expect(promote.status).toBe(200);
       expect(promote.body.message).toContain('promoted to admin');
       const remove = await request(app)
-        .delete(`/api/students/${ava}/parents/${encodeURIComponent(ROBERT)}`)
+        .delete(`/api/students/${amy}/parents/${encodeURIComponent(RUPERT)}`)
         .set('Authorization', `Bearer ${owner.token}`);
       expect(remove.status).toBe(200);
-      expect(await sharedWithOf(ava)).toEqual([]);
+      expect(await sharedWithOf(amy)).toEqual([]);
     });
   });
 });

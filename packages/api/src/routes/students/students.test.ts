@@ -1640,7 +1640,7 @@ describe('Students API Routes', () => {
       const createRes = await request(app)
         .post('/api/students')
         .set('Authorization', `Bearer ${testToken}`)
-        .send({ name: 'Ava', grade: 10, studentId: 'skyward:12345' });
+        .send({ name: 'Amy', grade: 10, studentId: 'skyward:12345' });
       expect(createRes.status).toBe(201);
       const studentId = createRes.body.id as string;
       const ownerUserId = (

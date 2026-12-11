@@ -1,10 +1,10 @@
 const { MongoClient, ObjectId } = require('mongodb');
 
-async function checkAva() {
+async function checkAmy() {
   const uri = process.env.MONGODB_URI;
   if (!uri) throw new Error('MONGODB_URI is required');
   const dbName = 'scholaracle';
-  const avaStudentId = '69a4f1b53671c632ca591c7f';
+  const amyStudentId = '69a4f1b53671c632ca591c7f';
   
   console.log('Checking Avery Sample student record...\n');
   const client = new MongoClient(uri);
@@ -12,7 +12,7 @@ async function checkAva() {
   const db = client.db(dbName);
   
   const student = await db.collection('students').findOne({ 
-    _id: new ObjectId(avaStudentId) 
+    _id: new ObjectId(amyStudentId) 
   });
   
   if (!student) {
@@ -54,4 +54,4 @@ async function checkAva() {
   await client.close();
 }
 
-checkAva().catch(console.error);
+checkAmy().catch(console.error);

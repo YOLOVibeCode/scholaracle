@@ -54,8 +54,8 @@ describe('removeStudent', () => {
   });
 
   it('confirm text names the student and the irreversible local purge', () => {
-    const text = removeStudentConfirmText('Ava');
-    expect(text).toContain('Ava');
+    const text = removeStudentConfirmText('Amy');
+    expect(text).toContain('Amy');
     expect(text).toMatch(/cannot be undone/);
     expect(text).toMatch(/passwords/);
   });

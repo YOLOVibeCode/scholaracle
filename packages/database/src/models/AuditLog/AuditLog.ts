@@ -47,7 +47,7 @@ export type AuditAction =
   | 'system:config_change'
   | 'system:export'
   // Sharing a student with other adults. The actor is a PARENT (owner or admin), recorded in the
-  // adminUserId/adminEmail fields so support can answer "who removed Robert from Ava?".
+  // adminUserId/adminEmail fields so support can answer "who removed Rupert from Amy?".
   | 'sharing:invite'
   | 'sharing:accept'
   | 'sharing:decline'

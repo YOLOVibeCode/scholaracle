@@ -9,7 +9,7 @@ export interface SharedWithYouLineProps {
   className?: string;
 }
 
-/** "Shared with you · by Ricardo" under a shared student's name (sharing-spec §4.8). */
+/** "Shared with you · by Raymond" under a shared student's name (sharing-spec §4.8). */
 export function SharedWithYouLine({ access, sharedByName, className }: SharedWithYouLineProps) {
   if (access === undefined || access === 'owner') return null;
   const by = sharedByName?.trim() ? ` · by ${sharedByName.trim()}` : '';

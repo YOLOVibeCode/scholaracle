@@ -111,7 +111,7 @@ describe('ScholarmancyApiClient auth', () => {
     it('should POST /api/auth/register and store tokens from the `token` field', async () => {
       const fetchMock = mockFetchSequence({ status: 201, body: makeLoginBody() });
 
-      await client.register('parent@example.com', 'mock-password12', 'Ricardo');
+      await client.register('parent@example.com', 'mock-password12', 'Raymond');
 
       expect(fetchMock).toHaveBeenCalledWith(
         `${BASE_URL}/api/auth/register`,
@@ -120,7 +120,7 @@ describe('ScholarmancyApiClient auth', () => {
           body: JSON.stringify({
             email: 'parent@example.com',
             password: 'mock-password12',
-            name: 'Ricardo',
+            name: 'Raymond',
             rememberMe: true,
           }),
         })

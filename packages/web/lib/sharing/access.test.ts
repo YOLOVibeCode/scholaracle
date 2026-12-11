@@ -22,18 +22,18 @@ const owner: ISharingPerson = {
   isOwner: true,
   isAdmin: true,
 };
-const jessica: ISharingPerson = {
+const juliana: ISharingPerson = {
   userId: 'u-jess',
-  email: 'jessica@example.com',
+  email: 'juliana@example.com',
   role: 'parent',
   status: 'accepted',
   isOwner: false,
   isAdmin: true,
   smsStatus: 'opted_in',
 };
-const robert: ISharingPerson = {
+const rupert: ISharingPerson = {
   userId: 'u-rob',
-  email: 'robert@example.com',
+  email: 'rupert@example.com',
   role: 'guardian',
   status: 'accepted',
   isOwner: false,
@@ -41,7 +41,7 @@ const robert: ISharingPerson = {
   smsStatus: 'none',
 };
 const pending: ISharingPerson = {
-  email: 'jennifer@example.com',
+  email: 'jeanette@example.com',
   role: 'caregiver',
   status: 'pending',
   isOwner: false,
@@ -52,8 +52,8 @@ const pending: ISharingPerson = {
 const declined: ISharingPerson = { ...pending, email: 'no@example.com', status: 'declined' };
 
 const asOwner = { userId: 'u-owner', email: 'owner@example.com' };
-const asJessica = { userId: 'u-jess', email: 'jessica@example.com' };
-const asRobert = { userId: 'u-rob', email: 'robert@example.com' };
+const asJuliana = { userId: 'u-jess', email: 'juliana@example.com' };
+const asRupert = { userId: 'u-rob', email: 'rupert@example.com' };
 
 describe('sharing access matrix (spec 4.2)', () => {
   it('student-level rights follow owner > admin > member', () => {
@@ -76,55 +76,55 @@ describe('sharing access matrix (spec 4.2)', () => {
   });
 
   it('finds the viewer row by user id once accepted and by email while pending', () => {
-    expect(isViewerRow(jessica, asJessica)).toBe(true);
-    expect(isViewerRow(robert, asJessica)).toBe(false);
-    expect(isViewerRow(pending, { userId: 'u-new', email: 'JENNIFER@example.com' })).toBe(true);
+    expect(isViewerRow(juliana, asJuliana)).toBe(true);
+    expect(isViewerRow(rupert, asJuliana)).toBe(false);
+    expect(isViewerRow(pending, { userId: 'u-new', email: 'JEANETTE@example.com' })).toBe(true);
     expect(isViewerRow(owner, null)).toBe(false);
   });
 
   it('owner and admin promote/demote accepted adults, never the owner or themself', () => {
-    expect(canChangeAdmin('owner', robert, asOwner)).toBe(true);
-    expect(canChangeAdmin('admin', robert, asJessica)).toBe(true);
-    expect(canChangeAdmin('admin', jessica, asJessica)).toBe(false);
+    expect(canChangeAdmin('owner', rupert, asOwner)).toBe(true);
+    expect(canChangeAdmin('admin', rupert, asJuliana)).toBe(true);
+    expect(canChangeAdmin('admin', juliana, asJuliana)).toBe(false);
     expect(canChangeAdmin('owner', owner, asOwner)).toBe(false);
     expect(canChangeAdmin('owner', pending, asOwner)).toBe(false);
-    expect(canChangeAdmin('member', jessica, asRobert)).toBe(false);
+    expect(canChangeAdmin('member', juliana, asRupert)).toBe(false);
   });
 
   it('remove and resend are for managers on other people; declined rows get no resend', () => {
     expect(canRemovePerson('owner', pending, asOwner)).toBe(true);
-    expect(canRemovePerson('admin', robert, asJessica)).toBe(true);
-    expect(canRemovePerson('admin', jessica, asJessica)).toBe(false);
-    expect(canRemovePerson('member', pending, asRobert)).toBe(false);
+    expect(canRemovePerson('admin', rupert, asJuliana)).toBe(true);
+    expect(canRemovePerson('admin', juliana, asJuliana)).toBe(false);
+    expect(canRemovePerson('member', pending, asRupert)).toBe(false);
     expect(canResend('owner', pending, asOwner)).toBe(true);
-    expect(canResend('owner', robert, asOwner)).toBe(true);
+    expect(canResend('owner', rupert, asOwner)).toBe(true);
     expect(canResend('owner', declined, asOwner)).toBe(false);
-    expect(canResend('member', pending, asRobert)).toBe(false);
+    expect(canResend('member', pending, asRupert)).toBe(false);
   });
 
   it('leave belongs to an accepted adult on their own row; My alerts to them and the owner on theirs', () => {
-    expect(canLeave(robert, asRobert)).toBe(true);
-    expect(canLeave(jessica, asJessica)).toBe(true);
-    expect(canLeave(robert, asJessica)).toBe(false);
+    expect(canLeave(rupert, asRupert)).toBe(true);
+    expect(canLeave(juliana, asJuliana)).toBe(true);
+    expect(canLeave(rupert, asJuliana)).toBe(false);
     expect(canLeave(owner, asOwner)).toBe(false);
-    expect(canLeave(pending, { userId: 'x', email: 'jennifer@example.com' })).toBe(false);
-    expect(canEditOwnAlerts(robert, asRobert)).toBe(true);
+    expect(canLeave(pending, { userId: 'x', email: 'jeanette@example.com' })).toBe(false);
+    expect(canEditOwnAlerts(rupert, asRupert)).toBe(true);
     expect(canEditOwnAlerts(owner, asOwner)).toBe(true);
-    expect(canEditOwnAlerts(owner, asRobert)).toBe(false);
-    expect(canEditOwnAlerts(robert, asOwner)).toBe(false);
-    expect(canEditOwnAlerts(pending, { userId: 'x', email: 'jennifer@example.com' })).toBe(false);
+    expect(canEditOwnAlerts(owner, asRupert)).toBe(false);
+    expect(canEditOwnAlerts(rupert, asOwner)).toBe(false);
+    expect(canEditOwnAlerts(pending, { userId: 'x', email: 'jeanette@example.com' })).toBe(false);
   });
 
   it('chip labels', () => {
     expect(roleChipLabel(owner)).toBe('Owner');
-    expect(roleChipLabel(jessica)).toBe('Admin');
-    expect(roleChipLabel(robert)).toBe('Member');
+    expect(roleChipLabel(juliana)).toBe('Admin');
+    expect(roleChipLabel(rupert)).toBe('Member');
     expect(statusChipLabel(pending)).toBe('Invited');
-    expect(statusChipLabel(robert)).toBe('Accepted');
+    expect(statusChipLabel(rupert)).toBe('Accepted');
     expect(statusChipLabel(declined)).toBe('Declined');
-    expect(textsChipLabel(jessica)).toBe('Texts: opted in');
+    expect(textsChipLabel(juliana)).toBe('Texts: opted in');
     expect(textsChipLabel(pending)).toBe('Texts: invited');
-    expect(textsChipLabel(robert)).toBe('Texts: none');
-    expect(textsChipLabel({ ...robert, smsStatus: 'opted_out' })).toBe('Texts: opted out');
+    expect(textsChipLabel(rupert)).toBe('Texts: none');
+    expect(textsChipLabel({ ...rupert, smsStatus: 'opted_out' })).toBe('Texts: opted out');
   });
 });

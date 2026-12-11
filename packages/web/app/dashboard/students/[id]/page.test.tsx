@@ -151,7 +151,7 @@ describe('EditStudentPage (TDD / ISP)', () => {
         userId: 'user-owner',
         access: 'member',
         peopleCount: 3,
-        invitedBy: { userId: 'user-owner', name: 'Ricardo' },
+        invitedBy: { userId: 'user-owner', name: 'Raymond' },
       } satisfies IStudent);
       render(<EditStudentPage />);
       await waitFor(() => expect(screen.getByTestId('student-tabs')).toBeTruthy());
@@ -159,7 +159,7 @@ describe('EditStudentPage (TDD / ISP)', () => {
       expect(screen.getByTestId('student-overview-readonly')).toBeTruthy();
       expect(screen.queryByTestId('button-save-student')).toBeNull();
       expect((screen.getByTestId('input-student-name') as HTMLInputElement).disabled).toBe(true);
-      expect(screen.getByTestId('shared-with-you').textContent).toContain('Shared with you · by Ricardo');
+      expect(screen.getByTestId('shared-with-you').textContent).toContain('Shared with you · by Raymond');
     });
 
     it('renders no role-gated control while the student is still loading', () => {

@@ -11,7 +11,7 @@ import {
 import { installSourceLinkParser } from './installSourceDeepLink';
 import type { IPendingSourceInviteStore } from './types';
 
-const AVA_TOKEN = 'ab'.repeat(32);
+const AMY_TOKEN = 'ab'.repeat(32);
 const AVERY: ISourceInvitePayload = {
   provider: 'skyward',
   adapterId: SOURCE_INVITE_ADAPTER_IDS.skyward,
@@ -29,7 +29,7 @@ describe('handleInstallLink', () => {
       take: jest.fn(),
     };
     const redeem = jest.fn();
-    await handleInstallLink(`scholarmancy://install-source?t=${AVA_TOKEN}`, {
+    await handleInstallLink(`scholarmancy://install-source?t=${AMY_TOKEN}`, {
       parser: installSourceLinkParser,
       pending,
       redeem,
@@ -38,14 +38,14 @@ describe('handleInstallLink', () => {
       onApplied: jest.fn(),
       onError: jest.fn(),
     });
-    expect(pending.save).toHaveBeenCalledWith(AVA_TOKEN);
+    expect(pending.save).toHaveBeenCalledWith(AMY_TOKEN);
     expect(redeem).not.toHaveBeenCalled();
   });
 
   it('redeems and applies when logged in', async () => {
     const onApplied = jest.fn();
     const apply = jest.fn().mockResolvedValue({ sourceId: 'local-skyward-skyward.iscorp.com' });
-    await handleInstallLink(`scholarmancy://install-source?t=${AVA_TOKEN}`, {
+    await handleInstallLink(`scholarmancy://install-source?t=${AMY_TOKEN}`, {
       parser: installSourceLinkParser,
       pending: { save: jest.fn(), take: jest.fn() },
       redeem: jest.fn().mockResolvedValue(AVERY),
@@ -63,7 +63,7 @@ describe('handleInstallLink', () => {
 
   it('alerts generic expiry on redeem failure', async () => {
     const onError = jest.fn();
-    await handleInstallLink(`scholarmancy://install-source?t=${AVA_TOKEN}`, {
+    await handleInstallLink(`scholarmancy://install-source?t=${AMY_TOKEN}`, {
       parser: installSourceLinkParser,
       pending: { save: jest.fn(), take: jest.fn() },
       redeem: jest.fn().mockRejectedValue(new Error('nope')),
@@ -78,7 +78,7 @@ describe('handleInstallLink', () => {
   it('redeemPendingInstall takes then redeems', async () => {
     const onApplied = jest.fn();
     await redeemPendingInstall({
-      pending: { save: jest.fn(), take: jest.fn().mockResolvedValue(AVA_TOKEN) },
+      pending: { save: jest.fn(), take: jest.fn().mockResolvedValue(AMY_TOKEN) },
       redeem: jest.fn().mockResolvedValue(AVERY),
       apply: { apply: jest.fn().mockResolvedValue({}) },
       onApplied,

@@ -300,7 +300,7 @@ describe('studentsApi', () => {
       fetchSpy.mockResolvedValue(
         fakeResponse({
           studentId: 'stu-1',
-          studentName: 'Ava',
+          studentName: 'Amy',
           overallGPA: 90,
           atRiskCourses: 0,
           courseGrades: [

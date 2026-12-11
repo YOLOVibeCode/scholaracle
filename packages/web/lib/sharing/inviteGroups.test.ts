@@ -13,7 +13,7 @@ function invite(
     ...(extra.invitedByName ? { invitedByName: extra.invitedByName } : {}),
     ...(extra.inviteGroupId ? { inviteGroupId: extra.inviteGroupId } : {}),
     invite: {
-      email: 'jessica@example.com',
+      email: 'juliana@example.com',
       role: 'parent',
       status: 'pending',
       invitedAt: extra.invitedAt ?? '2026-11-09T10:00:00.000Z',
@@ -25,24 +25,24 @@ function invite(
 describe('groupPendingInvites', () => {
   it('turns one invitation across three students into one card', () => {
     const groups = groupPendingInvites([
-      invite('s-chris', 'Christian', { inviteGroupId: 'grp-1', invitedByName: 'Ricardo', isAdmin: true, invitedAt: '2026-11-09T10:00:01.000Z' }),
-      invite('s-ava', 'Ava', { inviteGroupId: 'grp-1', invitedByName: 'Ricardo', isAdmin: true }),
-      invite('s-gid', 'Gideon', { inviteGroupId: 'grp-1', invitedByName: 'Ricardo', isAdmin: true, invitedAt: '2026-11-09T10:00:02.000Z' }),
+      invite('s-chris', 'Cornelius', { inviteGroupId: 'grp-1', invitedByName: 'Raymond', isAdmin: true, invitedAt: '2026-11-09T10:00:01.000Z' }),
+      invite('s-amy', 'Amy', { inviteGroupId: 'grp-1', invitedByName: 'Raymond', isAdmin: true }),
+      invite('s-gid', 'Graham', { inviteGroupId: 'grp-1', invitedByName: 'Raymond', isAdmin: true, invitedAt: '2026-11-09T10:00:02.000Z' }),
     ]);
     expect(groups).toHaveLength(1);
     expect(groups[0]).toMatchObject({
       key: 'grp-1',
-      inviterName: 'Ricardo',
+      inviterName: 'Raymond',
       isAdmin: true,
       label: 'parent',
       selection: { inviteGroupId: 'grp-1' },
     });
-    expect(groups[0]!.students.map((s) => s.name)).toEqual(['Ava', 'Christian', 'Gideon']);
+    expect(groups[0]!.students.map((s) => s.name)).toEqual(['Amy', 'Cornelius', 'Graham']);
   });
 
   it('keeps separate groups apart and gives each legacy entry its own card (they may differ in role or admin)', () => {
     const groups = groupPendingInvites([
-      invite('s-ava', 'Ava', { inviteGroupId: 'grp-1', invitedByName: 'Ricardo' }),
+      invite('s-amy', 'Amy', { inviteGroupId: 'grp-1', invitedByName: 'Raymond' }),
       invite('s-old', 'Old Entry', { invitedBy: 'u-other', isAdmin: true }),
       invite('s-old2', 'Older Entry', { invitedBy: 'u-other' }),
     ]);
@@ -62,8 +62,8 @@ describe('groupPendingInvites', () => {
 
   it('joinNames reads naturally', () => {
     expect(joinNames([])).toBe('a student');
-    expect(joinNames(['Ava'])).toBe('Ava');
-    expect(joinNames(['Ava', 'Christian'])).toBe('Ava and Christian');
-    expect(joinNames(['Ava', 'Christian', 'Gideon'])).toBe('Ava, Christian and Gideon');
+    expect(joinNames(['Amy'])).toBe('Amy');
+    expect(joinNames(['Amy', 'Cornelius'])).toBe('Amy and Cornelius');
+    expect(joinNames(['Amy', 'Cornelius', 'Graham'])).toBe('Amy, Cornelius and Graham');
   });
 });

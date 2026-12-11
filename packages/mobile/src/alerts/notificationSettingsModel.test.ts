@@ -177,13 +177,13 @@ describe('weekly review copy switches (spec §3.3 Q2)', () => {
         studentId: 's-zoe',
         name: 'Zoe',
         access: 'member',
-        invitedBy: { userId: 'u-owner', name: 'Ricardo' },
+        invitedBy: { userId: 'u-owner', name: 'Raymond' },
         contactEmail: 'me+invite@example.com',
         alerts: { receiveAlerts: true, alertChannels: ['email', 'sms'], weeklyReviewCopy: true },
       },
       {
-        studentId: 's-ava',
-        name: 'Ava',
+        studentId: 's-amy',
+        name: 'Amy',
         access: 'owner',
         alerts: {
           receiveAlerts: false,
@@ -199,20 +199,20 @@ describe('weekly review copy switches (spec §3.3 Q2)', () => {
   it('builds one row per student, by name, off unless the server says true', () => {
     const rows = weeklyReviewRows(MINE);
     expect(rows.map((r) => [r.name, r.access, r.enabled])).toEqual([
-      ['Ava', 'owner', false],
+      ['Amy', 'owner', false],
       ['Zoe', 'member', true],
     ]);
     expect(WEEKLY_REVIEW_SWITCH_LABEL).toBe('Send me the weekly review');
   });
 
   it('owner: sends only the toggle; the patch keeps channels, types and "now"/"digest"', () => {
-    const [ava] = weeklyReviewRows(MINE);
-    expect(weeklyReviewToggleRequest(ava!, true)).toEqual({
+    const [amy] = weeklyReviewRows(MINE);
+    expect(weeklyReviewToggleRequest(amy!, true)).toEqual({
       kind: 'owner',
-      studentId: 's-ava',
+      studentId: 's-amy',
       body: { weeklyReviewCopy: true },
     });
-    expect(weeklyReviewToggleRequest(ava!, false).body).toEqual({ weeklyReviewCopy: false });
+    expect(weeklyReviewToggleRequest(amy!, false).body).toEqual({ weeklyReviewCopy: false });
   });
 
   it("shared adult: sends only the toggle, addressed by the row's invite email", () => {
@@ -234,7 +234,7 @@ describe('weekly review copy switches (spec §3.3 Q2)', () => {
 
   it('flips one row and leaves the others alone', () => {
     const rows = weeklyReviewRows(MINE);
-    const next = setWeeklyReviewEnabled(rows, 's-ava', true);
+    const next = setWeeklyReviewEnabled(rows, 's-amy', true);
     expect(next.map((r) => r.enabled)).toEqual([true, true]);
     expect(setWeeklyReviewEnabled(next, 's-zoe', false).map((r) => r.enabled)).toEqual([
       true,

@@ -2,7 +2,7 @@
  * The daily text summary: one text per person per school day, at the time they picked,
  * when something is missing for a child they get texts about.
  *
- *   Scholarmancy: Christian 5 missing (2 new), Gideon 2, Ava 3. scholarmancy.com/s/Ab3xK9pQ2z Reply STOP to opt out.
+ *   Scholarmancy: Cornelius 5 missing (2 new), Graham 2, Amy 3. scholarmancy.com/s/Ab3xK9pQ2z Reply STOP to opt out.
  *
  * The schedule calls `flush` every minute. A person's summary is due at their time
  * (`dueTextSummarySlot`), waits out their quiet hours, and is dealt with once per school day:

@@ -106,17 +106,17 @@ describe('MagicLoginTokenRepository', () => {
 
     it("revokes a shared adult's links for ONE student, leaving other students' links valid", async () => {
       const userId = new ObjectId().toHexString();
-      const ava = new ObjectId().toHexString();
-      const christian = new ObjectId().toHexString();
+      const amy = new ObjectId().toHexString();
+      const cornelius = new ObjectId().toHexString();
       const expiresAt = new Date(Date.now() + hour);
-      await repository.createForUser('sharedParent', userId, 'hash-ava', expiresAt, ava);
-      await repository.createForUser('sharedParent', userId, 'hash-chris', expiresAt, christian);
+      await repository.createForUser('sharedParent', userId, 'hash-amy', expiresAt, amy);
+      await repository.createForUser('sharedParent', userId, 'hash-chris', expiresAt, cornelius);
       // A legacy link that carries no student is revoked too (it could open anything).
       await repository.createForUser('sharedParent', userId, 'hash-legacy', expiresAt);
 
-      await repository.invalidateUnusedForUser('sharedParent', userId, ava);
+      await repository.invalidateUnusedForUser('sharedParent', userId, amy);
 
-      expect(await repository.consumeValid('hash-ava')).toBeNull();
+      expect(await repository.consumeValid('hash-amy')).toBeNull();
       expect(await repository.consumeValid('hash-legacy')).toBeNull();
       expect(await repository.consumeValid('hash-chris')).toEqual({ userId });
     });

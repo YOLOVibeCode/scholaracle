@@ -15,8 +15,8 @@ describe('sharing common helpers', () => {
 
   it('joins names in prose', () => {
     expect(joinNames([])).toBe('');
-    expect(joinNames(['Ava'])).toBe('Ava');
-    expect(joinNames(['Ava', 'Christian'])).toBe('Ava and Christian');
-    expect(joinNames(['Ava', 'Christian', 'Gideon'])).toBe('Ava, Christian and Gideon');
+    expect(joinNames(['Amy'])).toBe('Amy');
+    expect(joinNames(['Amy', 'Cornelius'])).toBe('Amy and Cornelius');
+    expect(joinNames(['Amy', 'Cornelius', 'Graham'])).toBe('Amy, Cornelius and Graham');
   });
 });

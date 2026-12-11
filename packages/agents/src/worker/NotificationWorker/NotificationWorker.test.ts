@@ -152,7 +152,7 @@ describe('NotificationWorker', () => {
     it('hands a student_needs_help notify job to the service with the resolved adults (R3)', async () => {
       const resolved = [
         { parentEmail: 'owner@example.com', userId: 'parent-1', recipientType: 'parent' as const },
-        { parentEmail: 'gideon@school.edu', recipientType: 'student' as const },
+        { parentEmail: 'graham@school.edu', recipientType: 'student' as const },
       ];
       const resolveAllAlertRecipients = jest.fn().mockResolvedValue(resolved);
       const worker = new NotificationWorker(mockMongoQueue, mockNotificationService, {
@@ -165,7 +165,7 @@ describe('NotificationWorker', () => {
         courseName: 'Math',
         dueAt: '2026-11-10T22:00:00.000Z',
         note: "I don't get #7",
-        studentName: 'Gideon Vega',
+        studentName: 'Graham Voss',
       };
       const jobId = 'help-1';
       const job: IJob = {
@@ -174,7 +174,7 @@ describe('NotificationWorker', () => {
         name: 'deliver-notification',
         data: {
           alert: {
-            studentId: 'gideon-id',
+            studentId: 'graham-id',
             type: AlertType.STUDENT_NEEDS_HELP,
             severity: 'info',
             relatedData,
@@ -192,13 +192,13 @@ describe('NotificationWorker', () => {
 
       await worker.processJob(job);
 
-      expect(resolveAllAlertRecipients).toHaveBeenCalledWith('gideon-id');
+      expect(resolveAllAlertRecipients).toHaveBeenCalledWith('graham-id');
       expect(mockNotificationService.processAlertEnqueueDeliver).toHaveBeenCalledTimes(1);
       const [alert, queue, recipients] = mockNotificationService.processAlertEnqueueDeliver.mock
         .calls[0] as [Alert, MongoQueue, readonly unknown[]];
       expect(alert.type).toBe(AlertType.STUDENT_NEEDS_HELP);
       expect(alert.severity).toBe('info');
-      expect(alert.studentId).toBe('gideon-id');
+      expect(alert.studentId).toBe('graham-id');
       expect(alert.userId).toBe('parent-1');
       expect(alert.relatedData).toEqual(relatedData);
       expect(queue).toBe(mockMongoQueue);

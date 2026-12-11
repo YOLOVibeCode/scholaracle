@@ -9,10 +9,10 @@ import { TEXTS_PROMPT_SENTENCE, textsPromptHtml } from '../textsPrompt';
 
 const RAW_TOKEN = 'tok_3f9a-SECRET-base64url';
 const INVITE = {
-  to: 'jessica@example.com',
-  recipientName: 'Jessica',
-  inviterName: 'Ricardo',
-  studentNames: ['Ava', 'Christian', 'Gideon'],
+  to: 'juliana@example.com',
+  recipientName: 'Juliana',
+  inviterName: 'Raymond',
+  studentNames: ['Amy', 'Cornelius', 'Graham'],
   inviteUrl: `https://scholarmancy.com/magic?token=${RAW_TOKEN}`,
   baseUrl: 'https://scholarmancy.com/',
   expiresInDays: 7,
@@ -21,7 +21,7 @@ const INVITE = {
 describe('renderSharingInviteEmail', () => {
   it('names every student once, in the subject, the list and the plain text', () => {
     const { subject, html, text } = renderSharingInviteEmail(INVITE);
-    expect(subject).toBe('Ricardo invited you to follow Ava, Christian and Gideon on Scholarmancy');
+    expect(subject).toBe('Raymond invited you to follow Amy, Cornelius and Graham on Scholarmancy');
     for (const name of INVITE.studentNames) {
       expect(html).toContain(`<li>${name}</li>`);
       expect(text).toContain(`  - ${name}`);
@@ -46,11 +46,11 @@ describe('renderSharingInviteEmail', () => {
     const { html } = renderSharingInviteEmail({
       ...INVITE,
       inviterName: '<script>alert(1)</script>',
-      studentNames: ['Ava "A" <b>'],
+      studentNames: ['Amy "A" <b>'],
     });
     expect(html).not.toContain('<script>');
     expect(html).toContain('&lt;script&gt;');
-    expect(html).toContain('<li>Ava &quot;A&quot; &lt;b&gt;</li>');
+    expect(html).toContain('<li>Amy &quot;A&quot; &lt;b&gt;</li>');
   });
 
   it('contains nothing but the one-time token: no ids, hashes or passwords', () => {
@@ -62,9 +62,9 @@ describe('renderSharingInviteEmail', () => {
   });
 
   it('joinNames reads naturally for one, two and many', () => {
-    expect(joinNames(['Ava'])).toBe('Ava');
-    expect(joinNames(['Ava', 'Christian'])).toBe('Ava and Christian');
-    expect(joinNames(['Ava', 'Christian', 'Gideon'])).toBe('Ava, Christian and Gideon');
+    expect(joinNames(['Amy'])).toBe('Amy');
+    expect(joinNames(['Amy', 'Cornelius'])).toBe('Amy and Cornelius');
+    expect(joinNames(['Amy', 'Cornelius', 'Graham'])).toBe('Amy, Cornelius and Graham');
     expect(joinNames([])).toBe('a student');
   });
 });
@@ -103,12 +103,12 @@ describe('renderSharingLeftEmail', () => {
   it('tells the owner who stopped following whom', () => {
     const { subject, text, html } = renderSharingLeftEmail({
       to: 'owner@example.com',
-      leaverName: 'Jennifer',
-      studentName: 'Gideon',
+      leaverName: 'Jeanette',
+      studentName: 'Graham',
       baseUrl: 'https://scholarmancy.com',
     });
-    expect(subject).toBe('Jennifer no longer follows Gideon on Scholarmancy');
-    expect(text).toContain('Jennifer no longer follows Gideon.');
+    expect(subject).toBe('Jeanette no longer follows Graham on Scholarmancy');
+    expect(text).toContain('Jeanette no longer follows Graham.');
     expect(html).toContain('href="https://scholarmancy.com/dashboard"');
   });
 });
@@ -136,9 +136,9 @@ describe('SharingInviteEmailSender', () => {
 
     expect(transport.sent).toHaveLength(1);
     const mail = transport.sent[0]!;
-    expect(mail.to).toBe('jessica@example.com');
+    expect(mail.to).toBe('juliana@example.com');
     expect(mail.from).toEqual({ email: 'noreply@scholarmancy.com', name: 'Scholarmancy' });
-    expect(mail.subject).toContain('Ava, Christian and Gideon');
+    expect(mail.subject).toContain('Amy, Cornelius and Graham');
     expect(mail.html).toContain('/magic?token=');
   });
 
@@ -151,13 +151,13 @@ describe('SharingInviteEmailSender', () => {
 
     await sender.sendLeftNotice({
       to: 'owner@example.com',
-      leaverName: 'Robert',
-      studentName: 'Ava',
+      leaverName: 'Rupert',
+      studentName: 'Amy',
       baseUrl: 'https://scholarmancy.com',
     });
 
     expect(transport.sent.map((m) => m.subject)).toEqual([
-      'Robert no longer follows Ava on Scholarmancy',
+      'Rupert no longer follows Amy on Scholarmancy',
     ]);
   });
 });

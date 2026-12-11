@@ -7,9 +7,9 @@ import { StudentGradeStripRow } from './StudentGradeStripRow';
 import type { ICourseGrade, IStudent, IStudentGradesResponse } from '@/lib/api/students';
 
 const base: IStudent = {
-  id: 's-ava',
+  id: 's-amy',
   userId: 'u-owner',
-  name: 'Ava',
+  name: 'Amy',
   grade: '10',
   peopleCount: 1,
   access: 'owner',
@@ -52,12 +52,12 @@ describe('StudentGradeStripRow sharing badge', () => {
           ...base,
           access: 'member',
           peopleCount: 3,
-          invitedBy: { userId: 'u-owner', name: 'Ricardo' },
+          invitedBy: { userId: 'u-owner', name: 'Raymond' },
         }}
         grades={null}
       />
     );
-    expect(screen.getByTestId('shared-with-you')).toHaveTextContent('Shared with you · by Ricardo');
+    expect(screen.getByTestId('shared-with-you')).toHaveTextContent('Shared with you · by Raymond');
   });
 
   it('still shows the badge without an inviter name, and never for the owner', () => {

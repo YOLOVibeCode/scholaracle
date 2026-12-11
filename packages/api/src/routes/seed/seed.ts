@@ -24,9 +24,9 @@ import {
   DEMO_STUDENTS,
   DEMO_STUDENT_USER_EMMA,
   DEMO_STUDENT_USER_LIAM,
-  DEMO_CONTACT_JESSICA,
+  DEMO_CONTACT_JULIANA,
   DEMO_CONTACT_RICKY,
-  DEMO_CONTACT_JENNIFER,
+  DEMO_CONTACT_JEANETTE,
   DEMO_CONTACT_PASSWORD,
   buildDemoCourseDocs,
   buildDemoAssignmentDocs,
@@ -92,7 +92,7 @@ function isSeedFixtureEmail(normalizedEmail: string): boolean {
   if (normalizedEmail.endsWith('@scholaracle.com')) {
     return true;
   }
-  const extraAllowed = [DEMO_CONTACT_JESSICA, DEMO_CONTACT_RICKY, DEMO_CONTACT_JENNIFER];
+  const extraAllowed = [DEMO_CONTACT_JULIANA, DEMO_CONTACT_RICKY, DEMO_CONTACT_JEANETTE];
   return extraAllowed.some((e) => e.toLowerCase() === normalizedEmail);
 }
 
@@ -772,7 +772,7 @@ export async function ensureDemoHousehold(
   const liamId = liam?._id?.toString();
 
   // Ensure demo contact users exist (for accepted contacts)
-  for (const email of [DEMO_CONTACT_JESSICA, DEMO_CONTACT_RICKY]) {
+  for (const email of [DEMO_CONTACT_JULIANA, DEMO_CONTACT_RICKY]) {
     const existing = await userRepository.findByEmail(email);
     if (!existing) {
       await authService.register(email, contactPassword, email.split('@')[0] ?? 'Demo');
@@ -782,15 +782,15 @@ export async function ensureDemoHousehold(
       });
     }
   }
-  const jessicaUser = await userRepository.findByEmail(DEMO_CONTACT_JESSICA);
+  const julianaUser = await userRepository.findByEmail(DEMO_CONTACT_JULIANA);
   const rickyUser = await userRepository.findByEmail(DEMO_CONTACT_RICKY);
   const invitedAt = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
   const acceptedAt = new Date(Date.now() - 5 * 24 * 60 * 60 * 1000);
 
   const emmaSharedWith: ISharedParent[] = [
     {
-      userId: jessicaUser?._id?.toString(),
-      email: DEMO_CONTACT_JESSICA,
+      userId: julianaUser?._id?.toString(),
+      email: DEMO_CONTACT_JULIANA,
       name: 'Jamie Demo',
       role: 'parent',
       status: 'accepted',
@@ -813,8 +813,8 @@ export async function ensureDemoHousehold(
   ];
   const liamSharedWith: ISharedParent[] = [
     {
-      userId: jessicaUser?._id?.toString(),
-      email: DEMO_CONTACT_JESSICA,
+      userId: julianaUser?._id?.toString(),
+      email: DEMO_CONTACT_JULIANA,
       name: 'Jamie Demo',
       role: 'parent',
       status: 'accepted',
@@ -824,7 +824,7 @@ export async function ensureDemoHousehold(
       alertChannels: ['email', 'sms'],
     },
     {
-      email: DEMO_CONTACT_JENNIFER,
+      email: DEMO_CONTACT_JEANETTE,
       name: 'Jordan Demo',
       role: 'parent',
       status: 'pending',

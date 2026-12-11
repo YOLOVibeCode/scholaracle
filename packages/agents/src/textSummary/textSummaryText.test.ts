@@ -29,11 +29,11 @@ const line = (name: string, missingTotal: number, missingNew = 0): ISummaryTextL
 describe('the daily text summary', () => {
   it('reads as the owner wrote it', () => {
     const body = buildDailySummarySmsBody(
-      [line('Christian Example', 5, 2), line('Gideon Example', 2), line('Ava Example', 3)],
+      [line('Cornelius Example', 5, 2), line('Graham Example', 2), line('Amy Example', 3)],
       LINK
     );
 
-    expect(body).toBe(`Scholarmancy: Christian 5 missing (2 new), Gideon 2, Ava 3. ${TAIL}`);
+    expect(body).toBe(`Scholarmancy: Cornelius 5 missing (2 new), Graham 2, Amy 3. ${TAIL}`);
     expectOneSegment(body);
   });
 
@@ -75,9 +75,9 @@ describe('the daily text summary', () => {
   it('fits five children with ordinary names without leaving anyone out', () => {
     const body = buildDailySummarySmsBody(
       [
-        line('Christian', 5, 2),
-        line('Gideon', 2),
-        line('Ava', 3),
+        line('Cornelius', 5, 2),
+        line('Graham', 2),
+        line('Amy', 3),
         line('Rosalind', 1, 1),
         line('Theo', 7),
       ],
@@ -86,7 +86,7 @@ describe('the daily text summary', () => {
 
     expectOneSegment(body);
     expect(body).not.toContain('more');
-    expect(body).toContain('Christian 5 missing (2 new)');
+    expect(body).toContain('Cornelius 5 missing (2 new)');
   });
 
   it('shortens long names before it leaves a child out', () => {
@@ -126,7 +126,7 @@ describe('the daily text summary', () => {
     const url =
       'https://scholaracle-web-production-environment-preview.up.railway.app/s/Ab3xK9pQ2z';
     const body = buildDailySummarySmsBody(
-      [line('Christian', 5, 2), line('Gideon', 2), line('Ava', 3)],
+      [line('Cornelius', 5, 2), line('Graham', 2), line('Amy', 3)],
       url
     );
     expect(body).toContain(smsLinkText(url));
@@ -136,14 +136,14 @@ describe('the daily text summary', () => {
 
 describe('the text after a sync', () => {
   it('reads as the owner wrote it', () => {
-    const body = buildMissingSyncSmsBody(line('Christian Example', 5, 2), LINK);
-    expect(body).toBe(`Scholarmancy: Christian 2 new missing (5 total). ${TAIL}`);
+    const body = buildMissingSyncSmsBody(line('Cornelius Example', 5, 2), LINK);
+    expect(body).toBe(`Scholarmancy: Cornelius 2 new missing (5 total). ${TAIL}`);
     expectOneSegment(body);
   });
 
   it('never says fewer in total than are new', () => {
-    expect(buildMissingSyncSmsBody(line('Ava', 1, 3), LINK)).toBe(
-      `Scholarmancy: Ava 3 new missing (3 total). ${TAIL}`
+    expect(buildMissingSyncSmsBody(line('Amy', 1, 3), LINK)).toBe(
+      `Scholarmancy: Amy 3 new missing (3 total). ${TAIL}`
     );
   });
 
@@ -168,23 +168,23 @@ describe('summaryTextOrder', () => {
 describe('buildEscalationSmsBody', () => {
   it('says how many are new and how many in all, in one segment the gate leaves alone', () => {
     const body = buildEscalationSmsBody(
-      { name: 'Christian Example', missingTotal: 6, missingNew: 4 },
+      { name: 'Cornelius Example', missingTotal: 6, missingNew: 4 },
       LINK
     );
 
-    expect(body).toBe(`Scholarmancy: Christian has 4 new missing (6 total). ${TAIL}`);
+    expect(body).toBe(`Scholarmancy: Cornelius has 4 new missing (6 total). ${TAIL}`);
     expectOneSegment(body);
   });
 
   it('says it is still missing, not new, for the school-day rule', () => {
     const body = buildEscalationSmsBody(
-      { name: 'Christian Example', missingTotal: 5, missingNew: 2 },
+      { name: 'Cornelius Example', missingTotal: 5, missingNew: 2 },
       LINK,
       { kind: 'still_missing', schoolDays: 2 }
     );
 
     expect(body).toBe(
-      `Scholarmancy: Christian has 2 still missing after 2 school days (5 total). ${TAIL}`
+      `Scholarmancy: Cornelius has 2 still missing after 2 school days (5 total). ${TAIL}`
     );
     expectOneSegment(body);
   });

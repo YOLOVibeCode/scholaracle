@@ -1,8 +1,8 @@
 /**
  * The two texted summaries, each one GSM-7 segment with a short link to its own page:
  *
- * - daily:      "Scholarmancy: Christian 5 missing (2 new), Gideon 2, Ava 3. scholarmancy.com/s/Ab3xK9pQ2z Reply STOP to opt out."
- * - after sync: "Scholarmancy: Christian 2 new missing (5 total). scholarmancy.com/s/Ab3xK9pQ2z Reply STOP to opt out."
+ * - daily:      "Scholarmancy: Cornelius 5 missing (2 new), Graham 2, Amy 3. scholarmancy.com/s/Ab3xK9pQ2z Reply STOP to opt out."
+ * - after sync: "Scholarmancy: Cornelius 2 new missing (5 total). scholarmancy.com/s/Ab3xK9pQ2z Reply STOP to opt out."
  *
  * The brand and the STOP words are written here, so the gate (`ensureBrandSmsBody`) finds
  * both and adds neither. Names are shortened before a child is left out ("+2 more"); a count
@@ -160,8 +160,8 @@ export type EscalationTextReason =
  * The text that goes at once for serious missing work, even to a person who keeps their
  * texts for the daily summary:
  *
- *   "Scholarmancy: Christian has 4 new missing (6 total). scholarmancy.com/s/Ab3xK9pQ2z Reply STOP to opt out."
- *   "Scholarmancy: Christian has 2 still missing after 2 school days (6 total). scholarmancy.com/s/... "
+ *   "Scholarmancy: Cornelius has 4 new missing (6 total). scholarmancy.com/s/Ab3xK9pQ2z Reply STOP to opt out."
+ *   "Scholarmancy: Cornelius has 2 still missing after 2 school days (6 total). scholarmancy.com/s/... "
  *
  * @param line - the child; `missingNew` is how many the reason is about (new, or still missing)
  */

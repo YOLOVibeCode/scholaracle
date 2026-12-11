@@ -3,7 +3,7 @@
  *  - a brand-new invitee gets a parent account with a random password and `forcePasswordReset`
  *    (the clients' "set a password" prompt), every pending entry for that email among the
  *    token's students is accepted, and they are signed in;
- *  - the lookup is case-insensitive, so an existing "Jessica@Example.com" account is bound
+ *  - the lookup is case-insensitive, so an existing "Juliana@Example.com" account is bound
  *    instead of a duplicate being created;
  *  - an existing account is signed in and accepted without touching its password;
  *  - the flag is cleared by the reset-password flow and by an OAuth sign-in;
@@ -27,7 +27,7 @@ const BASE_URL = 'http://test.example';
 const OWNER = 'owner-mig@example.com';
 const EXISTING = 'existing-mig@example.com';
 const NEWBIE = 'newbie-mig@example.com';
-const MIXED_CASE = 'Jessica-Mig@Example.com';
+const MIXED_CASE = 'Juliana-Mig@Example.com';
 const INTERNAL_SECRET = 'magic-invite-group-test-secret';
 
 describe('POST /api/auth/magic with an invite-group token', () => {
@@ -130,11 +130,11 @@ describe('POST /api/auth/magic with an invite-group token', () => {
   }
 
   it('creates the parent account with forcePasswordReset, accepts every student, signs in', async () => {
-    const ava = await studentWithPendingInvite('Ava', NEWBIE);
-    const gideon = await studentWithPendingInvite('Gideon', NEWBIE);
+    const amy = await studentWithPendingInvite('Amy', NEWBIE);
+    const graham = await studentWithPendingInvite('Graham', NEWBIE);
     // A student the token does not cover stays pending.
     const other = await studentWithPendingInvite('Other', NEWBIE);
-    const token = await groupLink(NEWBIE, [ava, gideon]);
+    const token = await groupLink(NEWBIE, [amy, graham]);
 
     const res = await request(app).post('/api/auth/magic').send({ token });
 
@@ -148,7 +148,7 @@ describe('POST /api/auth/magic with an invite-group token', () => {
     expect(typeof user?.['passwordHash']).toBe('string');
 
     const students = new StudentRepository(database);
-    for (const id of [ava, gideon]) {
+    for (const id of [amy, graham]) {
       const s = await students.findById(id);
       expect(s?.sharedWith[0]).toMatchObject({
         status: 'accepted',
@@ -162,7 +162,7 @@ describe('POST /api/auth/magic with an invite-group token', () => {
       .collection('audit_logs')
       .find({ entityType: 'student_sharing', action: 'sharing:accept' })
       .toArray();
-    expect(audit.map((a) => a['entityId']).sort()).toEqual([ava, gideon].sort());
+    expect(audit.map((a) => a['entityId']).sort()).toEqual([amy, graham].sort());
     // The invitee, not "unknown", is the actor even though the route is public.
     expect(audit[0]?.['adminUserId']).toBe(user!['_id']!.toString());
 
@@ -175,11 +175,11 @@ describe('POST /api/auth/magic with an invite-group token', () => {
     const legacy = await new UserRepository(database).create({
       email: MIXED_CASE,
       passwordHash: 'legacy-hash',
-      name: 'Jessica',
+      name: 'Juliana',
     });
     const lower = MIXED_CASE.toLowerCase();
-    const ava = await studentWithPendingInvite('Ava', lower);
-    const token = await groupLink(lower, [ava]);
+    const amy = await studentWithPendingInvite('Amy', lower);
+    const token = await groupLink(lower, [amy]);
 
     const res = await request(app).post('/api/auth/magic').send({ token });
 
@@ -188,9 +188,9 @@ describe('POST /api/auth/magic with an invite-group token', () => {
     expect(res.body.forcePasswordReset).toBe(false);
     const matching = await database
       .collection('users')
-      .countDocuments({ email: { $regex: /^jessica-mig@example\.com$/i } });
+      .countDocuments({ email: { $regex: /^juliana-mig@example\.com$/i } });
     expect(matching).toBe(1);
-    expect((await new StudentRepository(database).findById(ava))?.sharedWith[0]).toMatchObject({
+    expect((await new StudentRepository(database).findById(amy))?.sharedWith[0]).toMatchObject({
       status: 'accepted',
       userId: legacy._id!.toString(),
     });
@@ -198,15 +198,15 @@ describe('POST /api/auth/magic with an invite-group token', () => {
 
   it('signs an existing account in and accepts, leaving its password and flag alone', async () => {
     const existing = await authService.register(EXISTING, 'password123', 'Existing Parent');
-    const ava = await studentWithPendingInvite('Ava', EXISTING);
-    const token = await groupLink(EXISTING, [ava]);
+    const amy = await studentWithPendingInvite('Amy', EXISTING);
+    const token = await groupLink(EXISTING, [amy]);
 
     const res = await request(app).post('/api/auth/magic').send({ token });
 
     expect(res.status).toBe(200);
     expect(res.body.user.id).toBe(existing.user?.id);
     expect(res.body.forcePasswordReset).toBe(false);
-    expect((await new StudentRepository(database).findById(ava))?.sharedWith[0]).toMatchObject({
+    expect((await new StudentRepository(database).findById(amy))?.sharedWith[0]).toMatchObject({
       status: 'accepted',
       userId: existing.user?.id,
     });
@@ -218,8 +218,8 @@ describe('POST /api/auth/magic with an invite-group token', () => {
   });
 
   it('clears forcePasswordReset once the person sets a password through the reset flow', async () => {
-    const ava = await studentWithPendingInvite('Ava', NEWBIE);
-    const token = await groupLink(NEWBIE, [ava]);
+    const amy = await studentWithPendingInvite('Amy', NEWBIE);
+    const token = await groupLink(NEWBIE, [amy]);
     const consumed = await request(app).post('/api/auth/magic').send({ token }).expect(200);
     const userId = consumed.body.user.id as string;
 
@@ -238,8 +238,8 @@ describe('POST /api/auth/magic with an invite-group token', () => {
   });
 
   it('clears forcePasswordReset when the person signs in with an OAuth provider instead', async () => {
-    const ava = await studentWithPendingInvite('Ava', NEWBIE);
-    const token = await groupLink(NEWBIE, [ava]);
+    const amy = await studentWithPendingInvite('Amy', NEWBIE);
+    const token = await groupLink(NEWBIE, [amy]);
     const consumed = await request(app).post('/api/auth/magic').send({ token }).expect(200);
     expect(consumed.body.forcePasswordReset).toBe(true);
 
@@ -264,9 +264,9 @@ describe('POST /api/auth/magic with an invite-group token', () => {
   });
 
   it('still accepts a legacy single-student pending-invite token', async () => {
-    const ava = await studentWithPendingInvite('Ava', NEWBIE);
+    const amy = await studentWithPendingInvite('Amy', NEWBIE);
     const issued = await new MagicLoginLink({ database, baseUrl: BASE_URL }).issueForContact(
-      ava,
+      amy,
       null,
       NEWBIE
     );
@@ -277,19 +277,19 @@ describe('POST /api/auth/magic with an invite-group token', () => {
     expect(res.status).toBe(200);
     expect(res.body.user).toMatchObject({ email: NEWBIE, role: 'parent' });
     expect(res.body.forcePasswordReset).toBe(true);
-    expect((await new StudentRepository(database).findById(ava))?.sharedWith[0]?.status).toBe(
+    expect((await new StudentRepository(database).findById(amy))?.sharedWith[0]?.status).toBe(
       'accepted'
     );
   });
 
   it('rejects an expired or unknown token without creating an account', async () => {
-    const ava = await studentWithPendingInvite('Ava', NEWBIE);
+    const amy = await studentWithPendingInvite('Amy', NEWBIE);
     const link = new MagicLoginLink({
       database,
       baseUrl: BASE_URL,
       now: () => new Date(Date.now() - 8 * 24 * 60 * 60 * 1000),
     });
-    const issued = await link.issueForInviteGroup(NEWBIE, [ava], 'grp-old');
+    const issued = await link.issueForInviteGroup(NEWBIE, [amy], 'grp-old');
     const expired = new URL(issued.loginUrl).searchParams.get('token')!;
 
     await request(app).post('/api/auth/magic').send({ token: expired }).expect(401);

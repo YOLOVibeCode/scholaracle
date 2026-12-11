@@ -4,15 +4,15 @@
 
 import { isInstallSourceDeepLink, parseInstallSourceToken } from './installSourceDeepLink';
 
-const AVA_TOKEN = 'ab'.repeat(32);
+const AMY_TOKEN = 'ab'.repeat(32);
 
 describe('installSourceDeepLink', () => {
   it.each([
-    [`scholarmancy://install-source?t=${AVA_TOKEN}`, AVA_TOKEN],
-    [`scholarmancy:install-source?t=${AVA_TOKEN}`, AVA_TOKEN],
-    [`scholarmancy:///install-source?t=${AVA_TOKEN}`, AVA_TOKEN],
-    [`  SCHOLARMANCY://install-source?t=${AVA_TOKEN}  `, AVA_TOKEN],
-    [`scholarmancy://install-source/?t=${AVA_TOKEN}`, AVA_TOKEN],
+    [`scholarmancy://install-source?t=${AMY_TOKEN}`, AMY_TOKEN],
+    [`scholarmancy:install-source?t=${AMY_TOKEN}`, AMY_TOKEN],
+    [`scholarmancy:///install-source?t=${AMY_TOKEN}`, AMY_TOKEN],
+    [`  SCHOLARMANCY://install-source?t=${AMY_TOKEN}  `, AMY_TOKEN],
+    [`scholarmancy://install-source/?t=${AMY_TOKEN}`, AMY_TOKEN],
   ])('parses token from %s', (url, expected) => {
     expect(isInstallSourceDeepLink(url)).toBe(true);
     expect(parseInstallSourceToken(url)).toBe(expected);
@@ -21,10 +21,10 @@ describe('installSourceDeepLink', () => {
   it.each([
     ['scholarmancy://demo', null],
     ['scholarmancy://diag', null],
-    [`https://api.example/install-source?t=${AVA_TOKEN}`, null],
+    [`https://api.example/install-source?t=${AMY_TOKEN}`, null],
     ['scholarmancy://install-source', null],
     ['scholarmancy://install-source?t=abc', null],
-    [`scholarmancy://install-source?t=${AVA_TOKEN}&password=x`, AVA_TOKEN],
+    [`scholarmancy://install-source?t=${AMY_TOKEN}&password=x`, AMY_TOKEN],
     [null, null],
     [undefined, null],
     ['not a url', null],

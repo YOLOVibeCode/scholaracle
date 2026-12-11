@@ -16,13 +16,13 @@ const pendingMock = sharingApi.getPendingInvites as jest.MockedFunction<
 >;
 
 const INVITE: ISharingPendingInvite = {
-  studentId: 's-ava',
-  studentName: 'Ava',
+  studentId: 's-amy',
+  studentName: 'Amy',
   invitedBy: 'u-owner',
-  invitedByName: 'Ricardo',
+  invitedByName: 'Raymond',
   inviteGroupId: 'grp-1',
   invite: {
-    email: 'jessica@example.com',
+    email: 'juliana@example.com',
     role: 'parent',
     status: 'pending',
     invitedAt: '2026-11-09T10:00:00.000Z',
@@ -45,13 +45,13 @@ describe('PendingInvitesBanner', () => {
   it('counts invitations by group and links to /dashboard/invites', async () => {
     pendingMock.mockResolvedValue([
       INVITE,
-      { ...INVITE, studentId: 's-chris', studentName: 'Christian' },
-      { ...INVITE, studentId: 's-gid', studentName: 'Gideon' },
+      { ...INVITE, studentId: 's-chris', studentName: 'Cornelius' },
+      { ...INVITE, studentId: 's-gid', studentName: 'Graham' },
     ]);
     render(<PendingInvitesBanner />);
     const banner = await screen.findByTestId('pending-invites-banner');
     expect(banner).toHaveTextContent('You have 1 pending invitation');
-    expect(screen.getByTestId('pending-invites-from')).toHaveTextContent('Ricardo shared students with you.');
+    expect(screen.getByTestId('pending-invites-from')).toHaveTextContent('Raymond shared students with you.');
     expect(screen.getByTestId('pending-invites-link')).toHaveAttribute('href', '/dashboard/invites');
   });
 
