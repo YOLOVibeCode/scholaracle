@@ -55,12 +55,12 @@ const SOURCE_PRIORITY: Record<string, number> = {
 
 ```
 Student: Avery Sample
-Course: English 1 (Period 4)
+Course: English 1 (Period 2)
 
-Canvas Grade:  85.84%  (projected from assignments, includes extra credit)
-Skyward Grade: 76%     (official grade from SIS)
+Canvas Grade:  88.50%  (projected from assignments, includes extra credit)
+Skyward Grade: 81%     (official grade from SIS)
 
-Result: bestGrade = 76 (Skyward takes precedence)
+Result: bestGrade = 81 (Skyward takes precedence)
 ```
 
 ### Period Normalization

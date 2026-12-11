@@ -9,7 +9,6 @@ description = "Committed public demo accounts and doc placeholders (not producti
 paths = [
   '''^packages/mobile/store-metadata/testflight\.json$''',
   '''^packages/mobile/src/demo/demoLogin\.ts$''',
-  '''^TRIGGER_DIGEST_GUIDE\.md$''',
   '''^packages/connector/src/aeries/aeries-adapter\.test\.ts$''',
   '''^scripts/test-gitleaks-hook\.sh$''',
   '''^packages/api/src/routes/seed/seed-test-token\.ts$''',

@@ -50,12 +50,12 @@ Each ingested entity stores both fields separately:
 
 ```json
 {
-  "userId": "69a4f0c73671c632ca591c7c",
+  "userId": "507f1f77bcf86cd799439011",
   "provider": "canvas",
   "adapterId": "canvas-browser",
   "studentExternalId": "avery-sample",
   "institutionExternalId": "exampleisd.instructure.com",
-  "externalId": "canvas-12242-assignment-68",
+  "externalId": "canvas-1001-assignment-68",
   "record": { /* assignment data */ }
 }
 ```

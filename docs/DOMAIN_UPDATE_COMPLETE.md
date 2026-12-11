@@ -146,11 +146,8 @@ Both are correct and intentional - the domain is `scholarmancy.com`, but the pro
 - packages/agents/src/worker/SyncWorker/SyncWorker.ts
 - packages/connector/src/canvas/canvas-adapter.test.ts
 
-**New Files (4 files)**:
+**New Files**:
 - DOMAIN_CONFIGURATION.md
-- packages/workers/comprehensive-digest.js (manual testing script)
-- packages/workers/diagnose-digest.js (diagnostic script)
-- packages/workers/force-comprehensive-digest.js (manual comprehensive digest sender)
 
 ## Commit
 
