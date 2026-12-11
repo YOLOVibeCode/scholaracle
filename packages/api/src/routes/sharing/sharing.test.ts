@@ -306,7 +306,7 @@ describe('/api/sharing (S1)', () => {
       const member = await invite({ email: STRANGER, label: 'parent', studentIds: [amy] }, rupert);
       expect(member.status).toBe(403);
       // A mixed list is refused as a whole before any write.
-      const ownKid = await createStudent('Roberts Kid', rupert);
+      const ownKid = await createStudent('Ruperts Kid', rupert);
       const mixed = await invite(
         { email: STRANGER, label: 'parent', studentIds: [ownKid, cornelius] },
         rupert
@@ -1083,7 +1083,7 @@ describe('/api/sharing (S1)', () => {
       const own = await request(app)
         .post('/api/students')
         .set('Authorization', `Bearer ${juliana.token}`)
-        .send({ name: 'Jessicas Kid', grade: 3 });
+        .send({ name: 'Julianas Kid', grade: 3 });
       expect(own.status).toBe(201);
       expect(own.body).toMatchObject({ access: 'owner', peopleCount: 1 });
       const second = await request(app)
