@@ -28,6 +28,8 @@ export interface ISubscriptionInfo {
   readonly hasStoreSubscription?: boolean;
   /** True when the buyer can cancel from the billing page. */
   readonly canCancel?: boolean;
+  /** The paid plan ended because a payment did not go through. */
+  readonly endedForMissedPayment?: boolean;
 }
 
 /** What the API answers to a plan change: when it applies, plus the full subscription. */

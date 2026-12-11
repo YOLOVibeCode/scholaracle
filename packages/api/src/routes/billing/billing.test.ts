@@ -790,17 +790,56 @@ describe('Billing Routes', () => {
       expect(res.body.subscription.cancelAtPeriodEnd).toBe(true);
     });
 
-    it('does not cancel a past-due subscription at the period end', async () => {
-      mockFindByUserId.mockResolvedValue({
+    describe('a past-due subscription', () => {
+      const pastDue = { ...paidSubscription, status: 'past_due', isActive: (): boolean => false };
+      const endedForPayment = {
         ...paidSubscription,
-        status: 'past_due',
-        isActive: () => false,
+        status: 'cancelled',
+        cancelAtPeriodEnd: false,
+        cancellationReason: 'payment_failed',
+        isActive: (): boolean => false,
+        effectivePlan: (): string => 'free',
+      };
+
+      beforeEach(() => {
+        // Past due until this server records the end, then ended for the missed payment.
+        mockFindByUserId.mockImplementation(() =>
+          Promise.resolve(mockUpdateSubscription.mock.calls.length > 0 ? endedForPayment : pastDue)
+        );
       });
 
-      await request(app).post('/api/billing/cancel').send({}).expect(409);
+      it('ends now, not at the period end, so the unpaid bill is not retried', async () => {
+        mockStoreClient.cancelSubscription.mockResolvedValue({
+          cancelAtPeriodEnd: false,
+          currentPeriodEnd: null,
+        });
 
-      expect(mockStoreClient.cancelSubscription).not.toHaveBeenCalled();
-      expect(mockUpdateSubscription).not.toHaveBeenCalled();
+        const res = await request(app).post('/api/billing/cancel').send({}).expect(200);
+
+        expect(mockStoreClient.cancelSubscription).toHaveBeenCalledWith('ns_sub_1', {
+          atPeriodEnd: false,
+        });
+        expect(mockUpdateSubscription).toHaveBeenCalledWith(
+          'user-1',
+          expect.objectContaining({ status: 'cancelled', cancellationReason: 'payment_failed' })
+        );
+        expect(res.body.subscription).toMatchObject({
+          status: 'cancelled',
+          effectivePlan: 'free',
+          canCancel: false,
+          endedForMissedPayment: true,
+        });
+      });
+
+      it('changes nothing here when the store fails, so pressing Cancel again can finish it', async () => {
+        mockStoreClient.cancelSubscription.mockRejectedValue(
+          new ExternalServiceError('Store 503 ERROR: down', { status: 503 })
+        );
+
+        await request(app).post('/api/billing/cancel').send({}).expect(502);
+
+        expect(mockUpdateSubscription).not.toHaveBeenCalled();
+      });
     });
 
     it('does not cancel a coupon trial, which the store does not hold', async () => {
@@ -852,10 +891,10 @@ describe('Billing Routes', () => {
         canCancel: true,
       },
       {
-        label: 'a past-due one',
+        label: 'a past-due one (cancelling ends it now)',
         overrides: { status: 'past_due', isActive: (): boolean => false },
         hasStoreSubscription: true,
-        canCancel: false,
+        canCancel: true,
       },
       {
         label: 'a cancelled one',
@@ -890,6 +929,23 @@ describe('Billing Routes', () => {
         expect(res.body.subscription.canCancel).toBe(canCancel);
       }
     );
+
+    it.each([
+      { label: 'ended for a missed payment', reason: 'payment_failed', expected: true },
+      { label: 'cancelled by the customer', reason: undefined, expected: false },
+    ])('says whether a cancelled plan $label', async ({ reason, expected }) => {
+      mockFindByUserId.mockResolvedValue({
+        ...paidSubscription,
+        status: 'cancelled',
+        ...(reason ? { cancellationReason: reason } : {}),
+        isActive: (): boolean => false,
+        effectivePlan: (): string => 'free',
+      });
+
+      const res = await request(app).get('/api/billing/subscription').expect(200);
+
+      expect(res.body.subscription.endedForMissedPayment).toBe(expected);
+    });
 
     it('offers nothing to manage when there is no subscription', async () => {
       mockFindByUserId.mockResolvedValue(null);

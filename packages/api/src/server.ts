@@ -852,6 +852,8 @@ export function createApp(config: IServerConfig = {}, database?: Db): Express {
           // Events from another store row or in the other mode change nothing here.
           storeAlias: webhookStoreAlias,
           storeMode: resolveStoreMode(relayEnv),
+          // A failed payment cancels the store subscription at once.
+          ...(storeClient ? { storeClient } : {}),
         })
       );
     }

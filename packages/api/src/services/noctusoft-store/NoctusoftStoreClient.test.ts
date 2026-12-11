@@ -161,6 +161,22 @@ describe('NoctusoftStoreClient', () => {
     });
   });
 
+  it('cancels a subscription at once when asked to', async () => {
+    const fetchMock = jest.fn().mockResolvedValue(
+      jsonResponse(200, {
+        subscriptionRef: 'ns_sub_1',
+        status: 'canceled',
+        cancelAtPeriodEnd: false,
+        currentPeriodEnd: null,
+      })
+    );
+    const client = new NoctusoftStoreClient(config, fetchMock);
+
+    await client.cancelSubscription('ns_sub_1', { atPeriodEnd: false });
+
+    expect(JSON.parse(String(lastCall(fetchMock).init.body))).toEqual({ atPeriodEnd: false });
+  });
+
   const swapPlanAnswer = {
     subscriptionRef: 'ns_sub_1',
     status: 'active',
