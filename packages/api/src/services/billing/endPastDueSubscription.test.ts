@@ -229,7 +229,7 @@ describe('endPastDueStoreSubscription (owner rule: a failed payment cancels at o
     expect((await subscriptions.findByUserId(userId))?.status).toBe('trialing');
   });
 
-  it('records an ended plan for a buyer with no row here yet', async () => {
+  it('records the store subscription as ended for a buyer with no plan here, without a reason to show', async () => {
     const outcome = await endPastDueStoreSubscription(
       { database, storeClient: storeClient() },
       { userId, storeSubscriptionId: 'sub_store_1' }
@@ -239,7 +239,8 @@ describe('endPastDueStoreSubscription (owner rule: a failed payment cancels at o
     expect(after?.status).toBe('cancelled');
     expect(after?.plan).toBe('free');
     expect(after?.storeSubscriptionId).toBe('sub_store_1');
-    expect(after?.cancellationReason).toBe(PAYMENT_FAILED_REASON);
+    // The billing page must not say "your Free plan ended because a payment did not go through".
+    expect(after?.cancellationReason ?? '').toBe('');
   });
 
   it('does nothing when neither the event nor the user names a store subscription', async () => {

@@ -170,6 +170,8 @@ async function endPlanForMissedPayment(
       });
     }
   } else {
+    // No plan here (its start never arrived): record the store subscription as ended, so
+    // a late start cannot revive it. No reason: the page has no paid plan to say ended.
     await subscriptionRepo.create({
       userId,
       plan: 'free',
@@ -178,7 +180,6 @@ async function endPlanForMissedPayment(
       currentPeriodEnd: now,
       billingCycle: 'monthly',
       cancelledAt: now,
-      cancellationReason: PAYMENT_FAILED_REASON,
       storeSubscriptionId,
     });
   }
