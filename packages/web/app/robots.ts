@@ -1,11 +1,8 @@
 import type { MetadataRoute } from 'next';
+import { headers } from 'next/headers';
+import { requestHost, robotsFor } from '@/lib/seo';
 
-export default function robots(): MetadataRoute.Robots {
-  return {
-    rules: {
-      userAgent: '*',
-      allow: ['/', '/privacy', '/terms', '/support', '/delete-account', '/pricing'],
-    },
-    sitemap: 'https://scholarmancy.com/sitemap.xml',
-  };
+/** Open on scholarmancy.com, closed on the test, dev and Railway hosts (see lib/seo.ts). */
+export default async function robots(): Promise<MetadataRoute.Robots> {
+  return robotsFor(requestHost(await headers()));
 }
