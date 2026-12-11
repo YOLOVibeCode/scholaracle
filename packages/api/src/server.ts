@@ -383,6 +383,11 @@ export function createApp(config: IServerConfig = {}, database?: Db): Express {
 
   app.use('/api/health', healthRouter);
 
+  // The API is never a page anyone should find in a search engine, on any host.
+  app.get('/robots.txt', (_req: Request, res: Response) => {
+    res.type('text/plain').send('User-agent: *\nDisallow: /\n');
+  });
+
   // Seed endpoint (development/test only)
   if (database) {
     app.use('/api/seed', seedRouter({ database, jwtSecret, assetStore: createAssetStore() }));

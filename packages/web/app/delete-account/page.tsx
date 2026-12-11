@@ -4,7 +4,8 @@ import { Button } from '@/components/ui/button';
 import { DeleteAccountForm } from './DeleteAccountForm';
 
 export const metadata = {
-  title: 'Delete Account | Scholarmancy',
+  title: 'Delete Account',
+  alternates: { canonical: '/delete-account' },
   description: 'How to delete your Scholarmancy account and associated data.',
 };
 

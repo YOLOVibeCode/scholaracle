@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from 'next/font/google';
 import { Providers } from './providers';
 import { TrakletDevWidget } from '@/components/TrakletDevWidget';
 import { NoctusoftFeedbackWidget } from '@/components/NoctusoftFeedbackWidget';
+import { SITE_URL } from '@/lib/seo';
 import './globals.css';
 
 const geistSans = Geist({
@@ -16,6 +17,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(SITE_URL),
   title: {
     default: 'Scholarmancy',
     template: '%s | Scholarmancy',

@@ -31,6 +31,16 @@ describe('Server', () => {
       expect(response.status).toBe(404);
     });
 
+    it('tells search engines to stay out of the API (robots.txt)', async () => {
+      const app = createApp();
+
+      const response = await request(app).get('/robots.txt');
+
+      expect(response.status).toBe(200);
+      expect(response.headers['content-type']).toMatch(/^text\/plain/);
+      expect(response.text).toBe('User-agent: *\nDisallow: /\n');
+    });
+
     it('should handle CORS', async () => {
       // Arrange
       const app = createApp();
