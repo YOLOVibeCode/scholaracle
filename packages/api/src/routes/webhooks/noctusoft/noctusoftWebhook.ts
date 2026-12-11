@@ -1,6 +1,7 @@
 import { Router, type Request, type Response } from 'express';
 import type { Db } from 'mongodb';
 import {
+  PaymentRepository,
   UserRepository,
   WebhookEventRepository,
   type IWebhookEventWriter,
@@ -17,7 +18,10 @@ import {
   revokeOrMarkPastDue,
   syncStoreSubscriptionState,
 } from '../../../services/billing/applyBillingEntitlement';
-import { endPastDueStoreSubscription } from '../../../services/billing/endPastDueSubscription';
+import {
+  endPastDueStoreSubscription,
+  endRefundedStoreSubscription,
+} from '../../../services/billing/endStoreSubscriptionNow';
 import type { INoctusoftStoreClient } from '../../../services/noctusoft-store/NoctusoftStoreClient';
 import { logger } from '../../../logger';
 
@@ -187,6 +191,10 @@ export function noctusoftWebhookRouter(deps: INoctusoftWebhookDeps): Router {
     const subscriptionRef = event.refs?.subscriptionId ?? undefined;
 
     if (event.type === 'purchase.refunded') {
+      // A refund stops the plan (owner's rule), in full or in part. The plan ends before the
+      // refund is recorded: if the store fails, the event comes again and the refund is then
+      // recorded once.
+      await endRefundedPlan(event);
       const matched = await recordStoreRefund(
         { database: deps.database },
         {
@@ -393,6 +401,25 @@ export function noctusoftWebhookRouter(deps: INoctusoftWebhookDeps): Router {
       default:
         return;
     }
+  }
+
+  /** Ends the plan whose payment was refunded; throws (so the store resends) if the store failed. */
+  async function endRefundedPlan(event: INoctusoftStoreWebhookEventV1): Promise<void> {
+    const paymentRef = event.refs?.paymentId ?? null;
+    if (!paymentRef || (event.money?.refundedCents ?? 0) <= 0) return;
+    const payment = await new PaymentRepository(deps.database).findByStorePaymentId(paymentRef);
+    if (!payment) return;
+    const outcome = await endRefundedStoreSubscription(
+      {
+        database: deps.database,
+        ...(deps.storeClient ? { storeClient: deps.storeClient } : {}),
+      },
+      {
+        userId: payment.userId,
+        storeSubscriptionId: payment.storeSubscriptionId ?? event.refs?.subscriptionId ?? null,
+      }
+    );
+    logger.info({ outcome }, 'Refunded store subscription handled');
   }
 
   /** Ends the plan for a failed payment; throws (so the store resends) if the store failed. */

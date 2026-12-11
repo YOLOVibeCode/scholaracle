@@ -30,6 +30,8 @@ export interface ISubscriptionInfo {
   readonly canCancel?: boolean;
   /** The paid plan ended because a payment did not go through. */
   readonly endedForMissedPayment?: boolean;
+  /** The paid plan ended because its payment was refunded. */
+  readonly endedForRefund?: boolean;
 }
 
 /** What the API answers to a plan change: when it applies, plus the full subscription. */

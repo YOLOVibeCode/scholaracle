@@ -1,10 +1,15 @@
 import { MongoClient, ObjectId, type Db } from 'mongodb';
 import { SubscriptionRepository } from '@scholaracle/database';
 import { ExternalServiceError } from '@scholaracle/contracts';
-import { endPastDueStoreSubscription, PAYMENT_FAILED_REASON } from './endPastDueSubscription';
+import {
+  endPastDueStoreSubscription,
+  endRefundedStoreSubscription,
+  PAYMENT_FAILED_REASON,
+  REFUNDED_REASON,
+} from './endStoreSubscriptionNow';
 import { activateOrRenewSubscription } from './applyBillingEntitlement';
 
-describe('endPastDueStoreSubscription (owner rule: a failed payment cancels at once)', () => {
+describe('endStoreSubscriptionNow (owner rules: a failed payment or a refund ends the plan at once)', () => {
   let client: MongoClient;
   let database: Db;
   let subscriptions: SubscriptionRepository;
@@ -275,5 +280,101 @@ describe('endPastDueStoreSubscription (owner rule: a failed payment cancels at o
     const after = await subscriptions.findByUserId(userId);
     expect(after?.status).toBe('active');
     expect(after?.cancellationReason).toBe('');
+  });
+
+  describe('a refund', () => {
+    it('ends the plan now with the reason refunded, and the store cancels at once', async () => {
+      await givenStorePlan('active');
+      const store = storeClient();
+
+      const outcome = await endRefundedStoreSubscription(
+        { database, storeClient: store },
+        { userId, storeSubscriptionId: 'sub_store_1' }
+      );
+
+      expect(outcome).toBe('ended');
+      expect(store.cancelSubscription).toHaveBeenCalledWith('sub_store_1', { atPeriodEnd: false });
+      const after = await subscriptions.findByUserId(userId);
+      expect(after?.status).toBe('cancelled');
+      expect(after?.cancellationReason).toBe(REFUNDED_REASON);
+      expect(after?.effectivePlan()).toBe('free');
+    });
+
+    it('ends now a plan that was set to cancel at the period end', async () => {
+      await givenStorePlan('active');
+      await subscriptions.update(userId, { cancelAtPeriodEnd: true });
+
+      await endRefundedStoreSubscription(
+        { database, storeClient: storeClient() },
+        { userId, storeSubscriptionId: 'sub_store_1' }
+      );
+
+      const after = await subscriptions.findByUserId(userId);
+      expect(after?.status).toBe('cancelled');
+      expect(after?.cancelAtPeriodEnd).toBe(false);
+      expect(after?.effectivePlan()).toBe('free');
+    });
+
+    it('is not skipped for a plan that is running again, unlike a stale payment failure', async () => {
+      await givenStorePlan('active');
+
+      const outcome = await endRefundedStoreSubscription(
+        { database, storeClient: storeClient() },
+        { userId, storeSubscriptionId: 'sub_store_1' }
+      );
+
+      expect(outcome).toBe('ended');
+    });
+
+    it('records the refund as the reason for a plan that had ended for a missed payment', async () => {
+      await givenStorePlan('past_due');
+      await endPastDueStoreSubscription(
+        { database, storeClient: storeClient() },
+        { userId, storeSubscriptionId: 'sub_store_1' }
+      );
+
+      await endRefundedStoreSubscription(
+        { database, storeClient: storeClient() },
+        { userId, storeSubscriptionId: 'sub_store_1' }
+      );
+
+      expect((await subscriptions.findByUserId(userId))?.cancellationReason).toBe(REFUNDED_REASON);
+    });
+
+    it('leaves a plan granted here (no store subscription) alone', async () => {
+      await subscriptions.create({
+        userId,
+        plan: 'family',
+        status: 'active',
+        currentPeriodStart: new Date(),
+        currentPeriodEnd: new Date(Date.now() + 86_400_000),
+        billingCycle: 'monthly',
+      });
+      const store = storeClient();
+
+      const outcome = await endRefundedStoreSubscription(
+        { database, storeClient: store },
+        { userId, storeSubscriptionId: null }
+      );
+
+      expect(outcome).toBe('nothing-to-end');
+      expect(store.cancelSubscription).not.toHaveBeenCalled();
+      expect((await subscriptions.findByUserId(userId))?.status).toBe('active');
+    });
+
+    it('changes nothing here when the store fails', async () => {
+      await givenStorePlan('active');
+      const store = storeClient(() =>
+        Promise.reject(new ExternalServiceError('Store 502 ERROR: down', { status: 502 }))
+      );
+
+      await expect(
+        endRefundedStoreSubscription(
+          { database, storeClient: store },
+          { userId, storeSubscriptionId: 'sub_store_1' }
+        )
+      ).rejects.toThrow('Store 502');
+      expect((await subscriptions.findByUserId(userId))?.status).toBe('active');
+    });
   });
 });

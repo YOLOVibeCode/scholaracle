@@ -35,6 +35,11 @@ export interface IAdminRefundPaymentRequest {
 export interface IAdminRefundPaymentResponse {
   readonly success: boolean;
   readonly error?: string;
+  /**
+   * What the refund did to the customer's plan: it ended now, it was not this payment's
+   * plan, or the store could not cancel yet and will retry.
+   */
+  readonly plan?: 'ended' | 'unchanged' | 'pending';
 }
 
 export interface IAdminRetryPaymentResponse {

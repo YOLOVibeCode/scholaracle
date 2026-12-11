@@ -15,6 +15,15 @@ import {
 import { requireAdminStepUp } from '../../../middleware/adminStepUp';
 import { asyncHandler } from '../../../middleware/asyncHandler';
 import type { INoctusoftStoreClient } from '../../../services/noctusoft-store/NoctusoftStoreClient';
+import { endRefundedStoreSubscription } from '../../../services/billing/endStoreSubscriptionNow';
+import { logger } from '../../../logger';
+
+/**
+ * What the refund did to the customer's plan: `ended` (it stopped now), `unchanged` (the
+ * payment belongs to no plan here, an older subscription or a plan granted here), or
+ * `pending` (the store could not cancel yet; its refund event retries it).
+ */
+type RefundPlanEffect = 'ended' | 'unchanged' | 'pending';
 export interface IPaymentsRouterConfig {
   readonly database: Db;
   readonly jwtSecret: string;
@@ -164,6 +173,30 @@ async function handleRefundPayment(
     throw new NotFoundError('Payment not found');
   }
 
+  // A refund stops the plan (owner's rule), in full or in part. The money has already
+  // gone back, so a store failure here does not fail the request: the store's
+  // purchase.refunded event ends the plan when it arrives.
+  let planEffect: RefundPlanEffect = 'unchanged';
+  try {
+    const outcome = await endRefundedStoreSubscription(
+      {
+        database: config.database,
+        ...(config.storeClient ? { storeClient: config.storeClient } : {}),
+      },
+      { userId: payment.userId, storeSubscriptionId: payment.storeSubscriptionId ?? null }
+    );
+    planEffect =
+      outcome === 'ended' || outcome === 'ended-store-refused' || outcome === 'ended-without-store'
+        ? 'ended'
+        : 'unchanged';
+  } catch (err) {
+    planEffect = 'pending';
+    logger.error(
+      { err, paymentId: id },
+      'Refund recorded; the plan could not be ended yet (the store will send the refund event)'
+    );
+  }
+
   // Create audit log
   await auditLogRepository.create({
     adminUserId: adminId,
@@ -172,13 +205,14 @@ async function handleRefundPayment(
     entityType: 'payment',
     entityId: id,
     reason,
-    metadata: { amount: amountInCents, refundRef, recordOnly: recordOnly === true },
+    metadata: { amount: amountInCents, refundRef, recordOnly: recordOnly === true, planEffect },
     ipAddress: req.ip ?? 'unknown',
     userAgent: req.headers['user-agent'] ?? 'unknown',
   });
 
   res.status(200).json({
     success: true,
+    plan: planEffect,
   });
 }
 

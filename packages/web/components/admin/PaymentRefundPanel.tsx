@@ -42,7 +42,10 @@ export function PaymentRefundPanel({
     <Card data-testid="refund-panel">
       <CardHeader>
         <CardTitle>Issue Refund</CardTitle>
-        <CardDescription>Refund amount up to {maxAmount.toFixed(2)}.</CardDescription>
+        <CardDescription>
+          Refund amount up to {maxAmount.toFixed(2)}. A refund, in full or in part, ends the
+          customer&apos;s paid plan now.
+        </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="space-y-2">
