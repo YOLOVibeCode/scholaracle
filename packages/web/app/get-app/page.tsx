@@ -74,6 +74,7 @@ function PlatformDownload({ platform, download }: IPlatformDownloadProps): React
         href={download.url}
         className={`inline-flex items-center gap-2 rounded-xl px-6 py-3 text-sm font-semibold text-white shadow active:opacity-90 ${buttonColor}`}
         data-testid={`link-get-app-${platform}`}
+        data-umami-event={platform === 'ios' ? 'download-app-store' : 'download-google-play'}
       >
         {platform === 'ios' ? <AppleLogo /> : <PlayLogo />}
         {download.label}

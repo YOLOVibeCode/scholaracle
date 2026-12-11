@@ -150,6 +150,7 @@ export default function TrackGradesGuidePage(): React.ReactElement {
         <p className="mt-6 flex flex-wrap gap-4">
           <Link
             href="/register"
+            data-umami-event="signup-click"
             className="rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
           >
             Create a free account
