@@ -21,38 +21,7 @@ appId: com.scholarmancy.app
           visible:
             id: input-email
           timeout: 40000
-# iOS simulator typing sometimes drops characters (one run typed only the first letter).
-# Type, confirm the whole address is in the field, and retry if not.
-- retry:
-    maxRetries: 2
-    commands:
-      - tapOn:
-          id: input-email
-      - waitForAnimationToEnd
-      - eraseText: 80
-      - inputText:
-          text: ${MAESTRO_PARENT_EMAIL}
-          label: Type parent email
-      - assertVisible:
-          text: ${MAESTRO_PARENT_EMAIL}
-# On a short Android screen (1080x1920, the store screenshot size) the keyboard covers the
-# password field, and a tap on a covered field lands on the keyboard: the password is then
-# typed into whatever still has focus. Close the keyboard first. iOS is left alone: its
-# simulators keep the field above the keyboard, and hideKeyboard is unreliable there.
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - hideKeyboard
-- tapOn:
-    id: input-password
-- waitForAnimationToEnd
-- inputText:
-    text: ${MAESTRO_PARENT_PASSWORD}
-    label: Type parent password
-# The password field submits on Return (onSubmitEditing). hideKeyboard is unreliable on
-# iOS simulators, and the keyboard can cover the Sign In button.
-- pressKey: Enter
+- runFlow: login-type.yaml
 # Android 13+ asks for notification permission after sign-in, over the students list.
 - runFlow:
     when:
@@ -62,12 +31,44 @@ appId: com.scholarmancy.app
           text: "Don.t allow"
           # The prompt can vanish between the check and the tap.
           optional: true
-# A login request can fail on a flaky CI network ("fetch failed ... canceled", API shown
-# as unreachable). If the error shows, tap Sign In again before giving up.
+- evalScript: ${output.signInTry = 0}
+# A login request can fail on a flaky CI network ("fetch failed ... canceled", or the
+# app shows "You're offline"). If the error shows, tap Sign In again before giving up.
 - retry:
     maxRetries: 2
     commands:
-      # iOS offers to save the password over the app after a successful sign-in.
+      - evalScript: ${output.signInTry = output.signInTry + 1}
+      # iOS 26 can cover the app with the Passwords "Save Password?" sheet after a sign-in.
+      # The sheet belongs to another process: Maestro sees neither its buttons nor the
+      # students list under it, and may still report the old sign-in screen (nightly runs
+      # on 2026-12-05, 12-06 and 12-11). Turning AutoFill off in Settings does not stop it
+      # (checked on an iOS 26.3 simulator: Safari still offers to save). So from the second
+      # try on, relaunch the app without clearing it: the sheet goes away with the old
+      # process, and a saved session opens the students list again.
+      - runFlow:
+          when:
+            platform: iOS
+            true: ${output.signInTry > 1}
+          commands:
+            - launchApp:
+                clearState: false
+                permissions:
+                  all: deny
+                  notifications: allow
+            - extendedWaitUntil:
+                visible:
+                  id: students-list
+                timeout: 20000
+                optional: true
+            # No session after all (the sign-in itself failed): the sign-in screen is
+            # empty again, so type the details once more.
+            - runFlow:
+                when:
+                  visible:
+                    id: input-email
+                commands:
+                  - runFlow: login-type.yaml
+      # Older iOS versions show the prompt inside the app, where Maestro can tap it.
       - runFlow:
           when:
             visible: "Not Now"
@@ -95,3 +96,19 @@ appId: com.scholarmancy.app
 - tapOn:
     text: "Not Now"
     optional: true
+# On iOS 26 that late sheet hides the list from Maestro instead: relaunch, as above.
+- runFlow:
+    when:
+      platform: iOS
+      notVisible:
+        id: students-list
+    commands:
+      - launchApp:
+          clearState: false
+          permissions:
+            all: deny
+            notifications: allow
+      - extendedWaitUntil:
+          visible:
+            id: students-list
+          timeout: 40000

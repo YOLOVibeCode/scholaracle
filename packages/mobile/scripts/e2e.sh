@@ -70,6 +70,40 @@ start_device() {
   fi
 }
 
+# The Gradle plugin portal sometimes fails a GitHub runner's request for a settings plugin
+# (nightly runs on 2026-12-09 and 12-11: foojay-resolver-convention 1.0.0, asked for by
+# @react-native/gradle-plugin, "could not resolve plugin artifact", while the same commit
+# built on 12-09 and the artifact is on the portal). Give Gradle longer network retries,
+# then resolve the build's settings and plugins on their own, a few times with backoff,
+# before the real build: one bad answer from the portal no longer fails the run.
+resolve_gradle_plugins() {
+  grep -q 'org.gradle.internal.repository.max.tentatives' android/gradle.properties ||
+    cat >> android/gradle.properties <<'PROPS'
+
+# E2E builds (scripts/e2e.sh): retry slow or failed downloads longer than Gradle's default.
+systemProp.org.gradle.internal.repository.max.tentatives=6
+systemProp.org.gradle.internal.repository.initial.backoff=2000
+systemProp.org.gradle.internal.http.connectionTimeout=60000
+systemProp.org.gradle.internal.http.socketTimeout=60000
+PROPS
+  local attempt
+  for attempt in 1 2 3 4; do
+    if [[ $attempt -eq 1 ]]; then
+      (cd android && ./gradlew help --quiet) && return 0
+    else
+      (cd android && ./gradlew help --quiet --refresh-dependencies) && return 0
+    fi
+    echo "Gradle could not resolve the build's plugins (try $attempt of 4)" >&2
+    # Say why: the HTTP status or network error behind "could not resolve".
+    (cd android && ./gradlew help --info 2>&1 |
+      grep -E "Could not (GET|HEAD|resolve)|Received status code|timed out|Connection (reset|refused)|SSL|PKIX" |
+      head -n 10) >&2 || true
+    [[ $attempt -lt 4 ]] && sleep $((attempt * 30))
+  done
+  echo "Gradle plugin resolution failed 4 times; giving up" >&2
+  return 1
+}
+
 build_app() {
   cd "$here"
   export EXPO_PUBLIC_API_URL="$api_url"
@@ -97,6 +131,7 @@ build_app() {
     npx expo prebuild --platform android --no-install >/dev/null
     sed -i.bak 's/<application /<application android:usesCleartextTraffic="true" /' \
       android/app/src/main/AndroidManifest.xml && rm -f android/app/src/main/AndroidManifest.xml.bak
+    resolve_gradle_plugins
     npx expo run:android --variant release --no-bundler
   fi
 }
@@ -152,6 +187,9 @@ else
 fi
 rc=$?
 set -e
-find "$artifacts" -type f \( -name 'commands-*.json' -o -name '*.log' \) -delete 2>/dev/null || true
+# Maestro's command traces record the flow's variables (MAESTRO_PARENT_EMAIL and
+# MAESTRO_PARENT_PASSWORD) in plain text. Newer Maestro names them commands.json (older:
+# commands-<flow>.json); CI uploads this folder as an artifact, so remove both.
+find "$artifacts" -type f \( -name 'commands*.json' -o -name '*.log' \) -delete 2>/dev/null || true
 echo "result: $([[ $rc -eq 0 ]] && echo PASS || echo FAIL) ($platform, $suite) — artifacts: $artifacts"
 exit $rc
