@@ -99,12 +99,24 @@ jobs:
           echo "UAT Web (${UAT_WEB_URL}) never picked up this commit"; exit 1
 
       - name: UAT mobile-contract smoke
+        env:
+          # UAT's demo parent has a private password (DEMO_ACCOUNT_PASSWORD on the API, the
+          # sign-in App Store and Google Play reviewers use for the UAT builds), so the public
+          # demo password is refused there. This secret holds the same value, from the vault.
+          UAT_DEMO_ACCOUNT_PASSWORD: ${{ secrets.UAT_DEMO_ACCOUNT_PASSWORD }}
         run: |
-          # 1. Demo login — the first network call the TestFlight app makes.
-          code=$(curl -sS -o /tmp/login-res -w "%{http_code}" -X POST \
-            "${UAT_API_URL}/api/auth/login" \
-            -H "Content-Type: application/json" \
-            -d '{"email":"demo@scholarmancy.com","password":"DemoPass123!"}')
+          # 1. Demo login — the first network call the TestFlight app makes, and the sign-in
+          #    store reviewers use. Signing in with the private password also restores the demo
+          #    household (demoSignInRepair.ts), so a reviewer always finds it.
+          if [ -z "${UAT_DEMO_ACCOUNT_PASSWORD}" ]; then
+            echo "The UAT_DEMO_ACCOUNT_PASSWORD secret is not set; UAT refuses the public demo password"
+            exit 1
+          fi
+          code=$(jq -n '{email: "demo@scholarmancy.com", password: env.UAT_DEMO_ACCOUNT_PASSWORD}' \
+            | curl -sS -o /tmp/login-res -w "%{http_code}" -X POST \
+              "${UAT_API_URL}/api/auth/login" \
+              -H "Content-Type: application/json" \
+              --data-binary @-)
           echo "UAT demo login → $code"
           if [ "$code" != "200" ]; then
             echo "UAT demo login failed (${code}): $(cat /tmp/login-res)"
