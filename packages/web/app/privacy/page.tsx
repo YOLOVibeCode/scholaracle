@@ -157,7 +157,9 @@ export default function PrivacyPage() {
               <h2 className="text-lg font-semibold">8. Cookies and Tracking</h2>
               <p className="text-sm text-gray-600 dark:text-gray-400">
                 We use essential cookies to maintain your session and preferences on the web platform.
-                We may use analytics to improve our service.
+                We count page visits on our public pages with Umami, an open-source counter we run on our
+                own server. It sets no cookies, is not used on signed-in pages, and does not collect names,
+                emails or IP addresses we can tie to you.
               </p>
             </section>
 

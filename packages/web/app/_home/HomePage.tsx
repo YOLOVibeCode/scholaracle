@@ -153,7 +153,7 @@ function SiteNav({
           ) : (
             <Button asChild size="sm">
               {/* The short label keeps the nav on one line on a 320px phone. */}
-              <Link href="/register" data-testid="nav-create-account" aria-label="Create account">
+              <Link href="/register" data-testid="nav-create-account" data-umami-event="signup-click" aria-label="Create account">
                 <span className="min-[400px]:hidden">Sign up</span>
                 <span className="hidden min-[400px]:inline">Create account</span>
               </Link>
@@ -236,13 +236,13 @@ function Hero({
                 <ChevronRight className="ml-1 h-4 w-4" />
               </Button>
               <Button asChild size="lg" variant="outline" className="text-base">
-                <Link href="/register" data-testid="hero-create-account">Create account</Link>
+                <Link href="/register" data-testid="hero-create-account" data-umami-event="signup-click">Create account</Link>
               </Button>
             </div>
           ) : (
             <div className="flex flex-wrap items-center gap-3">
               <Button asChild size="lg" className="text-base">
-                <Link href="/register" data-testid="hero-create-account">
+                <Link href="/register" data-testid="hero-create-account" data-umami-event="signup-click">
                   Create account
                   <ChevronRight className="ml-1 h-4 w-4" />
                 </Link>
@@ -1061,7 +1061,7 @@ function FinalCta({
               variant="outline"
               className="border-white/40 bg-transparent text-white hover:bg-white/10 hover:text-white"
             >
-              <Link href="/register" data-testid="final-cta-register">Create free account</Link>
+              <Link href="/register" data-testid="final-cta-register" data-umami-event="signup-click">Create free account</Link>
             </Button>
           </div>
         ) : (
@@ -1072,7 +1072,7 @@ function FinalCta({
               variant="secondary"
               className="bg-white text-blue-700 hover:bg-white/90"
             >
-              <Link href="/register" data-testid="final-cta-register">
+              <Link href="/register" data-testid="final-cta-register" data-umami-event="signup-click">
                 Create free account
                 <ChevronRight className="ml-1 h-4 w-4" />
               </Link>

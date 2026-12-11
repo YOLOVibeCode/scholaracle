@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from 'next/font/google';
 import { Providers } from './providers';
 import { TrakletDevWidget } from '@/components/TrakletDevWidget';
 import { NoctusoftFeedbackWidget } from '@/components/NoctusoftFeedbackWidget';
+import { VisitorCounter } from '@/components/VisitorCounter';
 import { SITE_URL } from '@/lib/seo';
 import './globals.css';
 
@@ -69,6 +70,7 @@ export default function RootLayout({
         <Providers>{children}</Providers>
         <TrakletDevWidget />
         <NoctusoftFeedbackWidget />
+        <VisitorCounter />
       </body>
     </html>
   );
