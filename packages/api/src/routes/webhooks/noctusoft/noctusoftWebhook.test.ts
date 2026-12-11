@@ -4,6 +4,8 @@ import { MongoClient, ObjectId, type Db } from 'mongodb';
 import { noctusoftWebhookRouter } from './noctusoftWebhook';
 import { signNoctusoftWebhookBody } from '../../../services/noctusoft-store/verifyNoctusoftWebhookSignature';
 import { SubscriptionRepository, WebhookEventRepository } from '@scholaracle/database';
+import { ExternalServiceError } from '@scholaracle/contracts';
+import type { INoctusoftStoreClient } from '../../../services/noctusoft-store/NoctusoftStoreClient';
 
 describe('Noctusoft store webhook', () => {
   let app: Express;
@@ -91,7 +93,11 @@ describe('Noctusoft store webhook', () => {
       : req.set('x-noctusoft-signature', signature).send(body);
   }
 
-  async function insertSubscription(userId: string, plan: string): Promise<void> {
+  async function insertSubscription(
+    userId: string,
+    plan: string,
+    extra: Record<string, unknown> = {}
+  ): Promise<void> {
     await database.collection('subscriptions').insertOne({
       userId,
       plan,
@@ -102,6 +108,7 @@ describe('Noctusoft store webhook', () => {
       cancelAtPeriodEnd: false,
       createdAt: new Date(),
       updatedAt: new Date(),
+      ...extra,
     });
   }
 
@@ -463,14 +470,190 @@ describe('Noctusoft store webhook', () => {
     expect(payment!['amountRefunded']).toBe(500);
   });
 
-  it('marks subscription past_due on payment_failed', async () => {
-    await insertSubscription(USERS.past, 'starter');
+  describe('a payment that did not go through ends the plan at once', () => {
+    const cancelSubscription = jest.fn<
+      ReturnType<INoctusoftStoreClient['cancelSubscription']>,
+      Parameters<INoctusoftStoreClient['cancelSubscription']>
+    >();
 
-    const res = await post(makeEvent('subscription.payment_failed', { userId: USERS.past }));
+    function appWithStore(): Express {
+      const withStore = express();
+      withStore.use(express.text({ type: 'application/json' }));
+      withStore.use(
+        '/webhook',
+        noctusoftWebhookRouter({
+          database,
+          webhookSecret,
+          storeAlias: 'scholarmancy',
+          storeMode: 'test',
+          storeClient: { cancelSubscription },
+        })
+      );
+      return withStore;
+    }
 
-    expect(res.status).toBe(200);
-    const sub = await database.collection('subscriptions').findOne({ userId: USERS.past });
-    expect(sub!['status']).toBe('past_due');
+    function postWithStore(body: string): request.Test {
+      return request(appWithStore())
+        .post('/webhook')
+        .set('Content-Type', 'application/json')
+        .set('x-noctusoft-signature', sign(body))
+        .send(body);
+    }
+
+    /** Last changed before the events' occurredAt (2026-09-27), as a plan whose payment then failed. */
+    const beforeFailure = { updatedAt: new Date('2026-09-01T00:00:00Z') };
+
+    async function pastSubscription(): Promise<Record<string, unknown> | null> {
+      return database.collection('subscriptions').findOne({ userId: USERS.past });
+    }
+
+    beforeEach(() => {
+      cancelSubscription.mockReset();
+      cancelSubscription.mockResolvedValue({ cancelAtPeriodEnd: false, currentPeriodEnd: null });
+    });
+
+    it('ends the plan and asks the store to cancel now on payment_failed', async () => {
+      await insertSubscription(USERS.past, 'starter', {
+        storeSubscriptionId: 'sub_rel_1',
+        ...beforeFailure,
+      });
+
+      const res = await postWithStore(
+        makeEvent('subscription.payment_failed', { userId: USERS.past })
+      );
+
+      expect(res.status).toBe(200);
+      const sub = await pastSubscription();
+      expect(sub!['status']).toBe('cancelled');
+      expect(sub!['cancellationReason']).toBe('payment_failed');
+      expect(sub!['cancelAtPeriodEnd']).toBe(false);
+      expect(cancelSubscription).toHaveBeenCalledWith('sub_rel_1', { atPeriodEnd: false });
+      const repo = new SubscriptionRepository(database);
+      expect((await repo.findByUserId(USERS.past))!.effectivePlan()).toBe('free');
+    });
+
+    it('ends the plan when the store reports the subscription past due', async () => {
+      await insertSubscription(USERS.past, 'premium', {
+        storeSubscriptionId: 'sub_rel_1',
+        ...beforeFailure,
+      });
+
+      const res = await postWithStore(
+        makeEvent('subscription.changed', {
+          userId: USERS.past,
+          subscription: { status: 'past_due', currentPeriodEnd: '2099-01-01T00:00:00Z' },
+        })
+      );
+
+      expect(res.status).toBe(200);
+      expect((await pastSubscription())!['status']).toBe('cancelled');
+      expect(cancelSubscription).toHaveBeenCalledWith('sub_rel_1', { atPeriodEnd: false });
+    });
+
+    it('still ends the plan when this server has no store keys', async () => {
+      await insertSubscription(USERS.past, 'starter', {
+        storeSubscriptionId: 'sub_rel_1',
+        ...beforeFailure,
+      });
+
+      const res = await post(makeEvent('subscription.payment_failed', { userId: USERS.past }));
+
+      expect(res.status).toBe(200);
+      const sub = await pastSubscription();
+      expect(sub!['status']).toBe('cancelled');
+      expect(sub!['cancellationReason']).toBe('payment_failed');
+    });
+
+    it('asks the store to send the event again when the store fails, then finishes on the retry', async () => {
+      await insertSubscription(USERS.past, 'starter', {
+        storeSubscriptionId: 'sub_rel_1',
+        ...beforeFailure,
+      });
+      const body = makeEvent('subscription.payment_failed', {
+        id: 'evt_past_due_retry',
+        userId: USERS.past,
+      });
+      cancelSubscription.mockRejectedValueOnce(
+        new ExternalServiceError('Store 503 UNAVAILABLE: down', { status: 503, code: null })
+      );
+
+      const first = await postWithStore(body);
+      const retry = await postWithStore(body);
+
+      expect(first.status).toBeGreaterThanOrEqual(500);
+      expect(retry.status).toBe(200);
+      expect(retry.body.deduped).toBeUndefined();
+      expect(cancelSubscription).toHaveBeenCalledTimes(2);
+      expect((await pastSubscription())!['status']).toBe('cancelled');
+    });
+
+    it('accepts the event when the store says the subscription is already over', async () => {
+      await insertSubscription(USERS.past, 'starter', {
+        storeSubscriptionId: 'sub_rel_1',
+        ...beforeFailure,
+      });
+      cancelSubscription.mockRejectedValueOnce(
+        new ExternalServiceError('Store 409 ALREADY_CANCELED: done', {
+          status: 409,
+          code: 'ALREADY_CANCELED',
+        })
+      );
+
+      const res = await postWithStore(
+        makeEvent('subscription.payment_failed', { userId: USERS.past })
+      );
+
+      expect(res.status).toBe(200);
+      expect((await pastSubscription())!['status']).toBe('cancelled');
+    });
+
+    it('leaves a newer plan alone when the failed payment is for an older subscription', async () => {
+      await insertSubscription(USERS.past, 'family', {
+        storeSubscriptionId: 'sub_newer',
+        ...beforeFailure,
+      });
+
+      const res = await postWithStore(
+        makeEvent('subscription.payment_failed', {
+          userId: USERS.past,
+          subscriptionId: 'sub_older',
+        })
+      );
+
+      expect(res.status).toBe(200);
+      const sub = await pastSubscription();
+      expect(sub!['status']).toBe('active');
+      expect(sub!['plan']).toBe('family');
+      expect(cancelSubscription).toHaveBeenCalledWith('sub_older', { atPeriodEnd: false });
+    });
+
+    it('cancels nothing when a payment went through after the failure', async () => {
+      // The renewal was recorded after the failure (out-of-order or resent event).
+      await insertSubscription(USERS.past, 'starter', {
+        storeSubscriptionId: 'sub_rel_1',
+        updatedAt: new Date('2026-09-28T00:00:00Z'),
+      });
+
+      const res = await postWithStore(
+        makeEvent('subscription.payment_failed', { userId: USERS.past })
+      );
+
+      expect(res.status).toBe(200);
+      expect((await pastSubscription())!['status']).toBe('active');
+      expect(cancelSubscription).not.toHaveBeenCalled();
+    });
+
+    it('leaves a plan granted here (no store subscription) alone', async () => {
+      await insertSubscription(USERS.past, 'family', beforeFailure);
+
+      const res = await postWithStore(
+        makeEvent('subscription.payment_failed', { userId: USERS.past })
+      );
+
+      expect(res.status).toBe(200);
+      expect((await pastSubscription())!['status']).toBe('active');
+      expect(cancelSubscription).toHaveBeenCalledWith('sub_rel_1', { atPeriodEnd: false });
+    });
   });
 
   describe('environment isolation', () => {

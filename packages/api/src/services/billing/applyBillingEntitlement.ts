@@ -112,6 +112,8 @@ export async function activateOrRenewSubscription(
     lastPaymentDate: params.amountCents > 0 ? new Date() : undefined,
     lastPaymentAmount: params.amountCents > 0 ? params.amountCents : undefined,
     ...(params.storeSubscriptionId ? { storeSubscriptionId: params.storeSubscriptionId } : {}),
+    // A plan bought again is not "ended for a missed payment" any more.
+    cancellationReason: '',
   };
 
   if (subscription) {
