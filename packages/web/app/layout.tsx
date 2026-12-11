@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from 'next/font/google';
 import { Providers } from './providers';
 import { TrakletDevWidget } from '@/components/TrakletDevWidget';
 import { NoctusoftFeedbackWidget } from '@/components/NoctusoftFeedbackWidget';
+import { SITE_URL } from '@/lib/seo';
 import './globals.css';
 
 const geistSans = Geist({
@@ -16,6 +17,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(SITE_URL),
   title: {
     default: 'Scholarmancy',
     template: '%s | Scholarmancy',
@@ -25,7 +27,7 @@ export const metadata: Metadata = {
     apple: '/logo.png',
   },
   description:
-    'AI-powered parenting assistant for academic success. Track grades, assignments, and deadlines across all your students in one place.',
+    'AI-powered parenting assistant for academic success. Track grades, assignments, and deadlines in one place.',
   keywords: [
     'education',
     'grades',

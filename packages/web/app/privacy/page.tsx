@@ -2,7 +2,8 @@ import Link from 'next/link';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 
 export const metadata = {
-  title: 'Privacy Policy | Scholarmancy',
+  title: 'Privacy Policy',
+  alternates: { canonical: '/privacy' },
   description: 'Scholarmancy privacy policy — how we collect, use, and protect your data.',
 };
 

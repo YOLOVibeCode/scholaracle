@@ -3,6 +3,7 @@ import type { NextRequest } from 'next/server';
 import { getTokenExp, getTokenRole } from '@/lib/jwt';
 import { destinationForRole } from '@/lib/auth/destinationForRole';
 import { isSafeRelativePath } from '@scholaracle/contracts';
+import { isIndexableHost, requestHost, wwwRedirectTarget } from '@/lib/seo';
 
 const publicRoutes = [
   '/',
@@ -23,10 +24,11 @@ const publicRoutes = [
 ];
 
 /**
- * Co-parent SMS opt-in links (/sms/optin/<token>) and short links in texts (/s/<code>, which
- * decide for themselves whether to sign the visitor in or send them to sign in).
+ * Co-parent SMS opt-in links (/sms/optin/<token>), short links in texts (/s/<code>, which
+ * decide for themselves whether to sign the visitor in or send them to sign in), and the public
+ * guides for parents (/guides/...).
  */
-const publicPrefixes = ['/sms/optin/', '/s/'];
+const publicPrefixes = ['/sms/optin/', '/s/', '/guides/'];
 
 function isPublicPath(pathname: string): boolean {
   return publicRoutes.includes(pathname) || publicPrefixes.some((p) => pathname.startsWith(p));
@@ -69,6 +71,22 @@ const PROACTIVE_REFRESH_THRESHOLD_SEC = 2 * 60; // 2 minutes
  * @returns NextResponse
  */
 export function middleware(request: NextRequest) {
+  const host = requestHost(request.headers) ?? request.nextUrl.host;
+  // www.scholarmancy.com served the whole site a second time; send it to the one address.
+  const apex = wwwRedirectTarget(host, request.nextUrl);
+  if (apex) {
+    return NextResponse.redirect(apex, 308);
+  }
+  const res = routeRequest(request);
+  // The test, dev and Railway hosts serve the same pages as scholarmancy.com; keep them out of
+  // search results (robots.txt on those hosts also says Disallow: /).
+  if (!isIndexableHost(host)) {
+    res.headers.set('X-Robots-Tag', 'noindex, nofollow');
+  }
+  return res;
+}
+
+function routeRequest(request: NextRequest): NextResponse {
   const { pathname } = request.nextUrl;
   const token = request.cookies.get('auth_token')?.value;
 

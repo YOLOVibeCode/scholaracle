@@ -6,7 +6,7 @@ import {
 } from '@scholaracle/contracts';
 
 export const metadata = {
-  title: 'Text messages | Scholarmancy',
+  title: 'Text messages',
   description: 'What Scholarmancy texts, how to opt in, and how to stop.',
 };
 

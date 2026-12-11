@@ -2,7 +2,8 @@ import Link from 'next/link';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 
 export const metadata = {
-  title: 'Terms of Service | Scholarmancy',
+  title: 'Terms of Service',
+  alternates: { canonical: '/terms' },
   description: 'Scholarmancy terms of service and conditions of use.',
 };
 

@@ -4,7 +4,8 @@ import { Button } from '@/components/ui/button';
 import { FeedbackMenuButton } from '@/components/FeedbackMenuButton';
 
 export const metadata = {
-  title: 'Support | Scholarmancy',
+  title: 'Support',
+  alternates: { canonical: '/support' },
   description: 'Get help with Scholarmancy - SMS, notifications, and account support.',
 };
 
