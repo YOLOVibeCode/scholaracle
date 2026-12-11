@@ -11,6 +11,13 @@ import { ErrorDisplay, LoadingSkeleton } from '@/components/common';
 import { adminPaymentsApi, type IPayment } from '@/lib/api/admin/payments';
 import { PaymentRefundPanel } from '@/components/admin';
 
+/** A refund stops the customer's plan; the toast says whether it did. */
+function refundToast(plan: 'ended' | 'unchanged' | 'pending' | undefined): string {
+  if (plan === 'ended') return 'Refund processed. The paid plan has ended.';
+  if (plan === 'pending') return 'Refund processed. The plan will end when the store confirms the refund.';
+  return 'Refund processed';
+}
+
 export default function AdminPaymentsPage() {
   const [toast, setToast] = useState<string | null>(null);
   const [refundPaymentId, setRefundPaymentId] = useState<string | null>(null);
@@ -77,7 +84,7 @@ export default function AdminPaymentsPage() {
         setToast(res.error ?? 'Refund failed.');
         return;
       }
-      setToast('Refund processed');
+      setToast(refundToast(res.plan));
       closeRefund();
       refresh();
     } finally {

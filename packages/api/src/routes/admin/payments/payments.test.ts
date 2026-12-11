@@ -7,6 +7,7 @@ import { adminAuthRouter } from '../auth/auth';
 import { createTestAdmin, getStepUpToken } from '../../../test-utils/admin-test-helper';
 import { createErrorHandler } from '../../../middleware/errorHandler';
 import type { INoctusoftStoreClient } from '../../../services/noctusoft-store/NoctusoftStoreClient';
+import { ExternalServiceError } from '@scholaracle/contracts';
 
 describe('Admin Payment Routes', () => {
   let app: Express;
@@ -24,9 +25,12 @@ describe('Admin Payment Routes', () => {
     refundPayment: jest.fn(),
   };
 
-  async function createPayment(storePaymentId?: string) {
+  const CUSTOMER_ID = '507f1f77bcf86cd799439011';
+
+  async function createPayment(storePaymentId?: string, storeSubscriptionId?: string) {
     return new PaymentRepository(database).create({
-      userId: '507f1f77bcf86cd799439011',
+      userId: CUSTOMER_ID,
+      ...(storeSubscriptionId ? { storeSubscriptionId } : {}),
       amount: 1900,
       currency: 'usd',
       status: 'succeeded',
@@ -87,6 +91,7 @@ describe('Admin Payment Routes', () => {
       amountCents: 1900,
     });
     await database.collection('payments').deleteMany({});
+    await database.collection('subscriptions').deleteMany({ userId: CUSTOMER_ID });
   });
 
   describe('GET /api/admin/payments', () => {
@@ -232,6 +237,86 @@ describe('Admin Payment Routes', () => {
       expect(storeClient.refundPayment).not.toHaveBeenCalled();
       const stored = await new PaymentRepository(database).findById(payment._id!.toString());
       expect(stored!.amountRefunded).toBe(1900);
+    });
+
+    describe('a refund stops the plan', () => {
+      async function givenPlan(storeSubscriptionId?: string): Promise<void> {
+        await database.collection('subscriptions').insertOne({
+          userId: CUSTOMER_ID,
+          plan: 'family',
+          status: 'active',
+          billingCycle: 'monthly',
+          currentPeriodStart: new Date(),
+          currentPeriodEnd: new Date(Date.now() + 20 * 86_400_000),
+          cancelAtPeriodEnd: false,
+          ...(storeSubscriptionId ? { storeSubscriptionId } : {}),
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        });
+      }
+
+      async function refund(paymentId: string, amount: number): Promise<request.Response> {
+        const stepUpToken = await getStepUpToken(app, billingAdminToken, billingAdminMfaSecret);
+        return request(app)
+          .post(`/api/admin/payments/${paymentId}/refund`)
+          .set('Authorization', `Bearer ${billingAdminToken}`)
+          .set('x-admin-stepup', stepUpToken)
+          .send({ amount, reason: 'Customer request' });
+      }
+
+      async function customerSubscription(): Promise<Record<string, unknown> | null> {
+        return database.collection('subscriptions').findOne({ userId: CUSTOMER_ID });
+      }
+
+      beforeEach(() => {
+        storeClient.cancelSubscription.mockResolvedValue({
+          cancelAtPeriodEnd: false,
+          currentPeriodEnd: null,
+        });
+      });
+
+      it('ends the plan now and has the store cancel the subscription, for a partial refund too', async () => {
+        await givenPlan('ns_sub_9');
+        const payment = await createPayment('ns_pay_1', 'ns_sub_9');
+
+        const response = await refund(payment._id!.toString(), 10);
+
+        expect(response.status).toBe(200);
+        expect(response.body).toEqual({ success: true, plan: 'ended' });
+        expect(storeClient.cancelSubscription).toHaveBeenCalledWith('ns_sub_9', {
+          atPeriodEnd: false,
+        });
+        const sub = await customerSubscription();
+        expect(sub!['status']).toBe('cancelled');
+        expect(sub!['cancellationReason']).toBe('refunded');
+      });
+
+      it('still answers 200 when the store cannot cancel yet, and says the plan ends later', async () => {
+        await givenPlan('ns_sub_9');
+        const payment = await createPayment('ns_pay_1', 'ns_sub_9');
+        storeClient.cancelSubscription.mockRejectedValue(
+          new ExternalServiceError('Store 503 ERROR: down', { status: 503 })
+        );
+
+        const response = await refund(payment._id!.toString(), 19);
+
+        expect(response.status).toBe(200);
+        expect(response.body).toEqual({ success: true, plan: 'pending' });
+        const stored = await new PaymentRepository(database).findById(payment._id!.toString());
+        expect(stored!.amountRefunded).toBe(1900);
+        expect((await customerSubscription())!['status']).toBe('active');
+      });
+
+      it('leaves a plan granted here alone', async () => {
+        await givenPlan();
+        const payment = await createPayment('ns_pay_1');
+
+        const response = await refund(payment._id!.toString(), 19);
+
+        expect(response.body).toEqual({ success: true, plan: 'unchanged' });
+        expect(storeClient.cancelSubscription).not.toHaveBeenCalled();
+        expect((await customerSubscription())!['status']).toBe('active');
+      });
     });
 
     it('should require refund reason', async () => {

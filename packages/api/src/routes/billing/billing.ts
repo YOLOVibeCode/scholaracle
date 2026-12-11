@@ -18,7 +18,8 @@ import { logger } from '../../logger';
 import {
   endPastDueStoreSubscription,
   PAYMENT_FAILED_REASON,
-} from '../../services/billing/endPastDueSubscription';
+  REFUNDED_REASON,
+} from '../../services/billing/endStoreSubscriptionNow';
 import { asyncHandler } from '../../middleware/asyncHandler';
 import type {
   INoctusoftStoreClient,
@@ -104,6 +105,8 @@ interface ISubscriptionView {
   readonly canCancel: boolean;
   /** The paid plan ended because a payment did not go through (owner's rule, 2026-12-11). */
   readonly endedForMissedPayment: boolean;
+  /** The paid plan ended because its payment was refunded (owner's rule, 2026-12-11). */
+  readonly endedForRefund: boolean;
 }
 
 /** A subscription the store still holds: bought there and not ended. */
@@ -150,6 +153,8 @@ function subscriptionView(subscription: SubscriptionRecord): ISubscriptionView {
     endedForMissedPayment:
       subscription.status === 'cancelled' &&
       subscription.cancellationReason === PAYMENT_FAILED_REASON,
+    endedForRefund:
+      subscription.status === 'cancelled' && subscription.cancellationReason === REFUNDED_REASON,
   };
 }
 
@@ -584,6 +589,7 @@ export function billingRouter(deps: IBillingRouterDeps): Router {
           hasStoreSubscription: false,
           canCancel: false,
           endedForMissedPayment: false,
+          endedForRefund: false,
         },
       });
       return;

@@ -402,6 +402,18 @@ function BillingPageContent() {
         </Card>
       )}
 
+      {subscription?.endedForRefund && (
+        <Card data-testid="billing-plan-ended-refund">
+          <CardHeader>
+            <CardTitle>Your paid plan ended</CardTitle>
+            <CardDescription>
+              {`Your ${paidPlanLabel} plan ended because its payment was refunded. You are on the Free plan now, and nothing more will be charged.`}
+              {checkoutOpen ? ' You can choose a plan below to start again.' : ''}
+            </CardDescription>
+          </CardHeader>
+        </Card>
+      )}
+
       {subscription?.endedForMissedPayment && (
         <Card data-testid="billing-plan-ended-payment">
           <CardHeader>

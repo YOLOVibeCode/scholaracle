@@ -931,9 +931,15 @@ describe('Billing Routes', () => {
     );
 
     it.each([
-      { label: 'ended for a missed payment', reason: 'payment_failed', expected: true },
-      { label: 'cancelled by the customer', reason: undefined, expected: false },
-    ])('says whether a cancelled plan $label', async ({ reason, expected }) => {
+      {
+        label: 'ended for a missed payment',
+        reason: 'payment_failed',
+        missed: true,
+        refund: false,
+      },
+      { label: 'ended by a refund', reason: 'refunded', missed: false, refund: true },
+      { label: 'cancelled by the customer', reason: undefined, missed: false, refund: false },
+    ])('says why a cancelled plan ended: $label', async ({ reason, missed, refund }) => {
       mockFindByUserId.mockResolvedValue({
         ...paidSubscription,
         status: 'cancelled',
@@ -944,7 +950,8 @@ describe('Billing Routes', () => {
 
       const res = await request(app).get('/api/billing/subscription').expect(200);
 
-      expect(res.body.subscription.endedForMissedPayment).toBe(expected);
+      expect(res.body.subscription.endedForMissedPayment).toBe(missed);
+      expect(res.body.subscription.endedForRefund).toBe(refund);
     });
 
     it('offers nothing to manage when there is no subscription', async () => {

@@ -616,6 +616,16 @@ describe('BillingPage for a subscription the store still holds', () => {
     expect(notice).not.toHaveTextContent('choose a plan');
   });
 
+  it('says a plan ended because its payment was refunded', async () => {
+    mockSubscription({ ...endedFamily, endedForMissedPayment: false, endedForRefund: true });
+    render(<BillingPage />);
+
+    expect(await screen.findByTestId('billing-plan-ended-refund')).toHaveTextContent(
+      'Your Family plan ended because its payment was refunded. You are on the Free plan now, and nothing more will be charged. You can choose a plan below to start again.'
+    );
+    expect(screen.queryByTestId('billing-plan-ended-payment')).not.toBeInTheDocument();
+  });
+
   it('says nothing about a missed payment for a plan the buyer cancelled', async () => {
     mockSubscription({ ...endedFamily, endedForMissedPayment: false });
     render(<BillingPage />);

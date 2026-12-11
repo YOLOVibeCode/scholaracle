@@ -470,6 +470,136 @@ describe('Noctusoft store webhook', () => {
     expect(payment!['amountRefunded']).toBe(500);
   });
 
+  describe('a refund stops the plan', () => {
+    const cancelSubscription = jest.fn<
+      ReturnType<INoctusoftStoreClient['cancelSubscription']>,
+      Parameters<INoctusoftStoreClient['cancelSubscription']>
+    >();
+
+    function postWithStore(body: string): request.Test {
+      const withStore = express();
+      withStore.use(express.text({ type: 'application/json' }));
+      withStore.use(
+        '/webhook',
+        noctusoftWebhookRouter({
+          database,
+          webhookSecret,
+          storeAlias: 'scholarmancy',
+          storeMode: 'test',
+          storeClient: { cancelSubscription },
+        })
+      );
+      return request(withStore)
+        .post('/webhook')
+        .set('Content-Type', 'application/json')
+        .set('x-noctusoft-signature', sign(body))
+        .send(body);
+    }
+
+    async function givenPaidPlan(payment: Record<string, unknown> = {}): Promise<void> {
+      await insertSubscription(USERS.buyer, 'family', { storeSubscriptionId: 'sub_rel_1' });
+      await database.collection('payments').insertOne({
+        userId: USERS.buyer,
+        amount: 999,
+        amountRefunded: 0,
+        currency: 'usd',
+        status: 'succeeded',
+        paymentMethod: 'card',
+        storePaymentId: 'ns_pay_refund',
+        storeSubscriptionId: 'sub_rel_1',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        ...payment,
+      });
+    }
+
+    function refundEvent(overrides: IEventOverrides = {}): string {
+      return makeEvent('purchase.refunded', {
+        userId: null,
+        paymentId: 'ns_pay_refund',
+        refundId: 'ns_ref_9',
+        refundedCents: 500,
+        ...overrides,
+      });
+    }
+
+    async function buyerSubscription(): Promise<Record<string, unknown> | null> {
+      return database.collection('subscriptions').findOne({ userId: USERS.buyer });
+    }
+
+    beforeEach(() => {
+      cancelSubscription.mockReset();
+      cancelSubscription.mockResolvedValue({ cancelAtPeriodEnd: false, currentPeriodEnd: null });
+    });
+
+    it('ends the plan and cancels the store subscription now, for a partial refund too', async () => {
+      await givenPaidPlan();
+
+      const res = await postWithStore(refundEvent());
+
+      expect(res.status).toBe(200);
+      expect(cancelSubscription).toHaveBeenCalledWith('sub_rel_1', { atPeriodEnd: false });
+      const sub = await buyerSubscription();
+      expect(sub!['status']).toBe('cancelled');
+      expect(sub!['cancellationReason']).toBe('refunded');
+      const payment = await database
+        .collection('payments')
+        .findOne({ storePaymentId: 'ns_pay_refund' });
+      expect(payment!['amountRefunded']).toBe(500);
+    });
+
+    it('ends the plan for a refund the admin page already recorded', async () => {
+      await givenPaidPlan({
+        amountRefunded: 500,
+        status: 'partially_refunded',
+        refundId: 'ns_ref_9',
+      });
+
+      const res = await postWithStore(refundEvent());
+
+      expect(res.status).toBe(200);
+      expect((await buyerSubscription())!['status']).toBe('cancelled');
+      const payment = await database
+        .collection('payments')
+        .findOne({ storePaymentId: 'ns_pay_refund' });
+      expect(payment!['amountRefunded']).toBe(500);
+    });
+
+    it('records the refund once when the store fails and the event comes again', async () => {
+      await givenPaidPlan();
+      const body = refundEvent({ id: 'evt_refund_retry', refundId: null, refundedCents: 999 });
+      cancelSubscription.mockRejectedValueOnce(
+        new ExternalServiceError('Store 503 UNAVAILABLE: down', { status: 503, code: null })
+      );
+
+      const first = await postWithStore(body);
+      const afterFirst = await database
+        .collection('payments')
+        .findOne({ storePaymentId: 'ns_pay_refund' });
+      const retry = await postWithStore(body);
+
+      expect(first.status).toBeGreaterThanOrEqual(500);
+      expect(afterFirst!['amountRefunded']).toBe(0);
+      expect(retry.status).toBe(200);
+      const payment = await database
+        .collection('payments')
+        .findOne({ storePaymentId: 'ns_pay_refund' });
+      expect(payment!['amountRefunded']).toBe(999);
+      expect((await buyerSubscription())!['status']).toBe('cancelled');
+    });
+
+    it('ends no plan for a refund that matches no payment, and reports it', async () => {
+      await insertSubscription(USERS.buyer, 'family', { storeSubscriptionId: 'sub_rel_1' });
+
+      const res = await postWithStore(refundEvent({ paymentId: 'ns_pay_unknown' }));
+
+      expect(res.status).toBe(200);
+      expect(cancelSubscription).not.toHaveBeenCalled();
+      expect((await buyerSubscription())!['status']).toBe('active');
+      expect(await database.collection('billing_orphans').countDocuments({})).toBe(1);
+    });
+  });
+
   describe('a payment that did not go through ends the plan at once', () => {
     const cancelSubscription = jest.fn<
       ReturnType<INoctusoftStoreClient['cancelSubscription']>,
