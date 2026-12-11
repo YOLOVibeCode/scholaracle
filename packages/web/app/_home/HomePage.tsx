@@ -218,8 +218,9 @@ function Hero({
           </h1>
 
           <p className="max-w-xl text-lg text-muted-foreground sm:text-xl">
-            Connect Canvas, Skyward, or Aeries from your phone or browser. Grades, assignments,
-            and alerts land in one dashboard — and we warn you before things slip.
+            Connect Canvas, Skyward, or Aeries from the Scholarmancy phone app (Android, in closed
+            beta). Grades, assignments, and alerts land in one dashboard — and we warn you before
+            things slip.
           </p>
 
           {demoAvailable ? (
@@ -405,7 +406,6 @@ function TrustBar() {
           <PortalBadge name="Canvas LMS" />
           <PortalBadge name="Aeries SIS" />
           <PortalBadge name="Skyward" />
-          <PortalBadge name="+ Custom (AI)" />
         </div>
       </div>
     </section>
@@ -508,7 +508,7 @@ function FeaturesSection() {
             icon={<BellRing className="h-5 w-5" />}
             tint="orange"
             title="Proactive alerts"
-            body="Email and SMS notifications the moment something needs attention. Customize by severity, student, and channel."
+            body="Email alerts when something needs attention, and text alerts on paid plans. Customize by severity, student, and channel."
           />
           <FeatureCard
             icon={<Bot className="h-5 w-5" />}
@@ -520,7 +520,7 @@ function FeaturesSection() {
             icon={<Users className="h-5 w-5" />}
             tint="green"
             title="Multi-student, multi-parent"
-            body="Track up to 5 students per family. Co-parents and step-parents get their own logins and notification settings."
+            body="Track up to 5 students per family on the Family plan. Co-parents and step-parents get their own logins and notification settings."
           />
           <FeatureCard
             icon={<ShieldCheck className="h-5 w-5" />}
@@ -531,8 +531,8 @@ function FeaturesSection() {
           <FeatureCard
             icon={<PlugZap className="h-5 w-5" />}
             tint="pink"
-            title="Works with any portal"
-            body="Canvas, Aeries, and Skyward are built-in. Got a custom district portal? Our AI generates a scraper for it."
+            title="Canvas, Aeries, and Skyward"
+            body="All three are built in. You sign in to the portal on your phone; Scholarmancy&apos;s servers never sign in to your school."
           />
         </div>
       </div>
@@ -740,7 +740,7 @@ function HowItWorks() {
         <div className="mx-auto max-w-2xl text-center">
           <Badge variant="outline" className="mb-4">How it works</Badge>
           <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">
-            Set up in under 2 minutes.
+            Set up in a few minutes.
           </h2>
           <p className="mt-4 text-lg text-muted-foreground">
             No IT background needed. No school approval needed.
@@ -758,13 +758,13 @@ function HowItWorks() {
             num="2"
             icon={<PlugZap className="h-5 w-5" />}
             title="Connect your school"
-            body="In the iOS or Android app (or the Chrome extension), pick Canvas, Aeries, or Skyward and sign in on your device. Those passwords never leave it."
+            body="In the Android app (a closed beta on Google Play for now), pick Canvas, Aeries, or Skyward and sign in on your phone. Those passwords never leave it. The iPhone app is not in the App Store yet."
           />
           <Step
             num="3"
             icon={<BellRing className="h-5 w-5" />}
             title="Get alerts that matter"
-            body="Choose email, SMS, or both. Set thresholds. Then go live your life — we&apos;ll ping you when something needs attention."
+            body="Get alerts by email, or by text on a paid plan. Set thresholds. Then go live your life — we&apos;ll ping you when something needs attention."
           />
         </div>
       </div>
@@ -817,20 +817,20 @@ function UseCases() {
             tag="One student"
             title="The Busy Parent"
             body="Single working parent. One kid in middle school. Wants peace of mind that nothing slips through the cracks."
-            features={['Email + SMS alerts', 'Daily summary', 'Free to start']}
+            features={['Email alerts', 'Daily summary', 'Free to start']}
           />
           <UseCaseCard
             tag="Multiple kids"
             title="The Family CEO"
             body="Two parents, three kids, three different schools. Needs one place to see everything and split parenting duties."
-            features={['Up to 5 students', 'Co-parent logins', 'Per-student rules']}
+            features={['Up to 5 students (Family plan)', 'Co-parent logins', 'Per-student rules']}
             featured
           />
           <UseCaseCard
-            tag="DIY parent"
-            title="The Tech-Savvy Parent"
-            body="Prefers the local CLI or Chrome extension. Generates a custom scraper when the district portal isn&apos;t Canvas, Skyward, or Aeries."
-            features={['Local CLI on your machine', 'Chrome extension', 'Custom scraper generator']}
+            tag="Privacy first"
+            title="The Careful Parent"
+            body="Wants school passwords kept off other people&apos;s servers. The portal sign-in happens on the phone; only grades, assignments, and dates are uploaded."
+            features={['Passwords stay on your phone', 'Co-parent logins', 'Delete your data anytime']}
           />
         </div>
       </div>
@@ -895,7 +895,7 @@ function PricingTease() {
             Simple pricing. $9.99 per student.
           </h2>
           <p className="mt-4 text-lg text-muted-foreground">
-            Start free with one student. One bill — the primary parent pays.
+            Start free with one student. Paid plans open soon; one bill, and the primary parent pays.
           </p>
         </div>
 
@@ -972,11 +972,11 @@ function FaqSection() {
           />
           <FaqItem
             question="What schools and portals do you support?"
-            answer="Out of the box: Canvas LMS, Aeries SIS, and Skyward — which together cover most U.S. K-12 and college students. For other portals, our AI scraper generator can build a custom integration in a few minutes."
+            answer="Canvas LMS, Aeries SIS, and Skyward, connected from the Android app."
           />
           <FaqItem
             question="How often does my data refresh?"
-            answer="Whenever you sync from the iOS or Android app, the Chrome extension, or the local CLI. Scholarmancy servers never log into your school. On a computer you can schedule the CLI yourself (for example with cron)."
+            answer="Whenever you sync from the Android app. Scholarmancy servers never log into your school."
           />
           <FaqItem
             question="Can both parents have access?"
@@ -984,7 +984,7 @@ function FaqSection() {
           />
           <FaqItem
             question="Do you store my school passwords?"
-            answer="No. Portal usernames and passwords stay in your device keychain or browser extension storage. Only academic records (grades, assignments, attendance) are uploaded so we can show the dashboard and send alerts. Delete your account anytime and that data is removed."
+            answer="No. Portal usernames and passwords stay in your phone&apos;s secure storage. Only academic records (grades, assignments, attendance) are uploaded so we can show the dashboard and send alerts. Delete your account anytime and that data is removed."
           />
           <FaqItem
             question="Can I cancel anytime?"

@@ -3,7 +3,7 @@ import type { NextRequest } from 'next/server';
 import { getTokenExp, getTokenRole } from '@/lib/jwt';
 import { destinationForRole } from '@/lib/auth/destinationForRole';
 import { isSafeRelativePath } from '@scholaracle/contracts';
-import { isIndexableHost, requestHost } from '@/lib/seo';
+import { isIndexableHost, requestHost, wwwRedirectTarget } from '@/lib/seo';
 
 const publicRoutes = [
   '/',
@@ -71,10 +71,16 @@ const PROACTIVE_REFRESH_THRESHOLD_SEC = 2 * 60; // 2 minutes
  * @returns NextResponse
  */
 export function middleware(request: NextRequest) {
+  const host = requestHost(request.headers) ?? request.nextUrl.host;
+  // www.scholarmancy.com served the whole site a second time; send it to the one address.
+  const apex = wwwRedirectTarget(host, request.nextUrl);
+  if (apex) {
+    return NextResponse.redirect(apex, 308);
+  }
   const res = routeRequest(request);
   // The test, dev and Railway hosts serve the same pages as scholarmancy.com; keep them out of
   // search results (robots.txt on those hosts also says Disallow: /).
-  if (!isIndexableHost(requestHost(request.headers) ?? request.nextUrl.host)) {
+  if (!isIndexableHost(host)) {
     res.headers.set('X-Robots-Tag', 'noindex, nofollow');
   }
   return res;

@@ -12,11 +12,15 @@ import { PRICING_PAGE_PLANS } from '@/lib/billing/planCatalog';
 export const SITE_URL = 'https://scholarmancy.com';
 
 /** Home page title. Google shows about 60 characters; keep it under that. */
-export const SEO_TITLE = 'Track Every Child’s Grades and Missing Work | Scholarmancy';
+export const SEO_TITLE = 'Track Your Child’s Grades and Missing Work | Scholarmancy';
 
-/** Home page description. Google shows about 155 characters. */
+/**
+ * Home page description. Google shows about 155 characters. Every part is true today: the free
+ * plan is one student with email alerts, and a school is connected from the Android app, which is
+ * in a closed beta (the iPhone app is not in the App Store, and the web cannot connect a school).
+ */
 export const SEO_DESCRIPTION =
-  'Each child’s grades, missing assignments and due dates from Canvas, Aeries and Skyward in one place, with email alerts. Free for one student.';
+  'Grades, missing work and due dates from Canvas, Aeries and Skyward in one place, with email alerts. Free for one student. Android app in closed beta.';
 
 export const GUIDE_PATH = '/guides/track-grades-canvas-aeries-skyward';
 export const GUIDE_TITLE = 'Track Your Child’s Grades in Canvas, Aeries and Skyward';
@@ -46,6 +50,19 @@ export function isIndexableHost(host: string | null | undefined): boolean {
   if (!host) return false;
   const name = (host.split(',')[0] ?? '').trim().toLowerCase().replace(/:\d+$/, '');
   return INDEXABLE_HOSTS.has(name);
+}
+
+/**
+ * Where a request to www.scholarmancy.com belongs: the same path and query on scholarmancy.com.
+ * Null for every other host, so the test and dev sites are left alone.
+ */
+export function wwwRedirectTarget(
+  host: string | null | undefined,
+  url: { pathname: string; search: string }
+): string | null {
+  const name = (host ?? '').split(',')[0]?.trim().toLowerCase().replace(/:\d+$/, '');
+  if (name !== 'www.scholarmancy.com') return null;
+  return `${SITE_URL}${url.pathname}${url.search}`;
 }
 
 /** The host a request was made to, preferring the proxy's forwarded host. */

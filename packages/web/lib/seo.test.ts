@@ -4,6 +4,8 @@
  * test, dev and Railway copies of the site out of search results, and price data that matches the
  * plan catalog.
  */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { NextRequest } from 'next/server';
 import {
   GUIDE_DESCRIPTION,
@@ -19,6 +21,7 @@ import {
   robotsFor,
   sitemapEntries,
   softwareApplicationJsonLd,
+  wwwRedirectTarget,
 } from './seo';
 import { PRICING_PAGE_PLANS, PURCHASABLE_PLANS } from './billing/planCatalog';
 import { middleware } from '../middleware';
@@ -42,6 +45,42 @@ describe('titles and descriptions fit in a search result', () => {
     for (const text of [SEO_DESCRIPTION, GUIDE_TITLE, GUIDE_DESCRIPTION]) {
       expect(text).not.toMatch(/PowerSchool|Schoology|Infinite Campus|Google Classroom/i);
     }
+  });
+});
+
+describe('the copy says only what a new parent can do today', () => {
+  // Today: an account on the web is free for one student with email alerts; a school is connected
+  // only from the Android app, which is in a closed beta. The iPhone app is not in the App Store,
+  // no browser extension is published, the desktop tool is not packaged, and paid plans (more
+  // students, text alerts) are not on sale.
+  const home = readFileSync(join(__dirname, '../app/_home/HomePage.tsx'), 'utf8');
+  const guide = readFileSync(join(__dirname, '../app/guides/track-grades-canvas-aeries-skyward/page.tsx'), 'utf8');
+
+  it('says where a school is connected from, in the description', () => {
+    expect(SEO_DESCRIPTION).toMatch(/Android app in closed beta/);
+    expect(SEO_DESCRIPTION).toMatch(/Free for one student/);
+    expect(SEO_TITLE).not.toMatch(/every child/i);
+  });
+
+  it.each([
+    /Chrome extension/i,
+    /iOS or Android app/i,
+    /from your phone or browser/i,
+    /AI generates a scraper|scraper generator/i,
+    /cover most U\.S\./i,
+    /local CLI/i,
+    /Email and SMS notifications/i,
+    /Email \+ SMS alerts/i,
+    /under 2 minutes/i,
+  ])('the home page no longer says %s', (claim) => {
+    expect(home).not.toMatch(claim);
+  });
+
+  it('the guide says the Android app is a closed beta and the iPhone app is not out', () => {
+    expect(guide).toMatch(/closed beta on\s+Google Play/);
+    expect(guide).toMatch(/iPhone app\s+is not in the App Store yet/);
+    expect(guide).toMatch(/cannot connect a school by itself/);
+    expect(guide).not.toMatch(/Chrome extension|browser extension/i);
   });
 });
 
@@ -152,6 +191,33 @@ describe('page metadata', () => {
     expect(privacyMetadata.title).toBe('Privacy Policy');
     expect(String(pricingMetadata.title)).not.toContain('Scholarmancy');
   });
+});
+
+describe('www.scholarmancy.com', () => {
+  function request(url: string, host: string): NextRequest {
+    return new NextRequest(url, { headers: { host } });
+  }
+
+  it('is sent to scholarmancy.com with a 308, keeping the path and query', () => {
+    const res = middleware(request('https://www.scholarmancy.com/pricing?coupon=ABC', 'www.scholarmancy.com'));
+    expect(res.status).toBe(308);
+    expect(res.headers.get('location')).toBe('https://scholarmancy.com/pricing?coupon=ABC');
+  });
+
+  it('sends the home page to the apex too', () => {
+    const res = middleware(request('https://www.scholarmancy.com/', 'www.scholarmancy.com'));
+    expect(res.status).toBe(308);
+    expect(res.headers.get('location')).toBe('https://scholarmancy.com/');
+  });
+
+  it.each(['scholarmancy.com', 'web-uat.scholarmancy.com', 'web-dev-8552.up.railway.app'])(
+    'leaves %s alone',
+    (host) => {
+      expect(wwwRedirectTarget(host, { pathname: '/pricing', search: '' })).toBeNull();
+      const res = middleware(request(`https://${host}/pricing`, host));
+      expect(res.status).not.toBe(308);
+    }
+  );
 });
 
 describe('middleware: noindex outside the real site', () => {

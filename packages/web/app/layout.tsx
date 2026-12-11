@@ -27,7 +27,7 @@ export const metadata: Metadata = {
     apple: '/logo.png',
   },
   description:
-    'AI-powered parenting assistant for academic success. Track grades, assignments, and deadlines across all your students in one place.',
+    'AI-powered parenting assistant for academic success. Track grades, assignments, and deadlines in one place.',
   keywords: [
     'education',
     'grades',

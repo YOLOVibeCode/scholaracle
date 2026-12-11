@@ -135,10 +135,17 @@ export default function TrackGradesGuidePage(): React.ReactElement {
 
         <h2 className={h2}>Where Scholarmancy fits</h2>
         <p className={p}>
-          Scholarmancy connects to Canvas, Aeries and Skyward and puts each child&rsquo;s grades,
-          assignments and due dates in one dashboard, with email alerts when something needs your
-          attention. Your school portal passwords stay on your own device. It is free for one
-          student.
+          Scholarmancy puts a student&rsquo;s grades, assignments and due dates from Canvas, Aeries
+          and Skyward in one dashboard, and emails you when something needs your attention. You
+          connect a school from the Scholarmancy phone app: you sign in to the portal on your phone,
+          the password stays on the phone, and Scholarmancy&rsquo;s servers never sign in to your
+          school.
+        </p>
+        <p className={p}>
+          Today that phone has to be an Android phone. The Android app is in a closed beta on
+          Google Play, so your Google account has to be added as a tester first, and the iPhone app
+          is not in the App Store yet. The website shows the dashboard and sends the alerts, but it
+          cannot connect a school by itself. An account is free for one student.
         </p>
         <p className="mt-6 flex flex-wrap gap-4">
           <Link
@@ -147,8 +154,8 @@ export default function TrackGradesGuidePage(): React.ReactElement {
           >
             Create a free account
           </Link>
-          <Link href="/pricing" className={`${link} px-1 py-2 text-sm`}>
-            See plans for more children
+          <Link href="/get-app" className={`${link} px-1 py-2 text-sm`}>
+            About the Android beta
           </Link>
         </p>
       </article>
