@@ -9,6 +9,7 @@ description = "Committed public demo accounts and doc placeholders (not producti
 paths = [
   '''^packages/mobile/store-metadata/testflight\.json$''',
   '''^packages/mobile/src/demo/demoLogin\.ts$''',
+  # Removed from the tree; still in git history, which this scan reads.
   '''^TRIGGER_DIGEST_GUIDE\.md$''',
   '''^packages/connector/src/aeries/aeries-adapter\.test\.ts$''',
   '''^scripts/test-gitleaks-hook\.sh$''',
