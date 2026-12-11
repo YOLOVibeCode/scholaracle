@@ -50,11 +50,11 @@ push → Railway deploys dev (auto, no CI wait)
 
 The seed is idempotent. Playwright E2E calls it on every run.
 
-**Where this sign-in works:** on a developer machine and on UAT. It does not work on production.
+**Where this sign-in works:** on a developer machine only. UAT and production refuse it.
 
 - **Developer machine:** the home page shows "Try the demo", which loads the seed and signs in.
-- **UAT:** the button is not shown on a deployed site. Sign in on `/login` with the email and password above.
-- **Production:** the demo parent's password is `DEMO_ACCOUNT_PASSWORD`, a private value in the vault that is given to App Store and Google Play reviewers (`RAILWAY_DEPLOYMENT.md`, "Switches"). Do not use it to try something out: a sign-in with it first restores the demo household, which undoes whatever a reviewer or a tester did there.
+- **UAT and production:** the demo parent's password is `DEMO_ACCOUNT_PASSWORD`, a private value in the vault that is given to App Store and Google Play reviewers (`RAILWAY_DEPLOYMENT.md`, "Switches"). UAT has it too because the UAT phone builds (TestFlight public link, Play open testing) go through store review. Do not use it to try something out: a sign-in with it first restores the demo household, which undoes whatever a reviewer or a tester did there. Testers on UAT create their own accounts.
+- The phone's `scholarmancy://demo` link signs in with the public password, so it works only against a developer machine's API.
 
 ## OTA vs binary rebuild
 
