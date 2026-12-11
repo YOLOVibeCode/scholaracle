@@ -11,12 +11,12 @@ One parent owns three students and wants:
 
 | Student   | Also visible to      |
 |-----------|----------------------|
-| Ava       | Robert, Jessica      |
-| Christian | Jessica, Jennifer    |
-| Gideon    | Jessica, Jennifer    |
+| Amy       | Rupert, Juliana      |
+| Cornelius | Juliana, Jeanette    |
+| Graham    | Juliana, Jeanette    |
 
 Each person must see only their students, get alerts for them on their own phone, and the owner must
-stay in control (invite, remove, promote). Jessica uses Android; the owner uses iOS and the web.
+stay in control (invite, remove, promote). Juliana uses Android; the owner uses iOS and the web.
 
 The data model supports this today (sharing is per student). What does not work: the invite email's
 links are dead, the phone app has no sharing screens at all, shared adults get no push and an empty
@@ -103,7 +103,7 @@ API unit tests for the basic parents/contacts routes; Playwright `08-multi-paren
   transfer ownership, or change owner-only preferences.
 - **Member**: an accepted adult without admin. Sees everything, manages only their own alerts.
 - **Label**: `parent | guardian | caregiver`. Display only; permissions never derive from it.
-- UI name for the feature: **Family & guardians** ("Family & guardians for Ava"). Avoid "household": the
+- UI name for the feature: **Family & guardians** ("Family & guardians for Amy"). Avoid "household": the
   code already uses that word for portal accounts (`routes/household`).
 
 ### 4.2 Permission matrix (decided 2026-11-09)
@@ -141,7 +141,7 @@ API unit tests for the basic parents/contacts routes; Playwright `08-multi-paren
     `POST /api/sharing/invites/decline` likewise.
   - `POST /api/sharing/invites/:groupId/resend` (canAdmin).
   - `POST /api/sharing/leave` `{ studentId }` → the caller removes their own accepted row; outstanding
-    tokens invalidated; an audit event and an email to the owner ("Jessica no longer follows Ava").
+    tokens invalidated; an audit event and an email to the owner ("Juliana no longer follows Amy").
     This replaces the self-removal ban in parental-access-control.md §2 (owner decision 2026-11-09).
   - `GET /api/sharing/mine` → for the caller: each accessible student with `access: owner|admin|member`,
     the inviter, and the caller's alert prefs for it.
@@ -156,8 +156,8 @@ API unit tests for the basic parents/contacts routes; Playwright `08-multi-paren
 1. Owner or admin picks a person (email, optional name/phone, label, admin yes/no) and one or more
    students. Web: "Share" dialog on the dashboard and on a student page. Phone: "Share" on the
    Students screen and on a student's People screen.
-2. Server creates the pending entries and sends one email: "Ricardo invited you to follow Ava,
-   Christian and Gideon on Scholarmancy" with one button (magic invite link, 7 days) and a fallback
+2. Server creates the pending entries and sends one email: "Raymond invited you to follow Amy,
+   Cornelius and Graham on Scholarmancy" with one button (magic invite link, 7 days) and a fallback
    line "or sign in at scholarmancy.com and open Invites". If `phone` and SMS were requested, the
    response includes the SMS opt-in link for the owner to pass on (unchanged consent-first rule).
 3. Invitee taps the button. On a phone with the app installed, `/magic` opens the app; otherwise the
@@ -211,31 +211,31 @@ their plan."
   `access` allows them (no more hard-coded `isOwner`).
 - `/invite?token=` landing page handles a web click on the email button: not signed in → sign in or
   register with the token preserved → accept; signed in → accept.
-- Students list: "Shared with you · by Ricardo" under a shared student's name.
+- Students list: "Shared with you · by Raymond" under a shared student's name.
 
 ### 4.9 Phone UX (JS only; ships as an OTA update)
 ```
-Students                                 ┌ Family & guardians · Ava ────────┐
+Students                                 ┌ Family & guardians · Amy ────────┐
 ┌──────────────────────────────┐         │ ‹ Back                   Share + │
-│ You have 1 invitation  [View]│         │ Ricardo (you)  Owner             │
-├──────────────────────────────┤         │ Robert Lewis   Member · Accepted │
-│ (A) Ava      Grade 10   ›    │         │   Texts: opted in     [Resend]   │
-│     Shared with 2 people     │         │ Jessica Lewis  Admin · Invited   │
-│ (C) Christian Grade 7   ›    │         │   [Resend] [Make admin ✓] [Remove]│
-│ (G) Gideon    Grade 4   ›    │         └──────────────────────────────────┘
+│ You have 1 invitation  [View]│         │ Raymond (you)  Owner             │
+├──────────────────────────────┤         │ Rupert Lyons   Member · Accepted │
+│ (A) Amy      Grade 10   ›    │         │   Texts: opted in     [Resend]   │
+│     Shared with 2 people     │         │ Juliana Lyons  Admin · Invited   │
+│ (C) Cornelius Grade 7   ›    │         │   [Resend] [Make admin ✓] [Remove]│
+│ (G) Graham    Grade 4   ›    │         └──────────────────────────────────┘
 │                   [Share…]   │
 └──────────────────────────────┘         Share with someone
                                          Email ______  Name ______
-Jessica's phone:                         Label (Parent ▾)  Admin [ ]
-│ (A) Ava   Shared with you · by Ricardo │ Students: [x] Ava [x] Christian [x] Gideon
-│ (C) Christian  Shared with you          │ Alerts: [x] Email [ ] Text [x] Push
-│ (G) Gideon     Shared with you          │                     [Send invitation]
+Juliana's phone:                         Label (Parent ▾)  Admin [ ]
+│ (A) Amy   Shared with you · by Raymond │ Students: [x] Amy [x] Cornelius [x] Graham
+│ (C) Cornelius  Shared with you          │ Alerts: [x] Email [ ] Text [x] Push
+│ (G) Graham     Shared with you          │                     [Send invitation]
 ```
 - Students screen: pending-invite banner (Accept / Decline), "Shared with you" line, "Share…" for
   owner/admin.
 - Student → Family & guardians screen (list, share, resend, make admin, remove, leave; role-aware).
 - Settings → Notification settings: a section per shared student with the viewer's own channels and
-  types and a one-tap "Silence Ava"; changes write `alertChannels`/`receiveAlerts` on their row.
+  types and a one-tap "Silence Amy"; changes write `alertChannels`/`receiveAlerts` on their row.
 - Dashboard header "Edit" and Settings "Disconnect / remove" hidden for members; remove student hidden
   for admins.
 
@@ -352,21 +352,21 @@ Total for S0–S4: about 4 weeks for one developer. The owner's scenario works o
 (~2 weeks), with alerts after S3, and on phones after S4.
 
 ## 6. Acceptance test for the owner's scenario (run on UAT, throwaway accounts only)
-Accounts: `owner+share@…`, `robert+share@…`, `jessica+share@…`, `jennifer+share@…` (test mailbox;
+Accounts: `owner+share@…`, `rupert+share@…`, `juliana+share@…`, `jeanette+share@…` (test mailbox;
 never the family's real addresses in the public repo).
-1. Owner creates Ava, Christian, Gideon.
-2. Owner shares Ava → Robert; Ava + Christian + Gideon → Jessica (admin); Christian + Gideon →
-   Jennifer. Six grants, three emails sent.
-3. Robert opens his link on the phone → signed in → sees only Ava, badge "Shared with you".
-4. Jessica accepts on Android → sees three students; as admin she can edit Christian's grade and
+1. Owner creates Amy, Cornelius, Graham.
+2. Owner shares Amy → Rupert; Amy + Cornelius + Graham → Juliana (admin); Cornelius + Graham →
+   Jeanette. Six grants, three emails sent.
+3. Rupert opens his link on the phone → signed in → sees only Amy, badge "Shared with you".
+4. Juliana accepts on Android → sees three students; as admin she can edit Cornelius's grade and
    invite; she cannot remove a student.
-5. Jennifer accepts on the web → sees Christian and Gideon only; "Edit" is hidden.
-6. A grade-drop alert for Ava: owner, Robert and Jessica get it by email and push (defaults); Jennifer
-   does not. Jessica acknowledges; owner's inbox still shows it unread. Robert silences Ava; the next
-   alert reaches owner and Jessica only.
-6b. Jennifer leaves Gideon herself: she keeps Christian; owner gets an email; Gideon's alerts stop.
-7. Owner removes Robert from Ava: Robert's app shows no students; his link no longer works.
-8. Jennifer (free plan) adds her own child: allowed; shared students did not count.
+5. Jeanette accepts on the web → sees Cornelius and Graham only; "Edit" is hidden.
+6. A grade-drop alert for Amy: owner, Rupert and Juliana get it by email and push (defaults); Jeanette
+   does not. Juliana acknowledges; owner's inbox still shows it unread. Rupert silences Amy; the next
+   alert reaches owner and Juliana only.
+6b. Jeanette leaves Graham herself: she keeps Cornelius; owner gets an email; Graham's alerts stop.
+7. Owner removes Rupert from Amy: Rupert's app shows no students; his link no longer works.
+8. Jeanette (free plan) adds her own child: allowed; shared students did not count.
 
 ## 7. Out of scope
 Student self-registration; sharing with non-adults; school-side access; per-course sharing.

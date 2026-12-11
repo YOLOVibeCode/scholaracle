@@ -14,7 +14,7 @@ function item(overrides: Partial<IStudentListItemWithInviter>): IStudentListItem
   return {
     id: 's1',
     userId: 'u-owner',
-    name: 'Ava',
+    name: 'Amy',
     access: 'owner',
     peopleCount: 1,
     ...overrides,
@@ -24,9 +24,9 @@ function item(overrides: Partial<IStudentListItemWithInviter>): IStudentListItem
 const mine: IMySharingStudent[] = [
   {
     studentId: 's1',
-    name: 'Ava',
+    name: 'Amy',
     access: 'member',
-    invitedBy: { userId: 'u-owner', name: 'Ricardo' },
+    invitedBy: { userId: 'u-owner', name: 'Raymond' },
     alerts: { receiveAlerts: true, alertChannels: ['email', 'push'] },
   },
 ];
@@ -41,7 +41,7 @@ describe('shared-with-you line', () => {
       inviterName(item({ access: 'member', invitedBy: { userId: 'x', name: 'Owner X' } }))
     ).toBe('Owner X');
     expect(sharedWithYouLine(item({ access: 'member' }), mine)).toBe(
-      'Shared with you · by Ricardo'
+      'Shared with you · by Raymond'
     );
     expect(sharedWithYouLine(item({ access: 'admin' }))).toBe('Shared with you');
     expect(sharedWithYouLine(item({ id: 'other', access: 'member' }), mine)).toBe(
@@ -59,7 +59,7 @@ describe('shared-with-you line', () => {
   it('studentSubline picks the shared line first', () => {
     expect(studentSubline(item({ peopleCount: 3 }))).toBe('Shared with 2 people');
     expect(studentSubline(item({ access: 'member', peopleCount: 3 }), mine)).toBe(
-      'Shared with you · by Ricardo'
+      'Shared with you · by Raymond'
     );
   });
 

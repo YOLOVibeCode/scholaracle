@@ -36,7 +36,7 @@ describe('GET /api/students/:id/messages', () => {
 
   it('returns only the requested child messages, and hides them from an adult who cannot see that child', async () => {
     await database.collection('users').deleteMany({
-      email: { $in: ['priya-msg@test.com', 'robert-msg@test.com'] },
+      email: { $in: ['priya-msg@test.com', 'rupert-msg@test.com'] },
     });
     await database.collection('students').deleteMany({ name: { $in: ['Kai', 'Jules'] } });
     await database.collection('slc_messages').deleteMany({
@@ -44,7 +44,7 @@ describe('GET /api/students/:id/messages', () => {
     });
 
     const ownerReg = await authService.register('priya-msg@test.com', 'password123', 'Priya');
-    const otherReg = await authService.register('robert-msg@test.com', 'password123', 'Robert');
+    const otherReg = await authService.register('rupert-msg@test.com', 'password123', 'Rupert');
     if (!ownerReg.success || !otherReg.success || !ownerReg.user?.id || !otherReg.user?.id) {
       throw new Error('register failed');
     }

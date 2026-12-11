@@ -485,23 +485,23 @@ describe('SyncStalenessMonitor', () => {
 
       it('also emails the adult who last synced that child, once per person', async () => {
         const ownerId = new ObjectId();
-        const jessicaId = new ObjectId();
+        const julianaId = new ObjectId();
         const threeDaysAgo = new Date(Date.now() - 3 * DAY_MS);
         await database.collection('users').insertMany([
-          { _id: ownerId, email: 'ricardo@test.com', name: 'Ricardo' },
-          { _id: jessicaId, email: 'jessica@test.com', name: 'Jessica' },
+          { _id: ownerId, email: 'raymond@test.com', name: 'Raymond' },
+          { _id: julianaId, email: 'juliana@test.com', name: 'Juliana' },
         ]);
         await database.collection('students').insertOne({
           _id: new ObjectId(),
           userId: ownerId,
-          name: 'Ava',
+          name: 'Amy',
           dataSources: [
             {
               id: 'src-skyward',
               displayName: 'Skyward',
               enabled: true,
               lastSuccessAt: threeDaysAgo,
-              lastSyncedByUserId: jessicaId.toHexString(),
+              lastSyncedByUserId: julianaId.toHexString(),
             },
           ],
         });
@@ -512,7 +512,7 @@ describe('SyncStalenessMonitor', () => {
         const recipients = (mockTransport.send as jest.Mock).mock.calls.map(
           (call) => (call[0] as { to: string }).to
         );
-        expect(recipients.sort()).toEqual(['jessica@test.com', 'ricardo@test.com']);
+        expect(recipients.sort()).toEqual(['juliana@test.com', 'raymond@test.com']);
       });
 
       it('signs the email as Scholarmancy, the name parents know', async () => {

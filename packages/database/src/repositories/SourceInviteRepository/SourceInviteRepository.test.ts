@@ -6,7 +6,7 @@ import { MongoClient, ObjectId, type Db } from 'mongodb';
 import { SOURCE_INVITE_ADAPTER_IDS, type ISourceInvitePayload } from '@scholaracle/contracts';
 import { SourceInviteRepository } from './SourceInviteRepository';
 
-const AVA_PAYLOAD: ISourceInvitePayload = {
+const AMY_PAYLOAD: ISourceInvitePayload = {
   provider: 'skyward',
   adapterId: SOURCE_INVITE_ADAPTER_IDS.skyward,
   portalBaseUrl: 'https://skyward.iscorp.com',
@@ -43,14 +43,14 @@ describe('SourceInviteRepository', () => {
     const inserted = await repository.insert({
       userId,
       tokenHash: 'hash-1',
-      payload: AVA_PAYLOAD,
+      payload: AMY_PAYLOAD,
       expiresAt: new Date(now.getTime() + 3600000),
       createdAt: now,
       consumedAt: null,
     });
 
     const found = await repository.findByHash('hash-1');
-    expect(found?.payload).toEqual(AVA_PAYLOAD);
+    expect(found?.payload).toEqual(AMY_PAYLOAD);
     expect(found?.userId).toBe(userId);
     expect(found?.id).toBe(inserted.id);
 
@@ -65,7 +65,7 @@ describe('SourceInviteRepository', () => {
     const inserted = await repository.insert({
       userId: new ObjectId().toString(),
       tokenHash: 'hash-2',
-      payload: AVA_PAYLOAD,
+      payload: AMY_PAYLOAD,
       expiresAt: new Date(now.getTime() + 3600000),
       createdAt: now,
       consumedAt: null,
@@ -79,7 +79,7 @@ describe('SourceInviteRepository', () => {
     const inserted = await repository.insert({
       userId: new ObjectId().toString(),
       tokenHash: 'hash-3',
-      payload: AVA_PAYLOAD,
+      payload: AMY_PAYLOAD,
       expiresAt: new Date(now.getTime() - 1000),
       createdAt: now,
       consumedAt: null,
@@ -94,7 +94,7 @@ describe('SourceInviteRepository', () => {
     await repository.insert({
       userId,
       tokenHash: 'hash-a',
-      payload: AVA_PAYLOAD,
+      payload: AMY_PAYLOAD,
       expiresAt: new Date(now.getTime() + 3600000),
       createdAt: now,
       consumedAt: null,
@@ -102,16 +102,16 @@ describe('SourceInviteRepository', () => {
     await repository.insert({
       userId: otherUser,
       tokenHash: 'hash-b',
-      payload: AVA_PAYLOAD,
+      payload: AMY_PAYLOAD,
       expiresAt: new Date(now.getTime() + 3600000),
       createdAt: now,
       consumedAt: null,
     });
     const n = await repository.invalidateOpen({
       userId,
-      studentId: AVA_PAYLOAD.studentId,
+      studentId: AMY_PAYLOAD.studentId,
       provider: 'skyward',
-      institutionExternalId: AVA_PAYLOAD.institutionExternalId,
+      institutionExternalId: AMY_PAYLOAD.institutionExternalId,
       now,
     });
     expect(n).toBe(1);

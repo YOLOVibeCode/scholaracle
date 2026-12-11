@@ -36,7 +36,7 @@ function shortDue(value: unknown, timeZone: unknown): string {
 /**
  * Parent copy for a student's "Need help" tap (student review spec §3.2, R3).
  *
- * Subject: "Gideon asked for help with Ch. 5 problems". The body carries the student's
+ * Subject: "Graham asked for help with Ch. 5 problems". The body carries the student's
  * note when there is one and a deep link to that student's parent board. Severity is
  * info: this is a conversation starter, not an outage.
  */

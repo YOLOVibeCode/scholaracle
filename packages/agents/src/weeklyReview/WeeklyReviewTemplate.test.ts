@@ -58,7 +58,7 @@ const EMPTY_WEEK: IWeekView = {
 };
 
 const ctx = (view: IWeekView): Parameters<typeof buildStudentWeeklyReviewPush>[0] => ({
-  studentName: 'Gideon Vega',
+  studentName: 'Graham Voss',
   studentId: '64b000000000000000000001',
   view,
   webOrigin: 'https://scholarmancy.com/',
@@ -82,7 +82,7 @@ describe('WeeklyReviewTemplate', () => {
     expect(email.subject).toBe('Your week: 3 due · 1 still owed · you finished 4');
     expect(email.body).toBe(
       [
-        'Hi Gideon,',
+        'Hi Graham,',
         '',
         'This week: 3 due · 1 still owed · you finished 4.',
         '',
@@ -100,7 +100,7 @@ describe('WeeklyReviewTemplate', () => {
 
   it('student email for an empty week says caught up and still links the plan', () => {
     const email = buildStudentWeeklyReviewEmail(ctx(EMPTY_WEEK));
-    expect(email.subject).toBe("You're caught up, Gideon");
+    expect(email.subject).toBe("You're caught up, Graham");
     expect(email.body).toContain("You're caught up.");
     expect(email.body).not.toContain('Still owed');
     expect(email.body).not.toContain('Coming up');
@@ -109,14 +109,14 @@ describe('WeeklyReviewTemplate', () => {
 
   it('parent copy: parent-framed counts and a link to the board, never the studio', () => {
     const copy = buildParentWeeklyReviewCopy(ctx(FULL_WEEK));
-    expect(copy.subject).toBe("Gideon's week: 3 due · 1 still owed · 4 finished");
-    expect(copy.body).toContain("A copy of Gideon's weekly review, as Gideon saw it:");
+    expect(copy.subject).toBe("Graham's week: 3 due · 1 still owed · 4 finished");
+    expect(copy.body).toContain("A copy of Graham's weekly review, as Graham saw it:");
     expect(copy.body).toContain(
       'This week: 3 due · 1 still owed · you finished 4. Tap to see the plan.'
     );
     expect(copy.body).toContain('Still owed: "Ch. 4 worksheet" (Math).');
     expect(copy.body).toContain(
-      "Open Gideon's board: https://scholarmancy.com/dashboard/students/64b000000000000000000001"
+      "Open Graham's board: https://scholarmancy.com/dashboard/students/64b000000000000000000001"
     );
     expect(copy.body).not.toContain('/studio/week');
   });

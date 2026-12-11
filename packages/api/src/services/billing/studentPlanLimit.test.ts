@@ -74,7 +74,7 @@ describe('studentPlanLimit', () => {
     const owner = new ObjectId().toHexString();
     const repo = new StudentRepository(database);
     // Three students owned by someone else and shared with the free-plan co-parent.
-    for (const name of ['Ava', 'Christian', 'Gideon']) {
+    for (const name of ['Amy', 'Cornelius', 'Graham']) {
       await repo.create({
         userId: owner,
         name,

@@ -242,7 +242,7 @@ export function groupByDay<T extends Pick<IMessageSummary, 'sentAt' | 'failedAt'
   return days;
 }
 
-/** "Maya", "Maya and Leo", "Maya, Leo and Ava"; empty when the message names no child. */
+/** "Maya", "Maya and Leo", "Maya, Leo and Amy"; empty when the message names no child. */
 export function childNames(students: readonly IMessageChild[]): string {
   const names = students.map((s) => s.firstName);
   if (names.length <= 1) return names[0] ?? '';

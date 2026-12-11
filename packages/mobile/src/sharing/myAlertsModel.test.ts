@@ -59,8 +59,8 @@ describe('silence', () => {
   });
 
   it('labels the one-tap button', () => {
-    expect(silenceButtonLabel(base, 'Ava')).toBe('Silence Ava');
-    expect(silenceButtonLabel(silence(base), 'Ava')).toBe('Turn alerts for Ava back on');
+    expect(silenceButtonLabel(base, 'Amy')).toBe('Silence Amy');
+    expect(silenceButtonLabel(silence(base), 'Amy')).toBe('Turn alerts for Amy back on');
   });
 });
 

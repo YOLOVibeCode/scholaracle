@@ -45,7 +45,7 @@ export function groupPendingInvites(
   });
 }
 
-/** "Ava", "Ava and Christian", "Ava, Christian and Gideon". */
+/** "Amy", "Amy and Cornelius", "Amy, Cornelius and Graham". */
 export function joinNames(names: readonly string[]): string {
   const clean = names.map((n) => n.trim()).filter((n) => n !== '');
   if (clean.length === 0) return 'a student';

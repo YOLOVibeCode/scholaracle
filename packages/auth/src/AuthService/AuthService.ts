@@ -138,7 +138,7 @@ function publicUserFromUser(user: User): IAuthUserPayload {
   };
 }
 
-/** Emails are stored and compared lower-cased and trimmed, so "Jessica@Example.com" is one account. */
+/** Emails are stored and compared lower-cased and trimmed, so "Juliana@Example.com" is one account. */
 export function normalizeAccountEmail(email: string): string {
   return email.trim().toLowerCase();
 }

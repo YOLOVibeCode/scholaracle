@@ -65,7 +65,7 @@ export interface IRenderedEmail {
 export interface ISharingEmailSender {
   /** One email per invitation, listing every student, with one accept button. */
   sendInvite(opts: ISharingInviteEmail): Promise<void>;
-  /** Tells the owner that an adult stopped following a student ("Jessica no longer follows Ava"). */
+  /** Tells the owner that an adult stopped following a student ("Juliana no longer follows Amy"). */
   sendLeftNotice(opts: ISharingLeftEmail): Promise<void>;
 }
 
@@ -77,7 +77,7 @@ function escapeHtml(s: string): string {
     .replace(/"/g, '&quot;');
 }
 
-/** "Ava", "Ava and Christian", "Ava, Christian and Gideon". */
+/** "Amy", "Amy and Cornelius", "Amy, Cornelius and Graham". */
 export function joinNames(names: readonly string[]): string {
   const clean = names.map((n) => n.trim()).filter((n) => n !== '');
   if (clean.length === 0) return 'a student';

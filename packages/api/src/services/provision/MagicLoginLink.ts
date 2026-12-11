@@ -133,7 +133,7 @@ export class MagicLoginLink {
     inviteEmail: string | null
   ): Promise<IMagicLoginLinkIssued> {
     if (userId !== null) {
-      // Links are per student: a fresh link for Christian must not kill the one for Ava.
+      // Links are per student: a fresh link for Cornelius must not kill the one for Amy.
       await this._tokens.invalidateUnusedForUser('sharedParent', userId, studentId);
       return this._mintToken(this._sentTtlMs, async (tokenHash, expiresAt) => {
         await this._tokens.createForUser('sharedParent', userId, tokenHash, expiresAt, studentId);

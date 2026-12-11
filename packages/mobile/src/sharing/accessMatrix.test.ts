@@ -72,8 +72,8 @@ describe('access matrix (sharing-spec §4.2)', () => {
   });
 
   it('explains why a member cannot connect a portal', () => {
-    const text = connectPortalBlockedMessage('Ava');
-    expect(text).toContain('Ava');
+    const text = connectPortalBlockedMessage('Amy');
+    expect(text).toContain('Amy');
     expect(text).toMatch(/owner or an admin/);
   });
 });

@@ -509,11 +509,11 @@ describe('Student', () => {
   describe('sharing access (sharing-spec §4.1)', () => {
     const student = new Student({
       userId: 'owner-1',
-      name: 'Ava',
+      name: 'Amy',
       sharedWith: [
         {
           userId: 'admin-1',
-          email: 'jessica@example.com',
+          email: 'juliana@example.com',
           role: 'parent',
           status: 'accepted',
           isAdmin: true,
@@ -521,7 +521,7 @@ describe('Student', () => {
         },
         {
           userId: 'member-1',
-          email: 'robert@example.com',
+          email: 'rupert@example.com',
           role: 'guardian',
           status: 'accepted',
           invitedAt: new Date(),
@@ -556,7 +556,7 @@ describe('Student', () => {
     it("getAllAlertRecipients keeps the push channel and carries each adult's userId (S3)", () => {
       const withPush = new Student({
         userId: 'owner-1',
-        name: 'Ava',
+        name: 'Amy',
         ownerAlertPrefs: { receiveAlerts: true, alertChannels: ['email', 'push'] },
         sharedWith: [
           {
@@ -584,7 +584,7 @@ describe('Student', () => {
   describe('alertPrefsFor (sharing-spec §4.5)', () => {
     const student = new Student({
       userId: 'owner-1',
-      name: 'Ava',
+      name: 'Amy',
       ownerAlertPrefs: { receiveAlerts: true, alertChannels: ['sms'], alertTypes: ['grade_drop'] },
       sharedWith: [
         {
@@ -817,7 +817,7 @@ describe('Student', () => {
     it('getAllAlertRecipients and alertPrefsFor read the same defaults', () => {
       const student = new Student({
         userId: 'owner-1',
-        name: 'Ava',
+        name: 'Amy',
         sharedWith: [
           {
             userId: 'm',
@@ -837,7 +837,7 @@ describe('Student', () => {
     it('getAllAlertRecipients and alertPrefsFor read the owner default with the account of the owner', () => {
       const student = new Student({
         userId: 'owner-1',
-        name: 'Ava',
+        name: 'Amy',
         sharedWith: [
           {
             userId: 'm',
@@ -882,7 +882,7 @@ describe('Student', () => {
     it('leaves out an owner who turned alerts off for the student, texts or not', () => {
       const student = new Student({
         userId: 'owner-1',
-        name: 'Ava',
+        name: 'Amy',
         ownerAlertPrefs: { receiveAlerts: false, alertChannels: ['email', 'sms'] },
       });
 

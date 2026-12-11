@@ -5,9 +5,9 @@ import { generateUniqueEmail, seedHeaders } from '../fixtures/test-data';
 /**
  * SHARING SCENARIO — docs/sharing-spec.md §6, the owner's exact case with throwaway accounts.
  *
- *   Ava        → Robert (member), Jessica (admin)
- *   Christian  → Jessica (admin), Jennifer (member)
- *   Gideon     → Jessica (admin), Jennifer (member)
+ *   Amy        → Rupert (member), Juliana (admin)
+ *   Cornelius  → Juliana (admin), Jeanette (member)
+ *   Graham     → Juliana (admin), Jeanette (member)
  *
  * Three invitations, six grants. SH-001 drives the API end to end (what the phone and web both
  * rely on); SH-002 checks the web pages: pending-invites banner, /dashboard/invites, "Shared with
@@ -130,138 +130,138 @@ test.describe('@feature Sharing scenario (spec §6)', () => {
   }) => {
     test.setTimeout(120_000);
 
-    // 1. Owner creates Ava, Christian, Gideon.
-    const owner = await registerOwner(request, 'share-owner', 'Ricardo Owner');
-    const ava = await createStudent(request, owner, 'Ava', 10);
-    const christian = await createStudent(request, owner, 'Christian', 7);
-    const gideon = await createStudent(request, owner, 'Gideon', 4);
+    // 1. Owner creates Amy, Cornelius, Graham.
+    const owner = await registerOwner(request, 'share-owner', 'Raymond Owner');
+    const amy = await createStudent(request, owner, 'Amy', 10);
+    const cornelius = await createStudent(request, owner, 'Cornelius', 7);
+    const graham = await createStudent(request, owner, 'Graham', 4);
 
-    const jessica = await registerUser(request, 'share-jessica', 'Jessica');
-    const robert = await registerUser(request, 'share-robert', 'Robert');
-    const jennifer = await registerUser(request, 'share-jennifer', 'Jennifer');
+    const juliana = await registerUser(request, 'share-juliana', 'Juliana');
+    const rupert = await registerUser(request, 'share-rupert', 'Rupert');
+    const jeanette = await registerUser(request, 'share-jeanette', 'Jeanette');
 
     // 2. Six grants in three invitations.
-    const jessicaInvite = await invite(request, owner, jessica, [ava.id, christian.id, gideon.id], {
+    const julianaInvite = await invite(request, owner, juliana, [amy.id, cornelius.id, graham.id], {
       label: 'parent',
       isAdmin: true,
     });
-    const robertInvite = await invite(request, owner, robert, [ava.id], { label: 'parent' });
-    const jenniferInvite = await invite(request, owner, jennifer, [christian.id, gideon.id], {
+    const rupertInvite = await invite(request, owner, rupert, [amy.id], { label: 'parent' });
+    const jeanetteInvite = await invite(request, owner, jeanette, [cornelius.id, graham.id], {
       label: 'guardian',
     });
 
-    // Nobody else can accept Jessica's invitation: identity is the JWT email.
+    // Nobody else can accept Juliana's invitation: identity is the JWT email.
     const hijack = await request.post(`${apiBaseUrl}/api/sharing/invites/accept`, {
-      data: { inviteGroupId: jessicaInvite.inviteGroupId },
-      headers: auth(robert.token),
+      data: { inviteGroupId: julianaInvite.inviteGroupId },
+      headers: auth(rupert.token),
     });
     expect(hijack.status()).toBe(404);
 
     // 3–5. Each person sees their own pending list and accepts with their own token.
-    const jessicaPending = await pendingFor(request, jessica);
-    expect(jessicaPending.map((p) => p.studentName).sort()).toEqual(['Ava', 'Christian', 'Gideon']);
-    expect(new Set(jessicaPending.map((p) => p.inviteGroupId))).toEqual(new Set([jessicaInvite.inviteGroupId]));
-    expect(jessicaPending.every((p) => p.invite.isAdmin)).toBe(true);
-    expect(jessicaPending[0]!.invitedByName).toBe('Ricardo Owner');
+    const julianaPending = await pendingFor(request, juliana);
+    expect(julianaPending.map((p) => p.studentName).sort()).toEqual(['Amy', 'Cornelius', 'Graham']);
+    expect(new Set(julianaPending.map((p) => p.inviteGroupId))).toEqual(new Set([julianaInvite.inviteGroupId]));
+    expect(julianaPending.every((p) => p.invite.isAdmin)).toBe(true);
+    expect(julianaPending[0]!.invitedByName).toBe('Raymond Owner');
 
-    const jessicaAccept = await request.post(`${apiBaseUrl}/api/sharing/invites/accept`, {
-      data: { inviteGroupId: jessicaInvite.inviteGroupId },
-      headers: auth(jessica.token),
+    const julianaAccept = await request.post(`${apiBaseUrl}/api/sharing/invites/accept`, {
+      data: { inviteGroupId: julianaInvite.inviteGroupId },
+      headers: auth(juliana.token),
     });
-    expect(jessicaAccept.status()).toBe(200);
-    expect(((await jessicaAccept.json()) as { studentIds: string[] }).studentIds).toHaveLength(3);
+    expect(julianaAccept.status()).toBe(200);
+    expect(((await julianaAccept.json()) as { studentIds: string[] }).studentIds).toHaveLength(3);
 
-    const robertPending = await pendingFor(request, robert);
-    expect(robertPending.map((p) => p.studentName)).toEqual(['Ava']);
-    const robertAccept = await request.post(`${apiBaseUrl}/api/sharing/invites/accept`, {
-      data: { inviteGroupId: robertInvite.inviteGroupId },
-      headers: auth(robert.token),
+    const rupertPending = await pendingFor(request, rupert);
+    expect(rupertPending.map((p) => p.studentName)).toEqual(['Amy']);
+    const rupertAccept = await request.post(`${apiBaseUrl}/api/sharing/invites/accept`, {
+      data: { inviteGroupId: rupertInvite.inviteGroupId },
+      headers: auth(rupert.token),
     });
-    expect(robertAccept.status()).toBe(200);
+    expect(rupertAccept.status()).toBe(200);
 
-    const jenniferPending = await pendingFor(request, jennifer);
-    expect(jenniferPending.map((p) => p.studentName).sort()).toEqual(['Christian', 'Gideon']);
-    const jenniferAccept = await request.post(`${apiBaseUrl}/api/sharing/invites/accept`, {
-      data: { studentIds: [christian.id, gideon.id] },
-      headers: auth(jennifer.token),
+    const jeanettePending = await pendingFor(request, jeanette);
+    expect(jeanettePending.map((p) => p.studentName).sort()).toEqual(['Cornelius', 'Graham']);
+    const jeanetteAccept = await request.post(`${apiBaseUrl}/api/sharing/invites/accept`, {
+      data: { studentIds: [cornelius.id, graham.id] },
+      headers: auth(jeanette.token),
     });
-    expect(jenniferAccept.status()).toBe(200);
-    expect(await pendingFor(request, jennifer)).toEqual([]);
-    expect(jenniferInvite.perStudent).toHaveLength(2);
+    expect(jeanetteAccept.status()).toBe(200);
+    expect(await pendingFor(request, jeanette)).toEqual([]);
+    expect(jeanetteInvite.perStudent).toHaveLength(2);
 
     // Each person's GET /api/students shows exactly their students with the right access.
     const ownerView = await listStudents(request, owner);
     expect(ownerView.map((s) => [s.name, s.access, s.peopleCount])).toEqual([
-      ['Ava', 'owner', 3],
-      ['Christian', 'owner', 3],
-      ['Gideon', 'owner', 3],
+      ['Amy', 'owner', 3],
+      ['Cornelius', 'owner', 3],
+      ['Graham', 'owner', 3],
     ]);
-    const jessicaView = await listStudents(request, jessica);
-    expect(jessicaView.map((s) => [s.name, s.access])).toEqual([
-      ['Ava', 'admin'],
-      ['Christian', 'admin'],
-      ['Gideon', 'admin'],
+    const julianaView = await listStudents(request, juliana);
+    expect(julianaView.map((s) => [s.name, s.access])).toEqual([
+      ['Amy', 'admin'],
+      ['Cornelius', 'admin'],
+      ['Graham', 'admin'],
     ]);
-    const robertView = await listStudents(request, robert);
-    expect(robertView.map((s) => [s.name, s.access])).toEqual([['Ava', 'member']]);
-    const jenniferView = await listStudents(request, jennifer);
-    expect(jenniferView.map((s) => [s.name, s.access])).toEqual([
-      ['Christian', 'member'],
-      ['Gideon', 'member'],
+    const rupertView = await listStudents(request, rupert);
+    expect(rupertView.map((s) => [s.name, s.access])).toEqual([['Amy', 'member']]);
+    const jeanetteView = await listStudents(request, jeanette);
+    expect(jeanetteView.map((s) => [s.name, s.access])).toEqual([
+      ['Cornelius', 'member'],
+      ['Graham', 'member'],
     ]);
 
-    // 4. Jessica (admin) edits Christian but cannot remove him.
-    const jessicaEdit = await request.put(`${apiBaseUrl}/api/students/${christian.id}`, {
+    // 4. Juliana (admin) edits Cornelius but cannot remove him.
+    const julianaEdit = await request.put(`${apiBaseUrl}/api/students/${cornelius.id}`, {
       data: { grade: 8 },
-      headers: auth(jessica.token),
+      headers: auth(juliana.token),
     });
-    expect(jessicaEdit.status()).toBe(200);
-    const jessicaDelete = await request.delete(`${apiBaseUrl}/api/students/${christian.id}`, {
-      headers: auth(jessica.token),
+    expect(julianaEdit.status()).toBe(200);
+    const julianaDelete = await request.delete(`${apiBaseUrl}/api/students/${cornelius.id}`, {
+      headers: auth(juliana.token),
     });
-    expect(jessicaDelete.status()).toBe(403);
+    expect(julianaDelete.status()).toBe(403);
 
-    // 5. Jennifer (member) cannot edit.
-    const jenniferEdit = await request.put(`${apiBaseUrl}/api/students/${christian.id}`, {
+    // 5. Jeanette (member) cannot edit.
+    const jeanetteEdit = await request.put(`${apiBaseUrl}/api/students/${cornelius.id}`, {
       data: { name: 'Chris' },
-      headers: auth(jennifer.token),
+      headers: auth(jeanette.token),
     });
-    expect(jenniferEdit.status()).toBe(403);
+    expect(jeanetteEdit.status()).toBe(403);
 
-    // 6b. Jennifer leaves Gideon herself and keeps Christian.
+    // 6b. Jeanette leaves Graham herself and keeps Cornelius.
     const leave = await request.post(`${apiBaseUrl}/api/sharing/leave`, {
-      data: { studentId: gideon.id },
-      headers: auth(jennifer.token),
+      data: { studentId: graham.id },
+      headers: auth(jeanette.token),
     });
     expect(leave.status()).toBe(200);
-    expect((await listStudents(request, jennifer)).map((s) => s.name)).toEqual(['Christian']);
-    const gideonPeople = await request.get(`${apiBaseUrl}/api/students/${gideon.id}/contacts`, {
+    expect((await listStudents(request, jeanette)).map((s) => s.name)).toEqual(['Cornelius']);
+    const grahamPeople = await request.get(`${apiBaseUrl}/api/students/${graham.id}/contacts`, {
       headers: auth(owner.token),
     });
-    const gideonRows = (await gideonPeople.json()) as Array<{ email?: string }>;
-    expect(gideonRows.some((r) => r.email === jennifer.email)).toBe(false);
+    const grahamRows = (await grahamPeople.json()) as Array<{ email?: string }>;
+    expect(grahamRows.some((r) => r.email === jeanette.email)).toBe(false);
 
-    // 7. Owner removes Robert from Ava: Robert sees nothing.
-    const removeRobert = await request.delete(
-      `${apiBaseUrl}/api/students/${ava.id}/contacts/${encodeURIComponent(robert.email)}`,
+    // 7. Owner removes Rupert from Amy: Rupert sees nothing.
+    const removeRupert = await request.delete(
+      `${apiBaseUrl}/api/students/${amy.id}/contacts/${encodeURIComponent(rupert.email)}`,
       { headers: auth(owner.token) }
     );
-    expect(removeRobert.status()).toBe(200);
-    expect(await listStudents(request, robert)).toEqual([]);
-    const robertAva = await request.get(`${apiBaseUrl}/api/students/${ava.id}`, {
-      headers: auth(robert.token),
+    expect(removeRupert.status()).toBe(200);
+    expect(await listStudents(request, rupert)).toEqual([]);
+    const rupertAmy = await request.get(`${apiBaseUrl}/api/students/${amy.id}`, {
+      headers: auth(rupert.token),
     });
-    expect(robertAva.status()).toBe(404);
+    expect(rupertAmy.status()).toBe(404);
 
-    // 8. Jennifer (free plan) adds her own child: shared students did not count.
+    // 8. Jeanette (free plan) adds her own child: shared students did not count.
     const ownKid = await request.post(`${apiBaseUrl}/api/students`, {
-      data: { name: 'Jennifer Junior', grade: 2 },
-      headers: auth(jennifer.token),
+      data: { name: 'Jeanette Junior', grade: 2 },
+      headers: auth(jeanette.token),
     });
     expect(ownKid.status()).toBe(201);
-    expect((await listStudents(request, jennifer)).map((s) => [s.name, s.access])).toEqual([
-      ['Christian', 'member'],
-      ['Jennifer Junior', 'owner'],
+    expect((await listStudents(request, jeanette)).map((s) => [s.name, s.access])).toEqual([
+      ['Cornelius', 'member'],
+      ['Jeanette Junior', 'owner'],
     ]);
   });
 
@@ -272,14 +272,14 @@ test.describe('@feature Sharing scenario (spec §6)', () => {
   }) => {
     test.setTimeout(150_000);
 
-    const owner = await registerOwner(request, 'share-web-owner', 'Ricardo Owner');
-    const christian = await createStudent(request, owner, 'Christian', 7);
-    const gideon = await createStudent(request, owner, 'Gideon', 4);
-    const jennifer = await registerUser(request, 'share-web-jennifer', 'Jennifer');
-    const sent = await invite(request, owner, jennifer, [christian.id, gideon.id], { label: 'guardian' });
+    const owner = await registerOwner(request, 'share-web-owner', 'Raymond Owner');
+    const cornelius = await createStudent(request, owner, 'Cornelius', 7);
+    const graham = await createStudent(request, owner, 'Graham', 4);
+    const jeanette = await registerUser(request, 'share-web-jeanette', 'Jeanette');
+    const sent = await invite(request, owner, jeanette, [cornelius.id, graham.id], { label: 'guardian' });
 
-    // Jennifer signs in: the dashboard shows the pending-invites banner.
-    await loginExpecting(page, jennifer.email, password, '/dashboard');
+    // Jeanette signs in: the dashboard shows the pending-invites banner.
+    await loginExpecting(page, jeanette.email, password, '/dashboard');
     const banner = page.getByTestId('pending-invites-banner');
     await expect(banner).toBeVisible({ timeout: 15_000 });
     await expect(banner).toContainText('1 pending invitation');
@@ -289,19 +289,19 @@ test.describe('@feature Sharing scenario (spec §6)', () => {
     // One card for the whole invitation; Accept takes both students.
     const card = page.getByTestId(`invite-card-${sent.inviteGroupId}`);
     await expect(card).toBeVisible({ timeout: 15_000 });
-    await expect(card).toContainText('Ricardo Owner invited you to follow Christian and Gideon');
+    await expect(card).toContainText('Raymond Owner invited you to follow Cornelius and Graham');
     const acceptResponse = page.waitForResponse(
       (r) => r.url().includes('/api/sharing/invites/accept') && r.request().method() === 'POST'
     );
     await page.getByTestId(`invite-accept-${sent.inviteGroupId}`).click();
     expect((await acceptResponse).status()).toBe(200);
-    await expect(page.getByTestId('invites-status')).toContainText('You now follow Christian and Gideon');
+    await expect(page.getByTestId('invites-status')).toContainText('You now follow Cornelius and Graham');
     await expect(page.getByTestId('invites-empty')).toBeVisible({ timeout: 15_000 });
 
     // Students list: badge with the inviter's name; no Edit, no Delete for a member.
     await page.goto('/dashboard/students');
     await expect(page.getByTestId('shared-with-you')).toHaveCount(2, { timeout: 15_000 });
-    await expect(page.getByTestId('shared-with-you').first()).toContainText('Shared with you · by Ricardo Owner');
+    await expect(page.getByTestId('shared-with-you').first()).toContainText('Shared with you · by Raymond Owner');
     await expect(page.getByTestId('button-delete-student')).toHaveCount(0);
     // Owners get the Edit link (`student-link`); members get Details (`student-details-link`).
     await expect(page.getByTestId('student-link')).toHaveCount(0);
@@ -309,24 +309,24 @@ test.describe('@feature Sharing scenario (spec §6)', () => {
     await expect(page.getByTestId('button-share')).toHaveCount(0);
 
     // Student page as a member: tab renamed, read-only overview, no connect, role-aware card.
-    await page.goto(`/dashboard/students/${christian.id}?tab=parents`);
+    await page.goto(`/dashboard/students/${cornelius.id}?tab=parents`);
     await expect(page.getByTestId('tab-parents')).toHaveText('Family & guardians');
     const family = page.getByTestId('family-card');
     await expect(family).toBeVisible({ timeout: 15_000 });
-    const myRow = page.getByTestId(`family-row-${jennifer.email}`);
+    const myRow = page.getByTestId(`family-row-${jeanette.email}`);
     await expect(myRow).toBeVisible({ timeout: 15_000 });
     await expect(myRow).toContainText('(you)');
-    await expect(page.getByTestId(`family-chip-role-${jennifer.email}`)).toHaveText('Member');
-    await expect(page.getByTestId(`family-chip-status-${jennifer.email}`)).toHaveText('Accepted');
-    await expect(page.getByTestId(`family-leave-${jennifer.email}`)).toBeVisible();
-    await expect(page.getByTestId(`family-my-alerts-${jennifer.email}`)).toBeVisible();
-    await expect(page.getByTestId('family-name-owner')).toContainText('Ricardo Owner');
+    await expect(page.getByTestId(`family-chip-role-${jeanette.email}`)).toHaveText('Member');
+    await expect(page.getByTestId(`family-chip-status-${jeanette.email}`)).toHaveText('Accepted');
+    await expect(page.getByTestId(`family-leave-${jeanette.email}`)).toBeVisible();
+    await expect(page.getByTestId(`family-my-alerts-${jeanette.email}`)).toBeVisible();
+    await expect(page.getByTestId('family-name-owner')).toContainText('Raymond Owner');
     await expect(page.getByTestId('family-share')).toHaveCount(0);
     await expect(page.getByTestId('family-member-note')).toBeVisible();
     await expect(page.getByTestId('button-share-student')).toHaveCount(0);
 
     // "My alerts" opens how she hears about this child: one panel on the child's Alerts tab.
-    await page.getByTestId(`family-my-alerts-${jennifer.email}`).click();
+    await page.getByTestId(`family-my-alerts-${jeanette.email}`).click();
     await expect(page.getByTestId('tab-alerts')).toHaveAttribute('aria-selected', 'true');
     const myAlerts = page.getByTestId('family-my-alerts-panel');
     await expect(myAlerts).toBeVisible({ timeout: 15_000 });
@@ -347,12 +347,12 @@ test.describe('@feature Sharing scenario (spec §6)', () => {
     const ownerContext = await browser.newContext();
     const ownerPage = await ownerContext.newPage();
     await loginExpecting(ownerPage, owner.email, password, '/dashboard');
-    await ownerPage.goto(`/dashboard/students/${christian.id}?tab=parents`);
-    await expect(ownerPage.getByTestId(`family-row-${jennifer.email}`)).toBeVisible({ timeout: 15_000 });
+    await ownerPage.goto(`/dashboard/students/${cornelius.id}?tab=parents`);
+    await expect(ownerPage.getByTestId(`family-row-${jeanette.email}`)).toBeVisible({ timeout: 15_000 });
     await expect(ownerPage.getByTestId('family-share')).toBeVisible();
-    await expect(ownerPage.getByTestId(`family-toggle-admin-${jennifer.email}`)).toHaveText(/Make admin/);
-    await expect(ownerPage.getByTestId(`family-remove-${jennifer.email}`)).toBeVisible();
-    await expect(ownerPage.getByTestId(`family-resend-${jennifer.email}`)).toContainText('Send sign-in link');
+    await expect(ownerPage.getByTestId(`family-toggle-admin-${jeanette.email}`)).toHaveText(/Make admin/);
+    await expect(ownerPage.getByTestId(`family-remove-${jeanette.email}`)).toBeVisible();
+    await expect(ownerPage.getByTestId(`family-resend-${jeanette.email}`)).toContainText('Send sign-in link');
     await expect(ownerPage.getByTestId('family-name-owner')).toContainText('(you)');
     // The owner has the same panel for herself, on the same tab.
     await ownerPage.getByTestId('family-my-alerts-owner').click();
@@ -363,8 +363,8 @@ test.describe('@feature Sharing scenario (spec §6)', () => {
     await ownerPage.getByTestId('family-share').click();
     const dialog = ownerPage.getByTestId('share-dialog');
     await expect(dialog).toBeVisible();
-    await expect(ownerPage.getByTestId(`share-student-${christian.id}`)).toBeChecked({ timeout: 15_000 });
-    await expect(ownerPage.getByTestId(`share-student-${gideon.id}`)).not.toBeChecked();
+    await expect(ownerPage.getByTestId(`share-student-${cornelius.id}`)).toBeChecked({ timeout: 15_000 });
+    await expect(ownerPage.getByTestId(`share-student-${graham.id}`)).not.toBeChecked();
     await expect(ownerPage.getByTestId('share-channel-email')).toBeChecked();
     await expect(ownerPage.getByTestId('share-channel-push')).toBeChecked();
     await expect(ownerPage.getByTestId('share-channel-sms')).not.toBeChecked();

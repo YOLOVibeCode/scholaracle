@@ -392,7 +392,7 @@ async function handleStudentMagic(
 
 /**
  * Find or create the parent account for an invited email and accept its pending entries on the
- * given students. The lookup is case-insensitive so "Jessica@Example.com" never becomes a second
+ * given students. The lookup is case-insensitive so "Juliana@Example.com" never becomes a second
  * account. A created account gets a random password it never saw, so `forcePasswordReset` is set
  * and the clients prompt once to choose one (reset-password, admin set-password and an OAuth
  * sign-in clear it).

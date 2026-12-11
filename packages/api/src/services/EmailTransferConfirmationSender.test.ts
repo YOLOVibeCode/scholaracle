@@ -6,7 +6,7 @@ import {
 
 const OPTS = {
   to: 'old@example.com',
-  studentName: 'Ava <b>',
+  studentName: 'Amy <b>',
   confirmUrl: 'https://scholarmancy.com/dashboard/students/abc/contacts/transfer-confirm?token=t1',
   expiresInHours: 48,
 };
@@ -14,10 +14,10 @@ const OPTS = {
 describe('renderEmailTransferConfirmation', () => {
   it('says what it is: a confirmation of an email change for the student, with one link', () => {
     const { subject, html, text } = renderEmailTransferConfirmation(OPTS);
-    expect(subject).toBe('Confirm your new email for Ava <b>');
+    expect(subject).toBe('Confirm your new email for Amy <b>');
     expect(html).toContain(`href="${OPTS.confirmUrl}"`);
     expect(html).toContain('Confirm email change');
-    expect(html).toContain('Ava &lt;b&gt;');
+    expect(html).toContain('Amy &lt;b&gt;');
     expect(html).not.toContain('invited');
     expect(html).not.toContain('/register?invite=');
     expect(html).not.toContain('/dashboard/invites');
@@ -55,7 +55,7 @@ describe('SendGridEmailTransferConfirmationSender', () => {
     expect(live.sent).toHaveLength(1);
     expect(live.sent[0]).toMatchObject({
       to: 'old@example.com',
-      subject: 'Confirm your new email for Ava <b>',
+      subject: 'Confirm your new email for Amy <b>',
     });
   });
 });

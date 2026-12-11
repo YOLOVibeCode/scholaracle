@@ -16,7 +16,7 @@ import { SourceInviteService } from './SourceInviteService';
 import type { IOwnedStudent, IStudentOwnerLookup } from './studentOwnerLookup';
 import { FixedTokenGenerator, Sha256TokenHasher } from './tokens';
 
-const AVA_TOKEN = 'ab'.repeat(32);
+const AMY_TOKEN = 'ab'.repeat(32);
 const USER_A = new ObjectId().toString();
 const USER_B = new ObjectId().toString();
 const STUDENT_ID = new ObjectId().toString();
@@ -88,7 +88,7 @@ function makeService(
   return new SourceInviteService(
     store,
     clock,
-    new FixedTokenGenerator(AVA_TOKEN),
+    new FixedTokenGenerator(AMY_TOKEN),
     new Sha256TokenHasher(),
     students
   );
@@ -109,13 +109,13 @@ describe('SourceInviteService', () => {
         portalBaseUrl: 'https://skyward.iscorp.com/',
       },
     });
-    expect(issued.token).toBe(AVA_TOKEN);
+    expect(issued.token).toBe(AMY_TOKEN);
     expect(issued.payload.portalBaseUrl).toBe('https://skyward.iscorp.com');
     expect(issued.payload.adapterId).toBe(SOURCE_INVITE_ADAPTER_IDS.skyward);
     expect(issued.payload.studentExternalId).toBe('avery-sample');
     expect(issued.expiresAt.getTime() - clock.now().getTime()).toBe(SOURCE_INVITE_TTL_MS);
 
-    const payload = await service.redeem({ userId: USER_A, token: AVA_TOKEN });
+    const payload = await service.redeem({ userId: USER_A, token: AMY_TOKEN });
     expect(payload).toEqual(issued.payload);
   });
 
@@ -131,8 +131,8 @@ describe('SourceInviteService', () => {
         portalBaseUrl: 'https://skyward.iscorp.com',
       },
     });
-    await service.redeem({ userId: USER_A, token: AVA_TOKEN });
-    await expect(service.redeem({ userId: USER_A, token: AVA_TOKEN })).rejects.toThrow(
+    await service.redeem({ userId: USER_A, token: AMY_TOKEN });
+    await expect(service.redeem({ userId: USER_A, token: AMY_TOKEN })).rejects.toThrow(
       SOURCE_INVITE_REDEEM_ERROR
     );
   });
@@ -149,7 +149,7 @@ describe('SourceInviteService', () => {
         portalBaseUrl: 'https://skyward.iscorp.com',
       },
     });
-    await expect(service.redeem({ userId: USER_B, token: AVA_TOKEN })).rejects.toThrow(
+    await expect(service.redeem({ userId: USER_B, token: AMY_TOKEN })).rejects.toThrow(
       SOURCE_INVITE_REDEEM_ERROR
     );
   });
@@ -167,7 +167,7 @@ describe('SourceInviteService', () => {
       },
     });
     clock.advance(8 * 24 * 60 * 60 * 1000);
-    await expect(service.redeem({ userId: USER_A, token: AVA_TOKEN })).rejects.toThrow(
+    await expect(service.redeem({ userId: USER_A, token: AMY_TOKEN })).rejects.toThrow(
       SOURCE_INVITE_REDEEM_ERROR
     );
   });
@@ -243,7 +243,7 @@ describe('SourceInviteService', () => {
     });
     const row = store.rows[0];
     expect(row).toBeDefined();
-    expect(row?.tokenHash).toBe(hasher.hash(AVA_TOKEN));
+    expect(row?.tokenHash).toBe(hasher.hash(AMY_TOKEN));
     expect(() => assertNoSecrets(row?.payload)).not.toThrow();
     expect(JSON.stringify(row)).not.toContain('"token":');
   });
@@ -258,7 +258,7 @@ describe('SourceInviteService', () => {
       {
         randomHex(nbytes: number): string {
           nbytesSeen = nbytes;
-          return AVA_TOKEN;
+          return AMY_TOKEN;
         },
       },
       hasher,

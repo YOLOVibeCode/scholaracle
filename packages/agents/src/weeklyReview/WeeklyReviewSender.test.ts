@@ -130,7 +130,7 @@ describe('WeeklyReviewSender', () => {
     await db.collection('users').insertOne({
       _id: ownerId,
       email: 'owner@example.com',
-      name: 'Ricardo Owner',
+      name: 'Raymond Owner',
       phone: '+15125550100',
       ...(options.ownerAccount !== undefined
         ? {
@@ -146,7 +146,7 @@ describe('WeeklyReviewSender', () => {
     await db.collection('students').insertOne({
       _id: studentId,
       userId: ownerId.toString(),
-      name: options.name ?? 'Gideon Vega',
+      name: options.name ?? 'Graham Voss',
       studentId: `S-${studentId.toString().slice(-4)}`,
       dataSources: [],
       ...(withLogin
@@ -164,7 +164,7 @@ describe('WeeklyReviewSender', () => {
       await db.collection('users').insertOne({
         _id: studentUserId,
         email: `student-${studentUserId.toString()}@logins.example`,
-        name: options.name ?? 'Gideon Vega',
+        name: options.name ?? 'Graham Voss',
         role: 'student',
         studentId: studentId.toString(),
         devices: withDevice
@@ -172,7 +172,7 @@ describe('WeeklyReviewSender', () => {
               {
                 deviceId: 'phone-1',
                 type: 'ios',
-                pushToken: 'ExponentPushToken[gideon]',
+                pushToken: 'ExponentPushToken[graham]',
                 lastActive: now,
                 audience: 'student',
               },
@@ -291,7 +291,7 @@ describe('WeeklyReviewSender', () => {
   it('sends once at Sunday 18:00 local: push to the student login, email to alertEmail, no adults', async () => {
     const home = await seedHousehold({
       ownerTimeZone: 'America/Chicago',
-      alertEmail: 'gideon@school.example',
+      alertEmail: 'graham@school.example',
     });
     await seedWeek(home, SUNDAY_1805_CHICAGO);
 
@@ -323,7 +323,7 @@ describe('WeeklyReviewSender', () => {
     expect(email).toMatchObject({
       agentType: AgentType.STUDENT,
       studentId: '',
-      userId: 'gideon@school.example',
+      userId: 'graham@school.example',
       subject: 'Your week: 2 due · 1 still owed · you finished 1',
       triggerType: 'weekly_review',
     });
@@ -351,9 +351,9 @@ describe('WeeklyReviewSender', () => {
     expect(deliveries.every((d) => d.enqueuedAt instanceof Date)).toBe(true);
     // Keys carry no address, only a hash.
     expect(deliveries[1]!.key).toBe(
-      deliveryKey(NotificationChannel.EMAIL, 'student', 'gideon@school.example')
+      deliveryKey(NotificationChannel.EMAIL, 'student', 'graham@school.example')
     );
-    expect(JSON.stringify(deliveries)).not.toContain('gideon@school.example');
+    expect(JSON.stringify(deliveries)).not.toContain('graham@school.example');
   });
 
   it('a second tick (and a third) sends nothing more and skips before any zone lookup', async () => {
@@ -457,14 +457,14 @@ describe('WeeklyReviewSender', () => {
   it('an empty week says "You\'re caught up."', async () => {
     const home = await seedHousehold({
       ownerTimeZone: 'America/Chicago',
-      alertEmail: 'gideon@school.example',
+      alertEmail: 'graham@school.example',
     });
     await sender(SUNDAY_1805_CHICAGO).runTick();
     const push = queue.jobs.find((j) => j.channel === NotificationChannel.PUSH)!.payload;
     expect(push.body).toBe("You're caught up.");
     expect(push.studentId).toBe(home.studentId.toString());
     const email = queue.jobs.find((j) => j.channel === NotificationChannel.EMAIL)!.payload;
-    expect(email.subject).toBe("You're caught up, Gideon");
+    expect(email.subject).toBe("You're caught up, Graham");
   });
 
   it('adults get a copy only when their toggle is on, by their own channels, push included', async () => {
@@ -549,14 +549,14 @@ describe('WeeklyReviewSender', () => {
     for (const job of adults) {
       expect(job.payload).toMatchObject({
         studentId: home.studentId.toString(),
-        subject: "Gideon's week: 2 due · 1 still owed · 1 finished",
+        subject: "Graham's week: 2 due · 1 still owed · 1 finished",
         triggerType: 'weekly_review',
       });
       expect(job.payload.body).toContain(
         `https://scholarmancy.test/dashboard/students/${home.studentId.toString()}`
       );
       expectNoScore(job.payload.body);
-      expect(job.payload.triggerData).toMatchObject({ studentName: 'Gideon Vega', due: 2 });
+      expect(job.payload.triggerData).toMatchObject({ studentName: 'Graham Voss', due: 2 });
     }
     expect(queue.jobs[0]!.payload.agentType).toBe(AgentType.STUDENT);
     expect(queue.jobs).toHaveLength(5);
@@ -746,7 +746,7 @@ describe('WeeklyReviewSender', () => {
   it('an enqueue failure leaves a partial row; the next tick enqueues only the missing delivery', async () => {
     const home = await seedHousehold({
       ownerTimeZone: 'America/Chicago',
-      alertEmail: 'gideon@school.example',
+      alertEmail: 'graham@school.example',
     });
     await seedWeek(home, SUNDAY_1805_CHICAGO);
     queue.failOnCall = 2; // push goes out, the email add blows up

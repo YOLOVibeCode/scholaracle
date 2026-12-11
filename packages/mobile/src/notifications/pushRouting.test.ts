@@ -88,7 +88,7 @@ describe('planPushNavigation', () => {
   });
 });
 
-const kid = { id: 's1', userId: 'u1', name: 'Ava' } as IStudentListItem;
+const kid = { id: 's1', userId: 'u1', name: 'Amy' } as IStudentListItem;
 const courses = [
   {
     courseExternalId: 'merged-1',

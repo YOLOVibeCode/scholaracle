@@ -14,45 +14,45 @@ test.describe('@feature Blended-family contacts (consent-first)', () => {
   const ts = Date.now();
 
   test('BFC-001: Robin adds Avery, invites Jamie and Ricky as contacts', async ({ request }) => {
-    const robertEmail = `robin-${ts}@blended-e2e.test`;
+    const rupertEmail = `robin-${ts}@blended-e2e.test`;
     const reg = await request.post(`${apiBaseUrl}/api/auth/register`, {
-      data: { email: robertEmail, password, name: 'Robin' },
+      data: { email: rupertEmail, password, name: 'Robin' },
     });
     expect(reg.ok()).toBeTruthy();
-    const robertToken = ((await reg.json()) as { token?: string }).token;
-    expect(robertToken).toBeTruthy();
+    const rupertToken = ((await reg.json()) as { token?: string }).token;
+    expect(rupertToken).toBeTruthy();
 
     const createStudent = await request.post(`${apiBaseUrl}/api/students`, {
       data: { name: 'Avery', grade: 10 },
-      headers: { authorization: `Bearer ${robertToken}` },
+      headers: { authorization: `Bearer ${rupertToken}` },
     });
     expect(createStudent.ok()).toBeTruthy();
     const avery = (await createStudent.json()) as { id: string };
 
-    const jessicaEmail = `jamie-${ts}@blended-e2e.test`;
+    const julianaEmail = `jamie-${ts}@blended-e2e.test`;
     const rickyEmail = `ricky-${ts}@blended-e2e.test`;
 
     const inviteJ = await request.post(`${apiBaseUrl}/api/students/${avery.id}/contacts`, {
-      data: { email: jessicaEmail, name: 'Jamie', role: 'parent' },
-      headers: { authorization: `Bearer ${robertToken}` },
+      data: { email: julianaEmail, name: 'Jamie', role: 'parent' },
+      headers: { authorization: `Bearer ${rupertToken}` },
     });
     expect(inviteJ.status()).toBe(201);
 
     const inviteR = await request.post(`${apiBaseUrl}/api/students/${avery.id}/contacts`, {
       data: { email: rickyEmail, name: 'Ricky', role: 'guardian' },
-      headers: { authorization: `Bearer ${robertToken}` },
+      headers: { authorization: `Bearer ${rupertToken}` },
     });
     expect(inviteR.status()).toBe(201);
 
     const contactsRes = await request.get(`${apiBaseUrl}/api/students/${avery.id}/contacts`, {
-      headers: { authorization: `Bearer ${robertToken}` },
+      headers: { authorization: `Bearer ${rupertToken}` },
     });
     expect(contactsRes.ok()).toBeTruthy();
     const contacts = (await contactsRes.json()) as Array<{ email?: string; status: string; isOwner: boolean }>;
     expect(contacts.length).toBeGreaterThanOrEqual(3);
     const owner = contacts.find((c) => c.isOwner);
     expect(owner?.status).toBe('accepted');
-    const jContact = contacts.find((c) => c.email === jessicaEmail);
+    const jContact = contacts.find((c) => c.email === julianaEmail);
     const rContact = contacts.find((c) => c.email === rickyEmail);
     expect(jContact?.status).toBe('pending');
     expect(rContact?.status).toBe('pending');
@@ -60,29 +60,29 @@ test.describe('@feature Blended-family contacts (consent-first)', () => {
 
   test('BFC-002: Ricky accepts invite for Avery; Jamie registers and accepts', async ({ request }) => {
     const ts2 = Date.now();
-    const robertEmail = `robert2-${ts2}@blended-e2e.test`;
-    const jessicaEmail = `jessica2-${ts2}@blended-e2e.test`;
+    const rupertEmail = `rupert2-${ts2}@blended-e2e.test`;
+    const julianaEmail = `juliana2-${ts2}@blended-e2e.test`;
     const rickyEmail = `ricky2-${ts2}@blended-e2e.test`;
 
     const regR = await request.post(`${apiBaseUrl}/api/auth/register`, {
-      data: { email: robertEmail, password, name: 'Robin' },
+      data: { email: rupertEmail, password, name: 'Robin' },
     });
     expect(regR.ok()).toBeTruthy();
-    const robertToken = ((await regR.json()) as { token?: string }).token;
+    const rupertToken = ((await regR.json()) as { token?: string }).token;
 
-    const createAva = await request.post(`${apiBaseUrl}/api/students`, {
+    const createAmy = await request.post(`${apiBaseUrl}/api/students`, {
       data: { name: 'Avery', grade: 10 },
-      headers: { authorization: `Bearer ${robertToken}` },
+      headers: { authorization: `Bearer ${rupertToken}` },
     });
-    const avery = (await createAva.json()) as { id: string };
+    const avery = (await createAmy.json()) as { id: string };
 
     await request.post(`${apiBaseUrl}/api/students/${avery.id}/contacts`, {
-      data: { email: jessicaEmail, role: 'parent' },
-      headers: { authorization: `Bearer ${robertToken}` },
+      data: { email: julianaEmail, role: 'parent' },
+      headers: { authorization: `Bearer ${rupertToken}` },
     });
     await request.post(`${apiBaseUrl}/api/students/${avery.id}/contacts`, {
       data: { email: rickyEmail, role: 'guardian' },
-      headers: { authorization: `Bearer ${robertToken}` },
+      headers: { authorization: `Bearer ${rupertToken}` },
     });
 
     // Ricky registers and accepts
@@ -100,14 +100,14 @@ test.describe('@feature Blended-family contacts (consent-first)', () => {
 
     // Jamie registers and accepts
     const regJess = await request.post(`${apiBaseUrl}/api/auth/register`, {
-      data: { email: jessicaEmail, password, name: 'Jamie' },
+      data: { email: julianaEmail, password, name: 'Jamie' },
     });
     expect(regJess.ok()).toBeTruthy();
     const jessToken = ((await regJess.json()) as { token?: string }).token;
 
     const acceptJess = await request.post(
       `${apiBaseUrl}/api/students/${avery.id}/contacts/accept`,
-      { data: { email: jessicaEmail }, headers: { authorization: `Bearer ${jessToken}` } }
+      { data: { email: julianaEmail }, headers: { authorization: `Bearer ${jessToken}` } }
     );
     expect(acceptJess.ok()).toBeTruthy();
 
@@ -129,8 +129,8 @@ test.describe('@feature Blended-family contacts (consent-first)', () => {
   test('BFC-003: Ricky invites Jamie and Jordan for Casey; Jamie accepts', async ({ request }) => {
     const ts3 = Date.now();
     const rickyEmail = `ricky3-${ts3}@blended-e2e.test`;
-    const jessicaEmail = `jessica3-${ts3}@blended-e2e.test`;
-    const jenniferEmail = `jordan-${ts3}@blended-e2e.test`;
+    const julianaEmail = `juliana3-${ts3}@blended-e2e.test`;
+    const jeanetteEmail = `jordan-${ts3}@blended-e2e.test`;
 
     const regR = await request.post(`${apiBaseUrl}/api/auth/register`, {
       data: { email: rickyEmail, password, name: 'Ricky' },
@@ -145,7 +145,7 @@ test.describe('@feature Blended-family contacts (consent-first)', () => {
     expect(createC.ok()).toBeTruthy();
     const casey = (await createC.json()) as { id: string };
 
-    for (const email of [jessicaEmail, jenniferEmail]) {
+    for (const email of [julianaEmail, jeanetteEmail]) {
       const inviteRes = await request.post(`${apiBaseUrl}/api/students/${casey.id}/contacts`, {
         data: { email, role: 'parent' },
         headers: { authorization: `Bearer ${rickyToken}` },
@@ -154,14 +154,14 @@ test.describe('@feature Blended-family contacts (consent-first)', () => {
     }
 
     const regJess = await request.post(`${apiBaseUrl}/api/auth/register`, {
-      data: { email: jessicaEmail, password, name: 'Jamie' },
+      data: { email: julianaEmail, password, name: 'Jamie' },
     });
     expect(regJess.ok()).toBeTruthy();
     const jessToken = ((await regJess.json()) as { token?: string }).token;
 
     const acceptC = await request.post(
       `${apiBaseUrl}/api/students/${casey.id}/contacts/accept`,
-      { data: { email: jessicaEmail }, headers: { authorization: `Bearer ${jessToken}` } }
+      { data: { email: julianaEmail }, headers: { authorization: `Bearer ${jessToken}` } }
     );
     expect(acceptC.ok()).toBeTruthy();
 

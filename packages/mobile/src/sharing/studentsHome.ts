@@ -26,7 +26,7 @@ export function inviterName(
   return fromMine || undefined;
 }
 
-/** "Shared with you · by Ricardo" under a shared student; null for an owned one. */
+/** "Shared with you · by Raymond" under a shared student; null for an owned one. */
 export function sharedWithYouLine(
   item: IStudentListItemWithInviter,
   mine?: readonly IMySharingStudent[] | null

@@ -24,7 +24,7 @@ export function toggleInList<T>(list: readonly T[], item: T): readonly T[] {
   return list.includes(item) ? list.filter((x) => x !== item) : [...list, item];
 }
 
-/** "Ava" · "Ava and Christian" · "Ava, Christian and Gideon". */
+/** "Amy" · "Amy and Cornelius" · "Amy, Cornelius and Graham". */
 export function joinNames(names: readonly string[]): string {
   if (names.length === 0) return '';
   if (names.length === 1) return names[0]!;

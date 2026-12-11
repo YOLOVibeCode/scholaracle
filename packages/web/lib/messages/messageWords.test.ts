@@ -170,9 +170,9 @@ describe('names, titles and links', () => {
       childNames([
         { id: '1', firstName: 'Maya' },
         { id: '2', firstName: 'Leo' },
-        { id: '3', firstName: 'Ava' },
+        { id: '3', firstName: 'Amy' },
       ])
-    ).toBe('Maya, Leo and Ava');
+    ).toBe('Maya, Leo and Amy');
   });
 
   it('leads with the subject, else the first line, else what it was', () => {

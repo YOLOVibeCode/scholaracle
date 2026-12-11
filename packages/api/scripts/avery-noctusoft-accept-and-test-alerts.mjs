@@ -9,8 +9,8 @@ const uri = process.env.MONGODB_URI;
 const dbName = process.env.MONGODB_DB_NAME || 'scholaracle';
 
 const NOCTUSOFT_EMAIL = 'rvegajr@noctusoft.com';
-const AVA_STUDENT_ID = '69a4f1b53671c632ca591c7f';
-const AVA_ALERT_EMAIL = 'student.one@exampleisd.net';
+const AMY_STUDENT_ID = '69a4f1b53671c632ca591c7f';
+const AMY_ALERT_EMAIL = 'student.one@exampleisd.net';
 
 if (!uri) {
   console.error('Set MONGODB_URI');
@@ -37,10 +37,10 @@ async function main() {
     process.exit(1);
   }
 
-  const studentId = new ObjectId(AVA_STUDENT_ID);
+  const studentId = new ObjectId(AMY_STUDENT_ID);
   const student = await students.findOne({ _id: studentId, userId: user._id });
   if (!student) {
-    console.error('Student', AVA_STUDENT_ID, 'not found for', NOCTUSOFT_EMAIL);
+    console.error('Student', AMY_STUDENT_ID, 'not found for', NOCTUSOFT_EMAIL);
     await client.close();
     process.exit(1);
   }
@@ -61,7 +61,7 @@ async function main() {
     {
       $set: {
         sharedWith,
-        alertEmail: AVA_ALERT_EMAIL,
+        alertEmail: AMY_ALERT_EMAIL,
         updatedAt: now(),
       },
     }
@@ -71,14 +71,14 @@ async function main() {
     await client.close();
     process.exit(1);
   }
-  console.log('Updated student Avery Sample: sharedWith accepted (', sharedWith.length, '), alertEmail =', AVA_ALERT_EMAIL);
+  console.log('Updated student Avery Sample: sharedWith accepted (', sharedWith.length, '), alertEmail =', AMY_ALERT_EMAIL);
 
   const jobPayload = (type, severity, relatedData) => ({
     type: 'notify',
     name: 'deliver-notification',
     data: {
       alert: {
-        studentId: AVA_STUDENT_ID,
+        studentId: AMY_STUDENT_ID,
         type,
         severity,
         relatedData,

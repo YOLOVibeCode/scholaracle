@@ -11,8 +11,8 @@ describe('alertStudentIdOnBoot (sharing S3: legacy portal ids -> Mongo ids)', ()
   const ownerA = new ObjectId();
   const ownerB = new ObjectId();
   const ownerC = new ObjectId();
-  const ava = new ObjectId(); // skyward:1001
-  const gideon = new ObjectId(); // aeries:1001 (sibling, same bare id, other portal)
+  const amy = new ObjectId(); // skyward:1001
+  const graham = new ObjectId(); // aeries:1001 (sibling, same bare id, other portal)
   const bea = new ObjectId(); // bare 2002
   const already = new ObjectId();
 
@@ -35,14 +35,14 @@ describe('alertStudentIdOnBoot (sharing S3: legacy portal ids -> Mongo ids)', ()
     delete process.env['ALERT_STUDENT_ID_MIGRATION'];
     const now = new Date();
     await db.collection('students').insertMany([
-      { _id: ava, userId: ownerA, name: 'Ava', studentId: 'skyward:1001', createdAt: now },
-      { _id: gideon, userId: ownerA, name: 'Gideon', studentId: 'aeries:1001', createdAt: now },
+      { _id: amy, userId: ownerA, name: 'Amy', studentId: 'skyward:1001', createdAt: now },
+      { _id: graham, userId: ownerA, name: 'Graham', studentId: 'aeries:1001', createdAt: now },
       { _id: bea, userId: ownerB, name: 'Bea', studentId: '2002', createdAt: now },
     ]);
     await db.collection('alerts').insertMany([
       // Owner A: prefixed ids resolve; the bare id is shared by two siblings -> ambiguous.
-      { userId: ownerA.toString(), studentId: 'skyward:1001', type: 'grade_drop', tag: 'a-ava' },
-      { userId: ownerA.toString(), studentId: 'aeries:1001', type: 'deadline', tag: 'a-gideon' },
+      { userId: ownerA.toString(), studentId: 'skyward:1001', type: 'grade_drop', tag: 'a-amy' },
+      { userId: ownerA.toString(), studentId: 'aeries:1001', type: 'deadline', tag: 'a-graham' },
       { userId: ownerA.toString(), studentId: '1001', type: 'test', tag: 'a-ambiguous' },
       // Owner B: bare id resolves; an unknown id does not.
       { userId: ownerB.toString(), studentId: '2002', type: 'test', tag: 'b-bea' },
@@ -61,7 +61,7 @@ describe('alertStudentIdOnBoot (sharing S3: legacy portal ids -> Mongo ids)', ()
   it('does nothing when the variable is unset', async () => {
     expect(await alertStudentIdOnBoot(db, log)).toBe('disabled');
     expect(log.info).not.toHaveBeenCalled();
-    expect(await studentIdOf('a-ava')).toBe('skyward:1001');
+    expect(await studentIdOf('a-amy')).toBe('skyward:1001');
   });
 
   it('dry-run reports the plan and changes nothing', async () => {
@@ -75,7 +75,7 @@ describe('alertStudentIdOnBoot (sharing S3: legacy portal ids -> Mongo ids)', ()
       }),
       'one-time migration result'
     );
-    expect(await studentIdOf('a-ava')).toBe('skyward:1001');
+    expect(await studentIdOf('a-amy')).toBe('skyward:1001');
     expect(await db.collection('one_time_migrations').countDocuments()).toBe(0);
   });
 
@@ -83,8 +83,8 @@ describe('alertStudentIdOnBoot (sharing S3: legacy portal ids -> Mongo ids)', ()
     process.env['ALERT_STUDENT_ID_MIGRATION'] = 'apply';
     expect(await alertStudentIdOnBoot(db, log)).toBe('applied');
 
-    expect(await studentIdOf('a-ava')).toBe(ava.toString());
-    expect(await studentIdOf('a-gideon')).toBe(gideon.toString());
+    expect(await studentIdOf('a-amy')).toBe(amy.toString());
+    expect(await studentIdOf('a-graham')).toBe(graham.toString());
     expect(await studentIdOf('b-bea')).toBe(bea.toString());
     // Sibling collision: not guessed.
     expect(await studentIdOf('a-ambiguous')).toBe('1001');
@@ -115,6 +115,6 @@ describe('alertStudentIdOnBoot (sharing S3: legacy portal ids -> Mongo ids)', ()
       alertStudentIdOnBoot(db, log),
     ]);
     expect(results.sort()).toEqual(['already-applied', 'applied']);
-    expect(await studentIdOf('a-ava')).toBe(ava.toString());
+    expect(await studentIdOf('a-amy')).toBe(amy.toString());
   });
 });

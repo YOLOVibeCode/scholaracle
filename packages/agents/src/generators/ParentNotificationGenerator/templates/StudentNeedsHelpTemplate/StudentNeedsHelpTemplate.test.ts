@@ -20,15 +20,15 @@ describe('StudentNeedsHelpTemplate (Parent)', () => {
 
   it('subject is "<first name> asked for help with <title>"', () => {
     const result = template.generate(
-      alertWith({ studentName: 'Gideon Vega', title: 'Ch. 5 problems', courseName: 'Math' })
+      alertWith({ studentName: 'Graham Voss', title: 'Ch. 5 problems', courseName: 'Math' })
     );
-    expect(result.subject).toBe('Gideon asked for help with Ch. 5 problems');
+    expect(result.subject).toBe('Graham asked for help with Ch. 5 problems');
   });
 
   it('body names the assignment and course, quotes the note, and links the parent board', () => {
     const result = template.generate(
       alertWith({
-        studentName: 'Gideon Vega',
+        studentName: 'Graham Voss',
         title: 'Ch. 5 problems',
         courseName: 'Math',
         dueAt: CENTRAL_END_OF_DAY,
@@ -38,10 +38,10 @@ describe('StudentNeedsHelpTemplate (Parent)', () => {
       })
     );
     expect(result.body).toContain(
-      'Gideon tapped "Need help" on "Ch. 5 problems" in Math, due Tue, Nov 10.'
+      'Graham tapped "Need help" on "Ch. 5 problems" in Math, due Tue, Nov 10.'
     );
-    expect(result.body).toContain('Gideon wrote: "I don\'t get #7"');
-    expect(result.body).toContain(`Open Gideon's board: ${BOARD}`);
+    expect(result.body).toContain('Graham wrote: "I don\'t get #7"');
+    expect(result.body).toContain(`Open Graham's board: ${BOARD}`);
     expect(result.actions).toEqual([{ label: 'Open the board', type: 'link', url: BOARD }]);
   });
 
@@ -67,10 +67,10 @@ describe('StudentNeedsHelpTemplate (Parent)', () => {
 
   it('omits the note line and the link when they are absent; never invents a due date', () => {
     const result = template.generate(
-      alertWith({ studentName: 'Gideon', title: 'Lab report', course: 'Science', dueAt: 'nope' })
+      alertWith({ studentName: 'Graham', title: 'Lab report', course: 'Science', dueAt: 'nope' })
     );
     expect(result.body).toBe(
-      'Gideon tapped "Need help" on "Lab report" in Science.\nReply with a nudge, or talk it through together.'
+      'Graham tapped "Need help" on "Lab report" in Science.\nReply with a nudge, or talk it through together.'
     );
     expect(result.body).not.toContain('wrote:');
     expect(result.actions).toEqual([]);

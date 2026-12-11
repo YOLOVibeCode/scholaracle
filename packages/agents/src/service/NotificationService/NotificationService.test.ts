@@ -155,15 +155,15 @@ describe('NotificationService', () => {
 
     it('delivers student_needs_help to the parent only on the legacy path', async () => {
       const alert = new Alert({
-        studentId: 'gideon-id',
+        studentId: 'graham-id',
         type: AlertType.STUDENT_NEEDS_HELP,
         severity: 'info',
         relatedData: { title: 'Ch. 5 problems' },
       });
       const studentNotification = new Notification({
         agentType: AgentType.STUDENT,
-        studentId: 'gideon-id',
-        userId: 'gideon-id',
+        studentId: 'graham-id',
+        userId: 'graham-id',
         subject: 'Your grown-ups were told',
         body: 'x',
         priority: NotificationPriority.MEDIUM,
@@ -172,9 +172,9 @@ describe('NotificationService', () => {
       });
       const parentNotification = new Notification({
         agentType: AgentType.PARENT,
-        studentId: 'gideon-id',
+        studentId: 'graham-id',
         userId: 'parent-1',
-        subject: 'Gideon asked for help with Ch. 5 problems',
+        subject: 'Graham asked for help with Ch. 5 problems',
         body: 'y',
         priority: NotificationPriority.MEDIUM,
         triggerType: AlertType.STUDENT_NEEDS_HELP,
@@ -976,8 +976,8 @@ describe('NotificationService', () => {
       } as unknown as jest.Mocked<MongoQueue>;
       const studentNotif = new Notification({
         agentType: AgentType.STUDENT,
-        studentId: 'gideon-id',
-        userId: 'gideon-id',
+        studentId: 'graham-id',
+        userId: 'graham-id',
         subject: 'Your grown-ups were told about Ch. 5 problems',
         body: 'You asked for help.',
         priority: NotificationPriority.MEDIUM,
@@ -986,10 +986,10 @@ describe('NotificationService', () => {
       });
       const parentNotif = new Notification({
         agentType: AgentType.PARENT,
-        studentId: 'gideon-id',
+        studentId: 'graham-id',
         userId: 'parent-1',
-        subject: 'Gideon asked for help with Ch. 5 problems',
-        body: 'Gideon tapped "Need help" on "Ch. 5 problems" in Math.\nGideon wrote: "I don\'t get #7"',
+        subject: 'Graham asked for help with Ch. 5 problems',
+        body: 'Graham tapped "Need help" on "Ch. 5 problems" in Math.\nGraham wrote: "I don\'t get #7"',
         priority: NotificationPriority.MEDIUM,
         triggerType: AlertType.STUDENT_NEEDS_HELP,
         channels: [NotificationChannel.EMAIL],
@@ -1008,7 +1008,7 @@ describe('NotificationService', () => {
         mockDeliveryRouter
       );
       const alert = new Alert({
-        studentId: 'gideon-id',
+        studentId: 'graham-id',
         type: AlertType.STUDENT_NEEDS_HELP,
         severity: 'info',
         relatedData: { title: 'Ch. 5 problems', note: "I don't get #7" },
@@ -1016,7 +1016,7 @@ describe('NotificationService', () => {
       await svc.processAlertEnqueueDeliver(alert, mockQueue, [
         { parentEmail: 'owner@example.com', userId: 'parent-1', recipientType: 'parent' },
         { parentEmail: 'coparent@example.com', recipientType: 'parent' },
-        { parentEmail: 'gideon.student@school.edu', recipientType: 'student' },
+        { parentEmail: 'graham.student@school.edu', recipientType: 'student' },
       ]);
       const payloads = (mockQueue.add as jest.Mock).mock.calls.map(
         (
@@ -1040,8 +1040,8 @@ describe('NotificationService', () => {
       ]);
       for (const p of payloads) {
         expect(p.agentType).toBe(AgentType.PARENT);
-        expect(p.subject).toBe('Gideon asked for help with Ch. 5 problems');
-        expect(p.body).toContain('Gideon wrote: "I don\'t get #7"');
+        expect(p.subject).toBe('Graham asked for help with Ch. 5 problems');
+        expect(p.body).toContain('Graham wrote: "I don\'t get #7"');
       }
     });
   });
@@ -1072,7 +1072,7 @@ describe('NotificationService', () => {
     function parentNotification(type: AlertType): Notification {
       return new Notification({
         agentType: AgentType.PARENT,
-        studentId: 'gideon-id',
+        studentId: 'graham-id',
         userId: 'parent-1',
         subject: 'subject',
         body: 'body',
@@ -1093,7 +1093,7 @@ describe('NotificationService', () => {
       };
       const svc = new NotificationService([agent], mockDeliveryRouter, sms, email);
       const alert = new Alert({
-        studentId: 'gideon-id',
+        studentId: 'graham-id',
         type: AlertType.STUDENT_NEEDS_HELP,
         severity: 'info',
         relatedData: { title: 'Ch. 5 problems' },
@@ -1120,7 +1120,7 @@ describe('NotificationService', () => {
       };
       const svc = new NotificationService([agent], mockDeliveryRouter, sms, email);
       const alert = new Alert({
-        studentId: 'gideon-id',
+        studentId: 'graham-id',
         type: AlertType.MISSING_ASSIGNMENT,
         severity: 'warning',
         relatedData: {},
@@ -1142,14 +1142,14 @@ describe('NotificationService', () => {
         sms
       );
       const alert = new Alert({
-        studentId: 'gideon-id',
+        studentId: 'graham-id',
         type: AlertType.STUDENT_NEEDS_HELP,
         severity: 'info',
         relatedData: {},
       });
       const parent = new Notification({
         agentType: AgentType.PARENT,
-        studentId: 'gideon-id',
+        studentId: 'graham-id',
         userId: 'parent-1',
         subject: 'subject',
         body: 'body',

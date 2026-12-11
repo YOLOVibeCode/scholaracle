@@ -84,7 +84,7 @@ export function invitationSelection(card: IInvitationCard): ISharingInviteSelect
     : { studentIds: card.studentIds };
 }
 
-/** "Ricardo invited you to follow Ava, Christian and Gideon". */
+/** "Raymond invited you to follow Amy, Cornelius and Graham". */
 export function invitationTitle(card: IInvitationCard): string {
   return `${card.inviterName} invited you to follow ${joinNames(card.studentNames)}`;
 }
@@ -100,7 +100,7 @@ export function invitationBannerText(count: number): string | null {
   return count === 1 ? 'You have 1 invitation' : `You have ${count} invitations`;
 }
 
-/** Toast after accepting: "Ava and Christian now appear in your Students list." */
+/** Toast after accepting: "Amy and Cornelius now appear in your Students list." */
 export function acceptedMessage(card: IInvitationCard): string {
   const names = joinNames(card.studentNames);
   return card.studentNames.length === 1

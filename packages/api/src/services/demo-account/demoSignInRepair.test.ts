@@ -14,7 +14,7 @@ import { createAccountRouter } from '../../routes/account/account';
 import { authMiddleware } from '../../middleware/auth';
 import { createErrorHandler } from '../../middleware/errorHandler';
 import {
-  DEMO_CONTACT_JESSICA,
+  DEMO_CONTACT_JULIANA,
   DEMO_STUDENT_USER_EMMA,
   DEMO_STUDENTS,
   DEMO_USER,
@@ -159,8 +159,8 @@ describe('demo sign-in repair', () => {
       expect(
         (await login(DEMO_STUDENT_USER_EMMA.email, DEMO_STUDENT_USER_EMMA.password)).status
       ).toBe(401);
-      expect((await login(DEMO_CONTACT_JESSICA, DEMO_USER.password)).status).toBe(401);
-      expect((await login(DEMO_CONTACT_JESSICA, PRIVATE_PASSWORD)).status).toBe(200);
+      expect((await login(DEMO_CONTACT_JULIANA, DEMO_USER.password)).status).toBe(401);
+      expect((await login(DEMO_CONTACT_JULIANA, PRIVATE_PASSWORD)).status).toBe(200);
     });
 
     it('a reviewer can really delete the account, and the same sign-in works again', async () => {

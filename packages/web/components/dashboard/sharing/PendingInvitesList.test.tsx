@@ -18,10 +18,10 @@ function invite(studentId: string, studentName: string, groupId?: string, invite
     studentId,
     studentName,
     invitedBy,
-    invitedByName: invitedBy === 'u-owner' ? 'Ricardo' : undefined,
+    invitedByName: invitedBy === 'u-owner' ? 'Raymond' : undefined,
     ...(groupId ? { inviteGroupId: groupId } : {}),
     invite: {
-      email: 'jennifer@example.com',
+      email: 'jeanette@example.com',
       role: 'guardian',
       status: 'pending',
       invitedAt: '2026-11-09T10:00:00.000Z',
@@ -44,8 +44,8 @@ describe('PendingInvitesList', () => {
   it('renders one card per invitation and accepts by group id', async () => {
     api.getPendingInvites
       .mockResolvedValueOnce([
-        invite('s-chris', 'Christian', 'grp-1'),
-        invite('s-gid', 'Gideon', 'grp-1'),
+        invite('s-chris', 'Cornelius', 'grp-1'),
+        invite('s-gid', 'Graham', 'grp-1'),
         invite('s-old', 'Legacy Kid', undefined, 'u-other'),
       ])
       .mockResolvedValue([invite('s-old', 'Legacy Kid', undefined, 'u-other')]);
@@ -54,13 +54,13 @@ describe('PendingInvitesList', () => {
     render(<PendingInvitesList onChanged={onChanged} />);
 
     const card = await screen.findByTestId('invite-card-grp-1');
-    expect(card).toHaveTextContent('Ricardo invited you to follow Christian and Gideon');
+    expect(card).toHaveTextContent('Raymond invited you to follow Cornelius and Graham');
     expect(card).toHaveTextContent('Member');
     expect(screen.getByTestId('invite-card-student:s-old')).toHaveTextContent('A parent invited you');
 
     fireEvent.click(screen.getByTestId('invite-accept-grp-1'));
     await waitFor(() => expect(api.accept).toHaveBeenCalledWith({ inviteGroupId: 'grp-1' }));
-    expect(await screen.findByTestId('invites-status')).toHaveTextContent('You now follow Christian and Gideon.');
+    expect(await screen.findByTestId('invites-status')).toHaveTextContent('You now follow Cornelius and Graham.');
     expect(onChanged).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(screen.queryByTestId('invite-card-grp-1')).not.toBeInTheDocument());
   });

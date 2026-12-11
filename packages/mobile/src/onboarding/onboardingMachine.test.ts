@@ -22,7 +22,7 @@ describe('onboardingMachine', () => {
   it('blocks create-account advance without name, email, or an 8-char password', () => {
     let state = createInitialOnboardingState('logged-out');
     expect(canAdvance(state)).toBe(false);
-    state = reduceOnboarding(state, { type: 'set-parent-name', value: 'Ricardo' });
+    state = reduceOnboarding(state, { type: 'set-parent-name', value: 'Raymond' });
     state = reduceOnboarding(state, { type: 'set-email', value: 'r@example.com' });
     state = reduceOnboarding(state, { type: 'set-password', value: 'short' });
     expect(canAdvance(state)).toBe(false);
@@ -52,7 +52,7 @@ describe('onboardingMachine', () => {
 
   it('walks account → children → provider → portal-url → credentials', () => {
     let state = createInitialOnboardingState('logged-out');
-    state = reduceOnboarding(state, { type: 'set-parent-name', value: 'Ricardo' });
+    state = reduceOnboarding(state, { type: 'set-parent-name', value: 'Raymond' });
     state = reduceOnboarding(state, { type: 'set-email', value: 'r@example.com' });
     state = reduceOnboarding(state, { type: 'set-password', value: 'mock-password12' });
     state = reduceOnboarding(state, { type: 'next' });

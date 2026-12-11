@@ -13,9 +13,9 @@ jest.mock('@/lib/api/sharing', () => ({
 const inviteMock = sharingApi.invite as jest.MockedFunction<typeof sharingApi.invite>;
 
 const STUDENTS = [
-  { id: 's-ava', name: 'Ava' },
-  { id: 's-chris', name: 'Christian' },
-  { id: 's-gid', name: 'Gideon' },
+  { id: 's-amy', name: 'Amy' },
+  { id: 's-chris', name: 'Cornelius' },
+  { id: 's-gid', name: 'Graham' },
 ];
 
 describe('ShareForm', () => {
@@ -29,7 +29,7 @@ describe('ShareForm', () => {
     expect(screen.getByTestId('share-channel-push')).toBeChecked();
     expect(screen.getByTestId('share-channel-sms')).not.toBeChecked();
     expect(screen.getByTestId('share-student-s-chris')).toBeChecked();
-    expect(screen.getByTestId('share-student-s-ava')).not.toBeChecked();
+    expect(screen.getByTestId('share-student-s-amy')).not.toBeChecked();
     expect(screen.getByTestId('share-label')).toHaveValue('parent');
     expect(screen.getByTestId('share-admin')).toHaveAttribute('data-state', 'unchecked');
   });
@@ -39,11 +39,11 @@ describe('ShareForm', () => {
     fireEvent.submit(screen.getByTestId('share-form'));
     expect(await screen.findByTestId('share-error')).toHaveTextContent(/email/i);
 
-    fireEvent.change(screen.getByTestId('share-email'), { target: { value: 'jessica@example.com' } });
+    fireEvent.change(screen.getByTestId('share-email'), { target: { value: 'juliana@example.com' } });
     fireEvent.submit(screen.getByTestId('share-form'));
     expect(await screen.findByTestId('share-error')).toHaveTextContent(/at least one student/i);
 
-    fireEvent.click(screen.getByTestId('share-student-s-ava'));
+    fireEvent.click(screen.getByTestId('share-student-s-amy'));
     fireEvent.click(screen.getByTestId('share-channel-sms'));
     expect(screen.getByTestId('share-sms-needs-phone')).toBeInTheDocument();
     fireEvent.submit(screen.getByTestId('share-form'));
@@ -55,7 +55,7 @@ describe('ShareForm', () => {
     inviteMock.mockResolvedValue({
       inviteGroupId: 'grp-1',
       perStudent: [
-        { studentId: 's-ava', status: 'invited' },
+        { studentId: 's-amy', status: 'invited' },
         { studentId: 's-chris', status: 'already_invited' },
         { studentId: 's-gid', status: 'already_accepted' },
       ],
@@ -63,26 +63,26 @@ describe('ShareForm', () => {
     const onSent = jest.fn();
     render(<ShareForm students={STUDENTS} onSent={onSent} />);
 
-    fireEvent.change(screen.getByTestId('share-email'), { target: { value: ' Jessica@example.com ' } });
-    fireEvent.change(screen.getByTestId('share-name'), { target: { value: 'Jessica' } });
+    fireEvent.change(screen.getByTestId('share-email'), { target: { value: ' Juliana@example.com ' } });
+    fireEvent.change(screen.getByTestId('share-name'), { target: { value: 'Juliana' } });
     fireEvent.change(screen.getByTestId('share-label'), { target: { value: 'guardian' } });
     fireEvent.click(screen.getByTestId('share-admin'));
-    for (const id of ['s-ava', 's-chris', 's-gid']) {
+    for (const id of ['s-amy', 's-chris', 's-gid']) {
       fireEvent.click(screen.getByTestId(`share-student-${id}`));
     }
     fireEvent.submit(screen.getByTestId('share-form'));
 
     await waitFor(() => expect(inviteMock).toHaveBeenCalledTimes(1));
     expect(inviteMock).toHaveBeenCalledWith({
-      email: 'Jessica@example.com',
+      email: 'Juliana@example.com',
       label: 'guardian',
-      studentIds: ['s-ava', 's-chris', 's-gid'],
+      studentIds: ['s-amy', 's-chris', 's-gid'],
       alertChannels: ['email', 'push'],
-      name: 'Jessica',
+      name: 'Juliana',
       isAdmin: true,
     });
     expect(await screen.findByTestId('share-result')).toBeInTheDocument();
-    expect(screen.getByTestId('share-result-s-ava')).toHaveTextContent('Invitation sent');
+    expect(screen.getByTestId('share-result-s-amy')).toHaveTextContent('Invitation sent');
     expect(screen.getByTestId('share-result-s-chris')).toHaveTextContent('Already invited');
     expect(screen.getByTestId('share-result-s-gid')).toHaveTextContent('Already has access');
     expect(screen.queryByTestId('share-sms-link')).not.toBeInTheDocument();
@@ -94,12 +94,12 @@ describe('ShareForm', () => {
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     inviteMock.mockResolvedValue({
       inviteGroupId: 'grp-2',
-      perStudent: [{ studentId: 's-ava', status: 'invited' }],
+      perStudent: [{ studentId: 's-amy', status: 'invited' }],
       smsOptInUrl: 'http://localhost:2800/sms/optin/tok-1',
     });
     render(<ShareForm students={[STUDENTS[0]!]} />);
 
-    fireEvent.change(screen.getByTestId('share-email'), { target: { value: 'robert@example.com' } });
+    fireEvent.change(screen.getByTestId('share-email'), { target: { value: 'rupert@example.com' } });
     fireEvent.change(screen.getByTestId('share-phone'), { target: { value: '+1 555 000 0000' } });
     fireEvent.click(screen.getByTestId('share-channel-sms'));
     fireEvent.submit(screen.getByTestId('share-form'));
@@ -109,7 +109,7 @@ describe('ShareForm', () => {
     expect(inviteMock.mock.calls[0]![0]).toMatchObject({
       phone: '+1 555 000 0000',
       alertChannels: ['email', 'push', 'sms'],
-      studentIds: ['s-ava'],
+      studentIds: ['s-amy'],
     });
 
     fireEvent.click(screen.getByTestId('share-copy-link'));

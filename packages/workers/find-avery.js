@@ -1,6 +1,6 @@
 const { MongoClient } = require('mongodb');
 
-async function findAva() {
+async function findAmy() {
   const uri = process.env.MONGODB_URI || 'mongodb://localhost:27017';
   const dbName = process.env.MONGODB_DB_NAME || 'scholaracle';
   
@@ -28,4 +28,4 @@ async function findAva() {
   await client.close();
 }
 
-findAva().catch(console.error);
+findAmy().catch(console.error);

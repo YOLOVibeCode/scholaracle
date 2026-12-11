@@ -22,13 +22,13 @@ describe('ShareDialog', () => {
 
   it('lists only the students the viewer owns or manages, with the current one pre-ticked', async () => {
     getAllMock.mockResolvedValue([
-      { id: 's-ava', userId: 'u1', name: 'Ava', grade: '10', access: 'owner', peopleCount: 1 },
-      { id: 's-chris', userId: 'u2', name: 'Christian', grade: '7', access: 'admin', peopleCount: 2 },
-      { id: 's-gid', userId: 'u2', name: 'Gideon', grade: '4', access: 'member', peopleCount: 2 },
+      { id: 's-amy', userId: 'u1', name: 'Amy', grade: '10', access: 'owner', peopleCount: 1 },
+      { id: 's-chris', userId: 'u2', name: 'Cornelius', grade: '7', access: 'admin', peopleCount: 2 },
+      { id: 's-gid', userId: 'u2', name: 'Graham', grade: '4', access: 'member', peopleCount: 2 },
     ]);
     render(<ShareDialog open onClose={jest.fn()} defaultStudentIds={['s-chris']} />);
 
-    expect(await screen.findByTestId('share-student-s-ava')).toBeInTheDocument();
+    expect(await screen.findByTestId('share-student-s-amy')).toBeInTheDocument();
     expect(screen.getByTestId('share-student-s-chris')).toBeChecked();
     expect(screen.queryByTestId('share-student-s-gid')).not.toBeInTheDocument();
     expect(screen.getByText('Share with someone')).toBeInTheDocument();

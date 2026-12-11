@@ -44,7 +44,7 @@ describe('ScholarmancyApiClient sharing', () => {
   });
 
   it('getPendingSharingInvites GETs /api/sharing/invites/pending with the bearer token', async () => {
-    const invites = [{ studentId: 's1', studentName: 'Ava', invitedBy: 'u1' }];
+    const invites = [{ studentId: 's1', studentName: 'Amy', invitedBy: 'u1' }];
     const fetchMock = mockFetch(200, invites);
     await expect(client.getPendingSharingInvites()).resolves.toEqual(invites);
     const { url, init } = lastCall(fetchMock);

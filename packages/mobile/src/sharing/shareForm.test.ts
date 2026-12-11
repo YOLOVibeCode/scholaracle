@@ -15,8 +15,8 @@ import {
 } from './shareForm';
 
 const names = new Map([
-  ['s1', 'Ava'],
-  ['s2', 'Christian'],
+  ['s1', 'Amy'],
+  ['s2', 'Cornelius'],
 ]);
 
 describe('share form state', () => {
@@ -53,8 +53,8 @@ describe('share form state', () => {
 describe('buildShareInvite', () => {
   const valid = {
     ...initialShareForm('s1'),
-    email: '  Jessica@Example.com ',
-    name: ' Jessica Lewis ',
+    email: '  Juliana@Example.com ',
+    name: ' Juliana Lyons ',
   };
 
   it('requires a valid email', () => {
@@ -89,8 +89,8 @@ describe('buildShareInvite', () => {
     expect(built).toEqual({
       ok: true,
       request: {
-        email: 'jessica@example.com',
-        name: 'Jessica Lewis',
+        email: 'juliana@example.com',
+        name: 'Juliana Lyons',
         label: 'parent',
         isAdmin: false,
         studentIds: ['s1'],
@@ -113,9 +113,9 @@ describe('buildShareInvite', () => {
 describe('result copy', () => {
   it('summarises the selection', () => {
     expect(selectedSummary({ studentIds: [] }, names)).toBe('No students selected');
-    expect(selectedSummary({ studentIds: ['s1'] }, names)).toBe('1 student selected: Ava');
+    expect(selectedSummary({ studentIds: ['s1'] }, names)).toBe('1 student selected: Amy');
     expect(selectedSummary({ studentIds: ['s1', 's2'] }, names)).toBe(
-      '2 students selected: Ava and Christian'
+      '2 students selected: Amy and Cornelius'
     );
     expect(selectedSummary({ studentIds: ['zz'] }, names)).toBe('1 student selected: Student');
   });
@@ -132,8 +132,8 @@ describe('result copy', () => {
       names
     );
     expect(lines).toEqual([
-      { studentId: 's1', name: 'Ava', text: 'Invitation sent', ok: true },
-      { studentId: 's2', name: 'Christian', text: 'Already has access', ok: false },
+      { studentId: 's1', name: 'Amy', text: 'Invitation sent', ok: true },
+      { studentId: 's2', name: 'Cornelius', text: 'Already has access', ok: false },
       { studentId: 's3', name: 'Student', text: "You can't share this student", ok: false },
     ]);
   });
@@ -157,12 +157,12 @@ describe('result copy', () => {
 
   it('writes the opt-in message the person must act on themselves', () => {
     const text = smsOptInShareMessage({
-      inviteeName: 'Jessica',
-      studentNames: ['Ava', 'Christian'],
+      inviteeName: 'Juliana',
+      studentNames: ['Amy', 'Cornelius'],
       url: 'https://scholarmancy.com/sms/optin/tok',
     });
-    expect(text).toContain('Hi Jessica,');
-    expect(text).toContain('about Ava and Christian');
+    expect(text).toContain('Hi Juliana,');
+    expect(text).toContain('about Amy and Cornelius');
     expect(text).toContain('https://scholarmancy.com/sms/optin/tok');
     expect(text).toMatch(/opt in yourself/);
     expect(text).toMatch(/Nothing is texted to you before you do/);

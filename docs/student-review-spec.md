@@ -91,7 +91,7 @@ Student · This week                    ┌ Need help? ────────�
 │ TODAY                              │ └───────────────────────────────┘
 │ ○ Essay draft · English 🔒 login   │
 │ TOMORROW                           │ Parent board, Needs attention:
-│ ◐ Ch. 5 problems · Math 📄 saved   │ │ Ch. 5 problems · Gideon        │
+│ ◐ Ch. 5 problems · Math 📄 saved   │ │ Ch. 5 problems · Graham        │
 │ THU                                │ │ Asked for help 2 h ago         │
 │ ○ Lab report · Science 🌐 internet │ │ "I don't get #7"  [Reply w/ nudge]│
 │ DONE THIS WEEK (4)              ›  │
