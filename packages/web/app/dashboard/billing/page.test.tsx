@@ -549,40 +549,79 @@ describe('BillingPage for a subscription the store still holds', () => {
     expect(screen.queryByTestId('button-cancel-subscription')).not.toBeInTheDocument();
   });
 
-  it('tells a past-due buyer who still has the plan to update the card', async () => {
-    mockSubscription({
-      ...familySubscription,
-      status: 'past_due',
-      canChangePlan: false,
-      hasStoreSubscription: true,
-      canCancel: false,
-    });
+  const pastDueFamily = {
+    ...familySubscription,
+    status: 'past_due',
+    canChangePlan: false,
+    hasStoreSubscription: true,
+    canCancel: true,
+  };
+  const endedFamily = {
+    plan: 'family',
+    status: 'cancelled',
+    effectivePlan: 'free',
+    billingCycle: 'monthly',
+    hasStoreSubscription: false,
+    canCancel: false,
+    endedForMissedPayment: true,
+  };
+
+  it('tells a past-due buyer the plan is ending, and offers no second checkout', async () => {
+    mockSubscription(pastDueFamily);
     render(<BillingPage />);
 
     expect(await screen.findByTestId('billing-subscription-past-due')).toHaveTextContent(
-      'Update your card to keep your Family plan.'
+      'Your Family plan is ending because of the missed payment, and nothing more will be charged.'
     );
-    expect(screen.getByTestId('button-manage-billing')).toBeInTheDocument();
-    expect(screen.queryByTestId('button-cancel-subscription')).not.toBeInTheDocument();
-  });
-
-  it('gives a past-due buyer whose plan has lapsed the card page, not a second checkout', async () => {
-    mockSubscription({
-      ...familySubscription,
-      status: 'past_due',
-      effectivePlan: 'free',
-      canChangePlan: false,
-      hasStoreSubscription: true,
-      canCancel: false,
-    });
-    render(<BillingPage />);
-
-    expect(await screen.findByTestId('billing-subscription-past-due')).toHaveTextContent(
-      "The account has the Free plan's limits until a payment goes through. Update your card to get your Family plan back."
-    );
-    expect(screen.getByTestId('button-manage-billing')).toBeInTheDocument();
     expect(screen.queryByTestId('upgrade-plan-picker-mock')).not.toBeInTheDocument();
     expect(screen.queryByTestId('billing-coupon-card')).not.toBeInTheDocument();
+  });
+
+  it('lets a past-due buyer end it now, and says it has ended', async () => {
+    mockSubscription(pastDueFamily);
+    (billingApi.cancelSubscription as jest.Mock).mockResolvedValue(endedFamily);
+    render(<BillingPage />);
+
+    fireEvent.click(await screen.findByTestId('button-cancel-subscription'));
+    expect(
+      screen.getByText(
+        'Your last payment did not go through, so your Family plan ends now and you are not charged again. The account moves to the free plan.'
+      )
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('button-confirm-cancel'));
+
+    expect(await screen.findByTestId('billing-toast')).toHaveTextContent(
+      'Your subscription has ended. Nothing more will be charged.'
+    );
+    expect(screen.getByTestId('billing-plan-ended-payment')).toBeInTheDocument();
+    expect(screen.queryByTestId('billing-subscription-past-due')).not.toBeInTheDocument();
+  });
+
+  it('says a plan ended for a missed payment and offers a plan again', async () => {
+    mockSubscription(endedFamily);
+    render(<BillingPage />);
+
+    expect(await screen.findByTestId('billing-plan-ended-payment')).toHaveTextContent(
+      'Your Family plan ended because a payment did not go through. You are on the Free plan now, and nothing more will be charged. You can choose a plan below to start again.'
+    );
+    expect(screen.getByTestId('upgrade-plan-picker-mock')).toHaveAttribute('data-mode', 'checkout');
+  });
+
+  it('does not offer a plan again where plans are not sold', async () => {
+    mockSubscription(endedFamily);
+    (billingApi.isCheckoutOpen as jest.Mock).mockResolvedValue(false);
+    render(<BillingPage />);
+
+    const notice = await screen.findByTestId('billing-plan-ended-payment');
+    expect(notice).not.toHaveTextContent('choose a plan');
+  });
+
+  it('says nothing about a missed payment for a plan the buyer cancelled', async () => {
+    mockSubscription({ ...endedFamily, endedForMissedPayment: false });
+    render(<BillingPage />);
+
+    await waitFor(() => expect(screen.getByTestId('current-plan')).toBeInTheDocument());
+    expect(screen.queryByTestId('billing-plan-ended-payment')).not.toBeInTheDocument();
   });
 
   it('shows no renewal date for a subscription that has ended', async () => {

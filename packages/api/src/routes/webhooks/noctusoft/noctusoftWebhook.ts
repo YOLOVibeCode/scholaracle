@@ -17,6 +17,8 @@ import {
   revokeOrMarkPastDue,
   syncStoreSubscriptionState,
 } from '../../../services/billing/applyBillingEntitlement';
+import { endPastDueStoreSubscription } from '../../../services/billing/endPastDueSubscription';
+import type { INoctusoftStoreClient } from '../../../services/noctusoft-store/NoctusoftStoreClient';
 import { logger } from '../../../logger';
 
 export interface INoctusoftWebhookDeps {
@@ -34,6 +36,11 @@ export interface INoctusoftWebhookDeps {
    * changes nothing.
    */
   readonly storeMode: 'test' | 'live';
+  /**
+   * Cancels a past-due subscription at the store at once. Without it a failed payment
+   * still ends the plan here, and the error reporter says the store was not told.
+   */
+  readonly storeClient?: Pick<INoctusoftStoreClient, 'cancelSubscription'>;
 }
 
 /** The store event contract this server reads. */
@@ -287,11 +294,13 @@ export function noctusoftWebhookRouter(deps: INoctusoftWebhookDeps): Router {
 
     switch (event.type) {
       case 'subscription.changed': {
+        // A subscription the store now counts as past due is ended at once (owner's rule).
+        if (storeStatus === 'past_due') {
+          await endPastDue(resolved.userId, subscriptionRef ?? null, event.occurredAt);
+          return;
+        }
         const status =
-          storeStatus === 'active' ||
-          storeStatus === 'trialing' ||
-          storeStatus === 'past_due' ||
-          storeStatus === 'paused'
+          storeStatus === 'active' || storeStatus === 'trialing' || storeStatus === 'paused'
             ? storeStatus
             : undefined;
         if (storeStatus === 'canceled') {
@@ -358,7 +367,8 @@ export function noctusoftWebhookRouter(deps: INoctusoftWebhookDeps): Router {
         );
         return;
       case 'subscription.payment_failed':
-        await revokeOrMarkPastDue({ database: deps.database }, resolved.userId, 'past_due');
+        // A failed payment ends the plan now and the store stops retrying (owner's rule).
+        await endPastDue(resolved.userId, subscriptionRef ?? null, event.occurredAt);
         return;
       case 'subscription.paused':
         await revokeOrMarkPastDue({ database: deps.database }, resolved.userId, 'paused');
@@ -383,6 +393,27 @@ export function noctusoftWebhookRouter(deps: INoctusoftWebhookDeps): Router {
       default:
         return;
     }
+  }
+
+  /** Ends the plan for a failed payment; throws (so the store resends) if the store failed. */
+  async function endPastDue(
+    userId: string,
+    storeSubscriptionId: string | null,
+    occurredAt: string | null | undefined
+  ): Promise<void> {
+    const failedAt = occurredAt ? new Date(occurredAt) : null;
+    const outcome = await endPastDueStoreSubscription(
+      {
+        database: deps.database,
+        ...(deps.storeClient ? { storeClient: deps.storeClient } : {}),
+      },
+      {
+        userId,
+        storeSubscriptionId,
+        failedAt: failedAt && !Number.isNaN(failedAt.getTime()) ? failedAt : null,
+      }
+    );
+    logger.info({ outcome }, 'Past-due store subscription handled');
   }
 
   /**

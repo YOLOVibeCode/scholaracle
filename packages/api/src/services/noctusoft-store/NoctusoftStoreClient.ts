@@ -28,6 +28,11 @@ export interface IStoreEntitlements {
   readonly subscriptionRef: string | null;
 }
 
+export interface IStoreCancelOptions {
+  /** False ends the subscription now instead of at the end of the paid period. */
+  readonly atPeriodEnd?: boolean;
+}
+
 export interface IStoreCancelResult {
   readonly cancelAtPeriodEnd: boolean;
   readonly currentPeriodEnd: string | null;
@@ -74,8 +79,14 @@ export interface INoctusoftStoreClient {
    * reaches this server, so this answers "did they pay?" in the gap between the two.
    */
   getEntitlements(userId: string): Promise<IStoreEntitlements>;
-  /** Cancels at the end of the paid period; the store sends subscription.canceled then. */
-  cancelSubscription(subscriptionRef: string): Promise<IStoreCancelResult>;
+  /**
+   * Cancels at the end of the paid period (the default), or at once with
+   * `atPeriodEnd: false`. The store sends subscription.canceled when it ends.
+   */
+  cancelSubscription(
+    subscriptionRef: string,
+    options?: IStoreCancelOptions
+  ): Promise<IStoreCancelResult>;
   /** The store-hosted page where the buyer replaces their card. */
   updatePaymentMethod(subscriptionRef: string, returnUrl: string): Promise<string>;
   changePlan(
@@ -184,11 +195,16 @@ export class NoctusoftStoreClient implements INoctusoftStoreClient {
     };
   }
 
-  public async cancelSubscription(subscriptionRef: string): Promise<IStoreCancelResult> {
+  public async cancelSubscription(
+    subscriptionRef: string,
+    options: IStoreCancelOptions = {}
+  ): Promise<IStoreCancelResult> {
     const body = await this._post<{
       cancelAtPeriodEnd?: boolean;
       currentPeriodEnd?: string | null;
-    }>(`/subscriptions/${encodeURIComponent(subscriptionRef)}/cancel`, { atPeriodEnd: true });
+    }>(`/subscriptions/${encodeURIComponent(subscriptionRef)}/cancel`, {
+      atPeriodEnd: options.atPeriodEnd !== false,
+    });
     return {
       cancelAtPeriodEnd: body.cancelAtPeriodEnd === true,
       currentPeriodEnd: body.currentPeriodEnd ?? null,

@@ -149,12 +149,18 @@ function BillingPageContent() {
   const handleCancel = async (): Promise<void> => {
     setIsCancelling(true);
     setToast(null);
+    const wasPastDue = subscription?.status === 'past_due';
     const updated = await billingApi.cancelSubscription();
     setIsCancelling(false);
     setShowCancelConfirm(false);
     if (updated) {
       setSubscription(updated);
-      showToast('Your subscription will end at the close of this billing period.', 'success');
+      showToast(
+        wasPastDue
+          ? 'Your subscription has ended. Nothing more will be charged.'
+          : 'Your subscription will end at the close of this billing period.',
+        'success'
+      );
     } else {
       showToast('Failed to cancel subscription', 'error');
     }
@@ -390,9 +396,19 @@ function BillingPageContent() {
           <CardHeader>
             <CardTitle>Your last payment did not go through</CardTitle>
             <CardDescription>
-              {isFreePlan
-                ? `The account has the Free plan's limits until a payment goes through. Update your card to get your ${paidPlanLabel} plan back.`
-                : `Update your card to keep your ${paidPlanLabel} plan.`}
+              {`Your ${paidPlanLabel} plan is ending because of the missed payment, and nothing more will be charged. Once it has ended you can choose a plan again.`}
+            </CardDescription>
+          </CardHeader>
+        </Card>
+      )}
+
+      {subscription?.endedForMissedPayment && (
+        <Card data-testid="billing-plan-ended-payment">
+          <CardHeader>
+            <CardTitle>Your paid plan ended</CardTitle>
+            <CardDescription>
+              {`Your ${paidPlanLabel} plan ended because a payment did not go through. You are on the Free plan now, and nothing more will be charged.`}
+              {checkoutOpen ? ' You can choose a plan below to start again.' : ''}
             </CardDescription>
           </CardHeader>
         </Card>
@@ -490,9 +506,11 @@ function BillingPageContent() {
           <DialogHeader>
             <DialogTitle>Cancel your subscription?</DialogTitle>
             <DialogDescription>
-              {isPaused
-                ? `Your paused subscription ends ${periodEndLabel ? `on ${periodEndLabel}` : 'at the end of this billing period'} and you are not charged again. The account stays on the free plan.`
-                : `You keep ${PLAN_LABELS[subscription?.plan ?? 'free'] ?? 'your plan'} until ${periodEndLabel ?? 'the end of this billing period'}. After that the account moves to the free plan and you are not charged again.`}
+              {isPastDue
+                ? `Your last payment did not go through, so your ${paidPlanLabel} plan ends now and you are not charged again. The account moves to the free plan.`
+                : isPaused
+                  ? `Your paused subscription ends ${periodEndLabel ? `on ${periodEndLabel}` : 'at the end of this billing period'} and you are not charged again. The account stays on the free plan.`
+                  : `You keep ${PLAN_LABELS[subscription?.plan ?? 'free'] ?? 'your plan'} until ${periodEndLabel ?? 'the end of this billing period'}. After that the account moves to the free plan and you are not charged again.`}
             </DialogDescription>
           </DialogHeader>
           <div className="flex justify-end gap-2 pt-4">

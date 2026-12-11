@@ -15,6 +15,10 @@ import {
   ValidationError,
 } from '@scholaracle/contracts';
 import { logger } from '../../logger';
+import {
+  endPastDueStoreSubscription,
+  PAYMENT_FAILED_REASON,
+} from '../../services/billing/endPastDueSubscription';
 import { asyncHandler } from '../../middleware/asyncHandler';
 import type {
   INoctusoftStoreClient,
@@ -98,6 +102,8 @@ interface ISubscriptionView {
   readonly canChangePlan: boolean;
   readonly hasStoreSubscription: boolean;
   readonly canCancel: boolean;
+  /** The paid plan ended because a payment did not go through (owner's rule, 2026-12-11). */
+  readonly endedForMissedPayment: boolean;
 }
 
 /** A subscription the store still holds: bought there and not ended. */
@@ -108,12 +114,16 @@ function hasRunningStoreSubscription(subscription: SubscriptionRecord | null): b
 
 /**
  * Whether the buyer can cancel from the billing page: a store subscription that is
- * active, on a store trial or paused, and not already set to cancel. A past-due one is
- * not offered here: cancelling at the period end would leave the unpaid bill being retried.
+ * active, on a store trial, paused or past due, and not already set to cancel. A past-due
+ * one ends at once (the unpaid bill is not retried); the others at the end of the period.
  */
 function canCancelStoreSubscription(subscription: SubscriptionRecord | null): boolean {
   if (!subscription?.storeSubscriptionId) return false;
-  return subscription.isActive() || subscription.status === 'paused';
+  return (
+    subscription.isActive() ||
+    subscription.status === 'paused' ||
+    subscription.status === 'past_due'
+  );
 }
 
 function subscriptionView(subscription: SubscriptionRecord): ISubscriptionView {
@@ -137,6 +147,9 @@ function subscriptionView(subscription: SubscriptionRecord): ISubscriptionView {
     /** True while the store holds a subscription for this buyer, paused and past-due ones included. */
     hasStoreSubscription: hasRunningStoreSubscription(subscription),
     canCancel: canCancelStoreSubscription(subscription) && subscription.cancelAtPeriodEnd !== true,
+    endedForMissedPayment:
+      subscription.status === 'cancelled' &&
+      subscription.cancellationReason === PAYMENT_FAILED_REASON,
   };
 }
 
@@ -519,6 +532,17 @@ export function billingRouter(deps: IBillingRouterDeps): Router {
       throw new ConflictError('There is no paid subscription to cancel');
     }
 
+    // Past due: nothing is paid for this period, so it ends now and the bill is not retried.
+    if (subscription.status === 'past_due') {
+      await endPastDueStoreSubscription(
+        { database: deps.database, storeClient: deps.storeClient },
+        { userId, storeSubscriptionId: subscription.storeSubscriptionId }
+      );
+      const ended = await subscriptionRepo.findByUserId(userId);
+      res.json({ success: true, subscription: subscriptionView(ended ?? subscription) });
+      return;
+    }
+
     const result = await deps.storeClient.cancelSubscription(subscription.storeSubscriptionId);
     const currentPeriodEnd = result.currentPeriodEnd
       ? new Date(result.currentPeriodEnd)
@@ -559,6 +583,7 @@ export function billingRouter(deps: IBillingRouterDeps): Router {
           canChangePlan: false,
           hasStoreSubscription: false,
           canCancel: false,
+          endedForMissedPayment: false,
         },
       });
       return;
