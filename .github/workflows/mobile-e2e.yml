@@ -127,16 +127,6 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # Keeps Gradle's downloads (the wrapper, settings plugins such as
-      # foojay-resolver-convention, dependencies) between runs, so a build does not depend
-      # on the Gradle plugin portal answering every time. Written by runs on main, read
-      # elsewhere. 'basic' is the plain GitHub Actions cache (no outside caching service).
-      - name: Setup Gradle cache
-        uses: gradle/actions/setup-gradle@v6
-        with:
-          cache-provider: basic
-          add-job-summary: never
-
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
