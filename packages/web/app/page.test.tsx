@@ -16,6 +16,13 @@ import HomePage from './page';
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
 }));
+jest.mock('next/image', () => ({
+  __esModule: true,
+  default: (props: { alt: string; 'data-testid'?: string }) => (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img alt={props.alt} data-testid={props['data-testid']} />
+  ),
+}));
 jest.mock('next/link', () => {
   return function MockLink({
     href,

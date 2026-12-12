@@ -11,7 +11,6 @@ import {
   Calendar,
   Check,
   ChevronRight,
-  GraduationCap,
   LayoutDashboard,
   Lock,
   Mail,
@@ -28,6 +27,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Badge } from '@/components/ui/badge';
 import { authApi } from '@/lib/api/auth';
 import { isOneClickDemoAvailable } from '@/lib/oneClickDemo';
+import { ScholarmancyLogo } from '@/components/brand/ScholarmancyLogo';
 
 const API_BASE = process.env['NEXT_PUBLIC_API_URL'] ?? 'http://localhost:2801/api';
 const DEMO_EMAIL = 'demo@scholarmancy.com';
@@ -128,7 +128,7 @@ function SiteNav({
     >
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4">
         <Link href="/" className="flex items-center gap-2 font-semibold tracking-tight" data-testid="nav-logo">
-          <GraduationCap className="h-6 w-6 text-blue-600 dark:text-blue-400" />
+          <ScholarmancyLogo size={24} />
           <span>Scholarmancy</span>
         </Link>
         <nav className="hidden items-center gap-7 text-sm text-muted-foreground md:flex">
@@ -1125,7 +1125,7 @@ function Footer() {
         <div className="grid gap-8 md:grid-cols-4">
           <div className="space-y-3">
             <Link href="/" className="flex items-center gap-2 font-semibold">
-              <GraduationCap className="h-5 w-5 text-blue-600 dark:text-blue-400" />
+              <ScholarmancyLogo size={20} />
               <span>Scholarmancy</span>
             </Link>
             <p className="text-sm text-muted-foreground">

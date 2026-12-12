@@ -131,6 +131,6 @@ function routeRequest(request: NextRequest): NextResponse {
 
 export const config = {
   matcher: [
-    '/((?!api|_next/static|_next/image|favicon.ico|robots.txt|sitemap.xml|logo-128.png|logo.png|\\.well-known/).*)',
+    '/((?!api|_next/static|_next/image|favicon.ico|favicon.png|favicon-16.png|favicon-32.png|robots.txt|sitemap.xml|logo-128.png|logo.png|\\.well-known/).*)',
   ],
 };
