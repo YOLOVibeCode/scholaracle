@@ -1,4 +1,10 @@
-import { NO_APP_NOTE, appDownloads, appLane, detectPhonePlatform } from './app-downloads';
+import {
+  NO_APP_NOTE,
+  PLAY_INTERNAL_TEST_URL,
+  appDownloads,
+  appLane,
+  detectPhonePlatform,
+} from './app-downloads';
 
 describe('detectPhonePlatform', () => {
   it('recognises an iPhone and an iPad', () => {
@@ -47,11 +53,18 @@ describe('appDownloads', () => {
     expect(appDownloads('tester').ios?.label).toMatch(/test version/);
   });
 
-  it('links the real site to the Play closed-testing page, and says who can join', () => {
-    expect(appDownloads('production').android?.url).toBe(
-      'https://play.google.com/apps/testing/com.scholarmancy.app'
+  it('links the real site to the Play internal test, and says who can join', () => {
+    expect(appDownloads('production').android?.url).toBe(PLAY_INTERNAL_TEST_URL);
+    expect(PLAY_INTERNAL_TEST_URL).toMatch(
+      /^https:\/\/play\.google\.com\/apps\/internaltest\/\d+$/
     );
     expect(appDownloads('production').android?.hint).toMatch(/tester/);
+  });
+
+  it('never links the real site to the testing page it shares with the test-server build', () => {
+    for (const download of Object.values(appDownloads('production'))) {
+      expect(download?.url ?? '').not.toContain('/apps/testing/');
+    }
   });
 
   it('offers no Android test download before the Play test link works', () => {

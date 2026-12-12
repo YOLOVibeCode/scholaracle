@@ -40,6 +40,19 @@ export function appLane(value: string | undefined = process.env['NEXT_PUBLIC_APP
 
 type AppDownloads = Readonly<Record<PhonePlatform, IAppDownload | null>>;
 
+/**
+ * The Play internal test's join page (Play Console → Testing → Internal testing → Testers →
+ * "Join on the web"). It installs the build that talks to the real server, and only for Google
+ * accounts on the internal testers list.
+ *
+ * The real site must never link the shared page `play.google.com/apps/testing/<package>`.
+ * Closed and open testing share that page, open testing carries the test-server build, and Play
+ * gives a tester the highest build of every test they have joined. A family that joined there
+ * would get an app that cannot see their children.
+ */
+export const PLAY_INTERNAL_TEST_URL =
+  'https://play.google.com/apps/internaltest/4701157969789325074';
+
 /** `null` means there is no way to get the app on that platform today. */
 const DOWNLOADS_BY_LANE: Readonly<Record<AppLane, AppDownloads>> = {
   production: {
@@ -47,9 +60,9 @@ const DOWNLOADS_BY_LANE: Readonly<Record<AppLane, AppDownloads>> = {
     // link belongs to the test site.
     ios: null,
     android: {
-      // Play closed testing. Google lets a phone join only when its Google account is on
+      // Play internal testing. Google lets a phone join only when its Google account is on
       // the testers list the account owner keeps.
-      url: 'https://play.google.com/apps/testing/com.scholarmancy.app',
+      url: PLAY_INTERNAL_TEST_URL,
       label: 'Get the Android app (beta)',
       hint: 'The Android app is in a closed beta on Google Play. The link works once the Google account on your phone has been added as a tester. Ask the family member who set up Scholarmancy.',
     },
@@ -61,7 +74,8 @@ const DOWNLOADS_BY_LANE: Readonly<Record<AppLane, AppDownloads>> = {
       label: 'Get the iPhone app (test version)',
       hint: 'This is the test version of the iPhone and iPad app, for use with this test site. The link opens TestFlight, Apple’s app for test versions.',
     },
-    // No public Android test yet. Add it on the day the Play test link works, and not before.
+    // No public Android test yet. On the day Google approves the open test (the test-server
+    // build), add `https://play.google.com/apps/testing/com.scholarmancy.app` here, and not before.
     android: null,
   },
 };
