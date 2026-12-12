@@ -765,6 +765,15 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
     await recordSharingEvent(req, 'sharing:admin_changed', student._id!.toString(), targetEmail, {
       isAdmin,
     });
+    if (isAdmin === true) {
+      const actor = await userRepository.findById(userId).catch(() => null);
+      await sharing.notifyAdminGranted({
+        to: targetEmail,
+        recipientName: updatedShared[idx]?.name,
+        actorName: actor?.name?.trim() || 'A parent',
+        studentName: student.name,
+      });
+    }
     res.status(200).json({
       success: true,
       message: isAdmin

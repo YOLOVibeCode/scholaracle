@@ -598,6 +598,29 @@ export class SharingService {
     return this._students.findByIds(selection.studentIds);
   }
 
+  /**
+   * Mail the adult who was just made an admin. Failures are logged and do not undo the grant.
+   */
+  public async notifyAdminGranted(opts: {
+    readonly to: string;
+    readonly recipientName?: string;
+    readonly actorName: string;
+    readonly studentName: string;
+  }): Promise<void> {
+    if (!this._emails) return;
+    try {
+      await this._emails.sendAdminGranted({
+        to: opts.to,
+        recipientName: opts.recipientName,
+        actorName: opts.actorName,
+        studentName: opts.studentName,
+        baseUrl: this._baseUrl,
+      });
+    } catch (err) {
+      console.error('[sharing] admin-granted email failed', err);
+    }
+  }
+
   private async _notifyOwnerLeft(
     student: Student,
     row: ISharedParent,

@@ -1825,7 +1825,7 @@ describe('Students API Routes', () => {
         studentsRouter({
           database,
           baseUrl: 'http://test.example',
-          sharingEmailSender: { sendInvite, sendLeftNotice },
+          sharingEmailSender: { sendInvite, sendLeftNotice, sendAdminGranted: jest.fn() },
         })
       );
 
@@ -3493,6 +3493,86 @@ describe('Students API Routes', () => {
         .delete(`/api/students/${studentId}`)
         .set('Authorization', `Bearer ${testToken}`);
       expect(removeAsOwner.status).toBe(200);
+    });
+
+    it('emails the adult when the owner promotes them to admin, not when demoting', async () => {
+      const sendInvite = jest.fn().mockResolvedValue(undefined);
+      const sendLeftNotice = jest.fn().mockResolvedValue(undefined);
+      const sendAdminGranted = jest.fn().mockResolvedValue(undefined);
+      const mailed = express();
+      mailed.use(express.json());
+      mailed.use(
+        '/api/students',
+        authMiddleware(authService),
+        studentsRouter({
+          database,
+          baseUrl: 'http://test.example',
+          sharingEmailSender: { sendInvite, sendLeftNotice, sendAdminGranted },
+        })
+      );
+      const studentId = await ownerCreatesStudentAndInvites();
+      await request(app)
+        .post(`/api/students/${studentId}/contacts/accept`)
+        .set('Authorization', `Bearer ${coToken}`)
+        .send({});
+
+      const promote = await request(mailed)
+        .put(`/api/students/${studentId}/contacts/${encodeURIComponent(CO)}/admin`)
+        .set('Authorization', `Bearer ${testToken}`)
+        .send({ isAdmin: true });
+      expect(promote.status).toBe(200);
+      expect(sendAdminGranted).toHaveBeenCalledTimes(1);
+      expect(sendAdminGranted).toHaveBeenCalledWith(
+        expect.objectContaining({
+          to: CO,
+          studentName: 'Shared Kid',
+          actorName: 'Students User',
+        })
+      );
+
+      sendAdminGranted.mockClear();
+      const demote = await request(mailed)
+        .put(`/api/students/${studentId}/contacts/${encodeURIComponent(CO)}/admin`)
+        .set('Authorization', `Bearer ${testToken}`)
+        .send({ isAdmin: false });
+      expect(demote.status).toBe(200);
+      expect(sendAdminGranted).not.toHaveBeenCalled();
+    });
+
+    it('still promotes when the admin-granted email fails to send', async () => {
+      const sendAdminGranted = jest.fn().mockRejectedValue(new Error('smtp down'));
+      const mailed = express();
+      mailed.use(express.json());
+      mailed.use(
+        '/api/students',
+        authMiddleware(authService),
+        studentsRouter({
+          database,
+          baseUrl: 'http://test.example',
+          sharingEmailSender: {
+            sendInvite: jest.fn(),
+            sendLeftNotice: jest.fn(),
+            sendAdminGranted,
+          },
+        })
+      );
+      const studentId = await ownerCreatesStudentAndInvites();
+      await request(app)
+        .post(`/api/students/${studentId}/contacts/accept`)
+        .set('Authorization', `Bearer ${coToken}`)
+        .send({});
+      const promote = await request(mailed)
+        .put(`/api/students/${studentId}/contacts/${encodeURIComponent(CO)}/admin`)
+        .set('Authorization', `Bearer ${testToken}`)
+        .send({ isAdmin: true });
+      expect(promote.status).toBe(200);
+      const contacts = await request(app)
+        .get(`/api/students/${studentId}/contacts`)
+        .set('Authorization', `Bearer ${testToken}`);
+      const co = (contacts.body as { email?: string; isAdmin?: boolean }[]).find(
+        (p) => p.email === CO
+      );
+      expect(co?.isAdmin).toBe(true);
     });
 
     it('/parents/accept applies the same identity rule', async () => {
