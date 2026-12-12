@@ -2,6 +2,7 @@ import type { IEmailEnvelope, IEmailTransport } from '@scholaracle/agents';
 import {
   SharingInviteEmailSender,
   joinNames,
+  renderSharingAdminGrantedEmail,
   renderSharingInviteEmail,
   renderSharingLeftEmail,
 } from './SharingInviteEmailSender';
@@ -113,6 +114,36 @@ describe('renderSharingLeftEmail', () => {
   });
 });
 
+describe('renderSharingAdminGrantedEmail', () => {
+  it('tells the adult who made them admin and for which child', () => {
+    const { subject, text, html } = renderSharingAdminGrantedEmail({
+      to: 'juliana@example.com',
+      recipientName: 'Juliana',
+      actorName: 'Raymond',
+      studentName: 'Amy',
+      baseUrl: 'https://scholarmancy.com/',
+    });
+    expect(subject).toBe('Raymond made you an admin for Amy on Scholarmancy');
+    expect(text).toContain('Hi Juliana,');
+    expect(text).toContain('Raymond made you an admin for Amy on Scholarmancy.');
+    expect(text).toContain('https://scholarmancy.com/dashboard');
+    expect(html).toContain('href="https://scholarmancy.com/dashboard"');
+    expect(html).not.toMatch(/[0-9a-f]{24}/);
+  });
+
+  it('escapes names so they cannot inject HTML', () => {
+    const { html } = renderSharingAdminGrantedEmail({
+      to: 'juliana@example.com',
+      actorName: '<script>alert(1)</script>',
+      studentName: 'Amy "A" <b>',
+      baseUrl: 'https://scholarmancy.com',
+    });
+    expect(html).not.toContain('<script>');
+    expect(html).toContain('&lt;script&gt;');
+    expect(html).toContain('Amy &quot;A&quot; &lt;b&gt;');
+  });
+});
+
 describe('SharingInviteEmailSender', () => {
   function captureTransport(): IEmailTransport & { sent: IEmailEnvelope[] } {
     const sent: IEmailEnvelope[] = [];
@@ -159,6 +190,26 @@ describe('SharingInviteEmailSender', () => {
     expect(transport.sent.map((m) => m.subject)).toEqual([
       'Rupert no longer follows Amy on Scholarmancy',
     ]);
+  });
+
+  it('sends the admin-granted notice through the same transport', async () => {
+    const transport = captureTransport();
+    const sender = new SharingInviteEmailSender(transport, {
+      fromEmail: 'noreply@scholarmancy.com',
+      fromName: 'Scholarmancy',
+    });
+
+    await sender.sendAdminGranted({
+      to: 'juliana@example.com',
+      recipientName: 'Juliana',
+      actorName: 'Raymond',
+      studentName: 'Amy',
+      baseUrl: 'https://scholarmancy.com',
+    });
+
+    expect(transport.sent).toHaveLength(1);
+    expect(transport.sent[0]!.to).toBe('juliana@example.com');
+    expect(transport.sent[0]!.subject).toBe('Raymond made you an admin for Amy on Scholarmancy');
   });
 });
 

@@ -56,6 +56,14 @@ interface IHistoryRow {
   readonly studentIds: readonly string[];
 }
 
+export interface ISharingAdminGrantedEmail {
+  readonly to: string;
+  readonly recipientName?: string;
+  readonly actorName: string;
+  readonly studentName: string;
+  readonly baseUrl: string;
+}
+
 export interface IRenderedEmail {
   readonly subject: string;
   readonly text: string;
@@ -67,6 +75,8 @@ export interface ISharingEmailSender {
   sendInvite(opts: ISharingInviteEmail): Promise<void>;
   /** Tells the owner that an adult stopped following a student ("Juliana no longer follows Amy"). */
   sendLeftNotice(opts: ISharingLeftEmail): Promise<void>;
+  /** Tells an accepted adult they can now admin a student. */
+  sendAdminGranted(opts: ISharingAdminGrantedEmail): Promise<void>;
 }
 
 function escapeHtml(s: string): string {
@@ -123,6 +133,30 @@ export function renderSharingInviteEmail(opts: ISharingInviteEmail): IRenderedEm
   return { subject, text, html };
 }
 
+export function renderSharingAdminGrantedEmail(opts: ISharingAdminGrantedEmail): IRenderedEmail {
+  const siteUrl = trimSlash(opts.baseUrl);
+  const greeting = opts.recipientName?.trim() ? `Hi ${opts.recipientName.trim()},` : 'Hi,';
+  const line = `${opts.actorName} made you an admin for ${opts.studentName} on Scholarmancy`;
+  const subject = line;
+  const bodyHtml = `
+      <p>${escapeHtml(greeting)}</p>
+      <p><strong>${escapeHtml(opts.actorName)}</strong> made you an admin for <strong>${escapeHtml(opts.studentName)}</strong> on Scholarmancy.</p>
+      <p>You can invite other adults, connect school sources, and change family settings for ${escapeHtml(opts.studentName)}.</p>
+      <p><a href="${escapeHtml(siteUrl)}/dashboard" style="display:inline-block;padding:12px 24px;background:#4f46e5;color:#fff;border-radius:6px;text-decoration:none;font-weight:600;">Open Scholarmancy</a></p>
+    `.trim();
+  const html = buildBrandedEmail({ title: line, bodyHtml });
+  const text = [
+    greeting,
+    '',
+    `${line}.`,
+    '',
+    `You can invite other adults, connect school sources, and change family settings for ${opts.studentName}.`,
+    '',
+    `${siteUrl}/dashboard`,
+  ].join('\n');
+  return { subject, text, html };
+}
+
 export function renderSharingLeftEmail(opts: ISharingLeftEmail): IRenderedEmail {
   const siteUrl = trimSlash(opts.baseUrl);
   const line = `${opts.leaverName} no longer follows ${opts.studentName}`;
@@ -175,6 +209,15 @@ export class SharingInviteEmailSender implements ISharingEmailSender {
       templateName: 'sharing_left',
       ...(opts.recipientUserId !== undefined ? { recipientUserId: opts.recipientUserId } : {}),
       studentIds: opts.studentId !== undefined ? [opts.studentId] : [],
+    });
+  }
+
+  public async sendAdminGranted(opts: ISharingAdminGrantedEmail): Promise<void> {
+    const rendered = renderSharingAdminGrantedEmail(opts);
+    await this._send(opts.to, rendered, {
+      kind: 'other',
+      templateName: 'sharing_admin_granted',
+      studentIds: [],
     });
   }
 

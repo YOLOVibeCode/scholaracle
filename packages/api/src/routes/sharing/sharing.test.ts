@@ -19,6 +19,7 @@ import { requireParent } from '../../middleware/requireRole';
 import { closeTestApp, createTestApp } from '../../test-utils/createTestApp';
 import { SharingService } from '../../services/sharing/SharingService';
 import type {
+  ISharingAdminGrantedEmail,
   ISharingEmailSender,
   ISharingInviteEmail,
   ISharingLeftEmail,
@@ -40,17 +41,23 @@ interface IUserCtx {
 function mailStub(): ISharingEmailSender & {
   invites: ISharingInviteEmail[];
   notices: ISharingLeftEmail[];
+  admins: ISharingAdminGrantedEmail[];
 } {
   const invites: ISharingInviteEmail[] = [];
   const notices: ISharingLeftEmail[] = [];
+  const admins: ISharingAdminGrantedEmail[] = [];
   return {
     invites,
     notices,
+    admins,
     async sendInvite(opts) {
       invites.push(opts);
     },
     async sendLeftNotice(opts) {
       notices.push(opts);
+    },
+    async sendAdminGranted(opts) {
+      admins.push(opts);
     },
   };
 }
