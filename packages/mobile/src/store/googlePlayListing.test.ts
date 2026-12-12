@@ -45,6 +45,7 @@ describe('Google Play listing images', () => {
   it('the icon is 512 x 512 and under the 1 MB limit', () => {
     const icon = readPng(join(STORE_ROOT, 'google-play/icon.png'));
     expect([icon.width, icon.height]).toEqual([512, 512]);
+    expect(icon.bytes).toBeGreaterThan(50_000);
     expect(icon.bytes).toBeLessThanOrEqual(1024 * 1024);
   });
 

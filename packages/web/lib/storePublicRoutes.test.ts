@@ -24,5 +24,6 @@ describe('middleware public App Store routes', () => {
   it('does not send brand logo assets through the auth matcher', () => {
     expect(src).toMatch(/logo-128\.png/);
     expect(src).toMatch(/logo\.png/);
+    expect(src).toMatch(/favicon\.png/);
   });
 });

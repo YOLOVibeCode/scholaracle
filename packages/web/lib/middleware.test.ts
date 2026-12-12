@@ -11,6 +11,9 @@ describe('middleware config', () => {
     const [matcher] = config.matcher;
     expect(matcher).toContain('logo-128.png');
     expect(matcher).toContain('logo.png');
+    expect(matcher).toContain('favicon.png');
+    expect(matcher).toContain('favicon-16.png');
+    expect(matcher).toContain('favicon-32.png');
   });
 });
 
