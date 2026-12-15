@@ -37,11 +37,11 @@ describe('scraper-assist API contract (CLI client)', () => {
     client = new MongoClient(mongod.getUri());
     await client.connect();
     database = client.db('scraper_assist_contract');
-    const jwtSecret = 'contract-jwt-secret-minimum-32-chars';
+    const connectorJwtSecret = 'contract-connector-secret-minimum-32-chars';
     app = express();
-    app.use('/api/ingest/v1/ai', createScraperAssistRouter({ database, jwtSecret }));
+    app.use('/api/ingest/v1/ai', createScraperAssistRouter({ database, connectorJwtSecret }));
     app.use(createErrorHandler());
-    const tokenService = new ConnectorTokenService(jwtSecret);
+    const tokenService = new ConnectorTokenService(connectorJwtSecret);
     connectorToken = tokenService.createToken(
       'contract-cli-user',
       'jti-cli-contract',

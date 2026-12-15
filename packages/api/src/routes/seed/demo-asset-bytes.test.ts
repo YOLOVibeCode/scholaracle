@@ -84,6 +84,7 @@ describe('Demo seed — asset bytes', () => {
       createAssetServeRouter({
         database,
         jwtSecret: 'test-secret',
+        connectorJwtSecret: 'test-connector-secret',
         assetStore: store,
         baseUrl: 'http://test.example',
         authService,

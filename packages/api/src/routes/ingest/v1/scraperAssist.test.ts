@@ -42,7 +42,7 @@ function mountAssistApp(database: Db, options?: { dailyLimit?: number; burstMax?
     '/api/ingest/v1/ai',
     createScraperAssistRouter({
       database,
-      jwtSecret: 'test-jwt-secret-min-32-chars!!',
+      connectorJwtSecret: 'test-jwt-secret-min-32-chars!!',
       ...options,
     })
   );

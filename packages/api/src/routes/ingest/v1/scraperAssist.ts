@@ -92,12 +92,13 @@ async function recordDailyUse(database: Db, userId: string): Promise<number> {
 
 export function createScraperAssistRouter(params: {
   readonly database: Db;
-  readonly jwtSecret: string;
+  /** The secret connector tokens are signed with (CONNECTOR_JWT_SECRET). */
+  readonly connectorJwtSecret: string;
   readonly dailyLimit?: number;
   readonly burstMax?: number;
 }): Router {
   const router = express.Router();
-  const connectorTokenService = new ConnectorTokenService(params.jwtSecret);
+  const connectorTokenService = new ConnectorTokenService(params.connectorJwtSecret);
   const connectorAuth = connectorAuthMiddleware(connectorTokenService, {
     database: params.database,
   });

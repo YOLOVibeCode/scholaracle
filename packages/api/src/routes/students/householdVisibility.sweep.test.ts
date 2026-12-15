@@ -99,6 +99,7 @@ describe('Household visibility sweep', () => {
       createAssetServeRouter({
         database,
         jwtSecret: JWT_SECRET,
+        connectorJwtSecret: `${JWT_SECRET}-connector`,
         assetStore: memoryAssetStore(),
         baseUrl: 'http://test.example',
         authService,
