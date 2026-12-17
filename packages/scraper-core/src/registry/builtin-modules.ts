@@ -128,7 +128,9 @@ export const skywardBuiltinModule: IScraperModule = {
       timestamp: new Date().toISOString(),
     });
     const extract = await runPortalStep(host, 'skyward.extract', async () =>
-      runSkywardRecipe(host.driver, host.config.baseUrl)
+      runSkywardRecipe(host.driver, host.config.baseUrl, {
+        studentNameHint: host.config.studentNameHint,
+      })
     );
     return extract as unknown as Record<string, unknown>;
   },

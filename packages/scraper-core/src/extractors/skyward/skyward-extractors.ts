@@ -94,6 +94,16 @@ export function extractSkywardStudentName(selectors: ISkywardSelectorsV1): strin
   return 'Unknown';
 }
 
+/**
+ * The text of Family Access's student picker: the student's name on an account with one
+ * student; the chosen student's name, or "All Students", on an account with several.
+ * Empty when the page has no picker.
+ */
+export function extractSkywardShownStudent(selector: string): string {
+  const el = document.querySelector(selector);
+  return (el?.textContent ?? '').replace(/\s+/g, ' ').trim();
+}
+
 /** Extracts the school name from the Skyward page. */
 export function extractSkywardSchoolName(selectors: ISkywardSelectorsV1): string {
   const el = document.querySelector(selectors.school_name);

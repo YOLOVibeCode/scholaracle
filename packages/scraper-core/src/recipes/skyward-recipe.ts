@@ -13,6 +13,7 @@ import type {
 } from '../extractors/skyward/skyward-extractors';
 import {
   extractSkywardStudentName,
+  extractSkywardShownStudent,
   extractSkywardSchoolName,
   extractSkywardCourseAssignments,
   extractSkywardAttendance,
@@ -24,11 +25,34 @@ import {
 } from '../extractors/skyward/skyward-extractors';
 import { SKYWARD_SELECTORS_V1 } from '../selectors/skywardV1';
 import { mergeSelectorRecord } from '../selectors/mergeSelectorTables';
+import { SKYWARD_STUDENT_MISMATCH_MESSAGE, SyncError } from '../pipeline/types';
+import { studentNamesMatch } from '../pipeline/studentNameMatch';
 
 export interface IRunSkywardRecipeOptions {
   readonly selectors?: Partial<ISkywardSelectorsV1>;
+  /** The selected child's name. When given, the run stops if Skyward shows someone else. */
+  readonly studentNameHint?: string;
   /** Fake-portal extension conformance: gradebook slice only (expected counts need no attendance/schedule). */
   readonly conformanceGradebookOnly?: boolean;
+}
+
+/** Family Access's student picker label, in the page header on every screen. */
+const SKYWARD_STUDENT_PICKER_SELECTOR = '#sf_StudentLabel';
+
+/**
+ * Is Skyward showing the selected child?
+ *
+ * A family with several students has a picker that starts on "All Students", where every
+ * page lists all of them together; reading that, or a sibling's page, would file the data
+ * under the wrong child. Only a picker that names someone else, or everyone, says no:
+ * with no picker on the page, or no usable name to compare, the run goes on as before.
+ */
+export function skywardShowsSelectedStudent(shown: string, studentNameHint: string): boolean {
+  const picker = shown.trim();
+  const hint = studentNameHint.trim();
+  if (!picker || !/[a-z]/i.test(hint)) return true;
+  if (/^all\b/i.test(picker)) return false;
+  return studentNamesMatch(picker, hint);
 }
 
 /** Grade period literals in priority order (most recent school term first). */
@@ -132,6 +156,16 @@ export async function runSkywardRecipe(
   options?: IRunSkywardRecipeOptions
 ): Promise<ISkywardFullExtract> {
   const selectors = mergeSelectorRecord(SKYWARD_SELECTORS_V1, options?.selectors);
+  const hint = options?.studentNameHint?.trim() ?? '';
+  if (hint) {
+    const shown = await driver.evaluate(
+      extractSkywardShownStudent,
+      SKYWARD_STUDENT_PICKER_SELECTOR
+    );
+    if (!skywardShowsSelectedStudent(shown, hint)) {
+      throw new SyncError(SKYWARD_STUDENT_MISMATCH_MESSAGE, 'STUDENT_MISMATCH');
+    }
+  }
   const studentName = await driver.evaluate(extractSkywardStudentName, selectors);
   const schoolName = await driver.evaluate(extractSkywardSchoolName, selectors);
 

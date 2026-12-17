@@ -40,6 +40,14 @@ export type SyncFailurePhase = 'portal' | 'upload' | 'local' | 'STUDENT_MISMATCH
 export const STUDENT_MISMATCH_MESSAGE =
   'The school portal does not show a student matching the child you selected. Check the name on the child profile, then try again.';
 
+/** A Canvas parent account follows several students and none, or more than one, is the selected child. */
+export const CANVAS_STUDENT_MISMATCH_MESSAGE =
+  'This Canvas account follows more than one student, and none of them could be matched to the child you selected. Check that the name on the child profile is the name Canvas shows, then try again.';
+
+/** Skyward is showing all students at once, or a student other than the selected child. */
+export const SKYWARD_STUDENT_MISMATCH_MESSAGE =
+  'Skyward is showing a different student than the child you selected, or all students at once. Choose this child in the student menu at the top of Skyward, then try again. If Skyward spells the name differently, fix the name on the child profile.';
+
 export class SyncError extends Error {
   readonly phase: SyncFailurePhase;
 

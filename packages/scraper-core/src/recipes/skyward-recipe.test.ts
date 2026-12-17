@@ -10,7 +10,9 @@ import {
   runSkywardRecipe,
   parseSkywardGradeCells,
   pickSkywardCurrentGrade,
+  skywardShowsSelectedStudent,
 } from './skyward-recipe';
+import { SyncError } from '../pipeline/types';
 import {
   closeSkywardDialogs,
   extractSkywardCourseAssignments,
@@ -63,7 +65,7 @@ class HomeThenGradebookDriver implements IPageDriver {
     return this._url;
   }
 
-  private attachGradebookDialogHooks(): void {
+  private _attachGradebookDialogHooks(): void {
     const wrap = document.querySelector('.sf_DialogWrap') as HTMLElement;
     wrap.querySelector('.sf_DialogClose')!.addEventListener('click', () => {
       wrap.style.display = 'none';
@@ -90,7 +92,7 @@ class HomeThenGradebookDriver implements IPageDriver {
     if (fn.name === 'clickSkywardNavLink' && /sfhome\d*\.w/i.test(this._url)) {
       this._url = 'https://skyward.example.test/scripts/wsisa.dll/WService=x/sfgradebook001.w';
       document.body.innerHTML = buildM402SkywardGradebookHtml();
-      this.attachGradebookDialogHooks();
+      this._attachGradebookDialogHooks();
       this.navigatedToGradebook.value = true;
     }
     return result;
@@ -213,6 +215,96 @@ describe('grade dialog page functions', () => {
         coursePeriod: '2',
       })
     ).toEqual([]);
+  });
+});
+
+/** Family Access's header picker, as on every page of a signed-in family account. */
+function mountStudentPicker(label: string): void {
+  const area = document.createElement('div');
+  area.id = 'sf_StudentListArea';
+  area.innerHTML = '<div id="sf_StudentLabel"></div>';
+  area.firstElementChild!.textContent = label;
+  document.body.prepend(area);
+}
+
+async function wrongStudentStop(run: Promise<unknown>): Promise<SyncError> {
+  const err = await run.then(
+    () => undefined,
+    (e: unknown) => e
+  );
+  expect(err).toBeInstanceOf(SyncError);
+  return err as SyncError;
+}
+
+describe('runSkywardRecipe (which student the portal shows)', () => {
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  it('stops on "All Students" before opening the gradebook', async () => {
+    mountGradebook();
+    mountStudentPicker('All Students');
+    const driver = new DomPageDriver();
+    const err = await wrongStudentStop(
+      runSkywardRecipe(driver, 'https://skyward.example.test', { studentNameHint: 'Ann Example' })
+    );
+    expect(err.phase).toBe('STUDENT_MISMATCH');
+    expect(err.message).toMatch(/student menu/);
+    expect(driver.evaluated).toEqual(['extractSkywardShownStudent']);
+  });
+
+  it('stops when a sibling is the one on screen', async () => {
+    mountGradebook();
+    mountStudentPicker('Ben Example');
+    const err = await wrongStudentStop(
+      runSkywardRecipe(new DomPageDriver(), 'https://skyward.example.test', {
+        studentNameHint: 'Ann Example',
+      })
+    );
+    expect(err.phase).toBe('STUDENT_MISMATCH');
+  });
+
+  it('reads the gradebook when the picker names the selected child', async () => {
+    mountGradebook();
+    mountStudentPicker('  EXAMPLE,  ANN M. ');
+    const extract = await runSkywardRecipe(new DomPageDriver(), 'https://skyward.example.test', {
+      studentNameHint: 'Ann Example',
+    });
+    expect(extract.courses.map((c) => c.name)).toEqual(['Algebra I', 'Biology']);
+  });
+
+  it('reads the gradebook as before when the page has no picker', async () => {
+    mountGradebook();
+    const extract = await runSkywardRecipe(new DomPageDriver(), 'https://skyward.example.test', {
+      studentNameHint: 'Ann Example',
+    });
+    expect(extract.courses).toHaveLength(2);
+  });
+
+  it('does not look at the picker when no child name is given', async () => {
+    mountGradebook();
+    mountStudentPicker('All Students');
+    const driver = new DomPageDriver();
+    await runSkywardRecipe(driver, 'https://skyward.example.test');
+    expect(driver.evaluated).not.toContain('extractSkywardShownStudent');
+  });
+});
+
+describe('skywardShowsSelectedStudent', () => {
+  it.each([
+    ['Ann Example', 'Ann Example', true],
+    ['Ann Example', 'Ann', true],
+    ['Ann', 'Ann Example', true],
+    ['Example, Ann', 'ann example', true],
+    ['Ben Example', 'Ann Example', false],
+    ['All Students', 'Ann Example', false],
+    ['All Students', 'Al', false],
+    ['all students ▾', 'Ann Example', false],
+    ['', 'Ann Example', true],
+    ['Ann Example', '', true],
+    ['Ann Example', '40021', true],
+  ])('picker %j, child %j → %s', (shown, hint, expected) => {
+    expect(skywardShowsSelectedStudent(shown, hint)).toBe(expected);
   });
 });
 
