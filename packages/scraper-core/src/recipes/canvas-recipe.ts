@@ -31,6 +31,7 @@ import {
   type ICanvasBrowserAssignment,
 } from '../extractors/canvas/canvas-extractors';
 import { canvasSubmissionFromAssignment, pickCanvasObserveeId } from './canvasObservee';
+import { CANVAS_STUDENT_MISMATCH_MESSAGE, SyncError } from '../pipeline/types';
 
 const DASHBOARD_USER_SELECTOR = '#global_nav_profile_link, [data-testid="global_nav_profile_link"]';
 
@@ -43,6 +44,21 @@ function courseIdSetFromObserveeCourses(rows: readonly ICanvasApiCourseRow[]): S
   const s = new Set<string>();
   for (const r of rows) s.add(String(r.id));
   return s;
+}
+
+/**
+ * The students a parent account watches, read from its own course list. Canvas names the
+ * watched student on a parent's enrollment (`associated_user_id`) when it knows it.
+ */
+export function canvasWatchedStudentIds(rows: readonly ICanvasApiCourseRow[]): Set<string> {
+  const ids = new Set<string>();
+  for (const row of rows) {
+    for (const e of row.enrollments ?? []) {
+      if (!isCanvasObserverEnrollment(e)) continue;
+      if (e.associated_user_id != null) ids.add(String(e.associated_user_id));
+    }
+  }
+  return ids;
 }
 
 function shouldIncludeCanvasCourse(
@@ -152,6 +168,13 @@ export async function runCanvasRecipe(
     studentNameHint: options.studentNameHint,
   });
 
+  // A parent account that follows several students has to resolve to one of them. With none
+  // resolved, everything below reads the whole account, and every child's courses would be
+  // filed under the child being synced.
+  if (!observeeUserId && observees.length > 1) {
+    throw new SyncError(CANVAS_STUDENT_MISMATCH_MESSAGE, 'STUDENT_MISMATCH');
+  }
+
   const domToDoItems = await driver.evaluate(extractCanvasToDoItems);
   const domUpcomingEvents = await driver.evaluate(extractCanvasUpcomingEvents);
   const plannerRows = await driver.evaluate(
@@ -162,6 +185,11 @@ export async function runCanvasRecipe(
   const upcomingEvents = mergeCanvasPlannerEvents(domUpcomingEvents, plannerRows);
 
   const rawCourses = await loadCanvasCourseRows(driver, observeeUserId);
+  // The same stop when Canvas would not list the observees (the call failed or is switched
+  // off for parents) but the course list itself shows more than one watched student.
+  if (!observeeUserId && canvasWatchedStudentIds(rawCourses).size > 1) {
+    throw new SyncError(CANVAS_STUDENT_MISMATCH_MESSAGE, 'STUDENT_MISMATCH');
+  }
   const observeeCourseIds = courseIdSetFromObserveeCourses(rawCourses);
 
   const courses: ICanvasBrowserCourse[] = [];

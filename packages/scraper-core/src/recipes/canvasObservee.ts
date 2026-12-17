@@ -1,3 +1,5 @@
+import { studentNamesEqual, studentNamesMatch } from '../pipeline/studentNameMatch';
+
 export interface ICanvasObservee {
   readonly id: string;
   readonly name: string;
@@ -16,18 +18,13 @@ export interface ICanvasSubmissionSlice {
   }>;
 }
 
-function foldName(value: string): string {
-  return value.trim().toLowerCase().replace(/\s+/g, ' ');
-}
-
-function namesMatch(a: string, b: string): boolean {
-  const left = foldName(a);
-  const right = foldName(b);
-  if (!left || !right) return false;
-  return left === right || left.includes(right) || right.includes(left);
-}
-
-/** Which observed child this scrape belongs to. One child per run. */
+/**
+ * Which observed child this scrape belongs to. One child per run.
+ *
+ * An account that follows several students must resolve to exactly one of them, by
+ * Canvas user id or by name. `undefined` with more than one observee means "cannot
+ * tell": the caller stops the run instead of reading the whole account.
+ */
 export function pickCanvasObserveeId(
   observees: readonly ICanvasObservee[],
   opts: { readonly observeeUserId?: string; readonly studentNameHint?: string } = {}
@@ -38,9 +35,9 @@ export function pickCanvasObserveeId(
   }
   const hint = opts.studentNameHint?.trim() ?? '';
   if (hint) {
-    const exact = observees.filter((row) => foldName(row.name) === foldName(hint));
+    const exact = observees.filter((row) => studentNamesEqual(row.name, hint));
     if (exact.length === 1) return exact[0]!.id;
-    const partial = observees.filter((row) => namesMatch(row.name, hint));
+    const partial = observees.filter((row) => studentNamesMatch(row.name, hint));
     if (partial.length === 1) return partial[0]!.id;
   }
   if (observees.length === 1) return observees[0]!.id;

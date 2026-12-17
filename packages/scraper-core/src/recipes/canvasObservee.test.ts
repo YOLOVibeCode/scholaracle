@@ -21,6 +21,24 @@ describe('pickCanvasObserveeId', () => {
     expect(pickCanvasObserveeId([ANN, BEN], { studentNameHint: 'Casey Other' })).toBeUndefined();
   });
 
+  it('does not pick a sibling whose name only contains the hint', () => {
+    const hannah = { id: '7', name: 'Hannah Example' };
+    expect(pickCanvasObserveeId([hannah, BEN], { studentNameHint: 'Ann' })).toBeUndefined();
+  });
+
+  it('cannot tell two siblings apart by family name alone', () => {
+    expect(pickCanvasObserveeId([ANN, BEN], { studentNameHint: 'Example' })).toBeUndefined();
+  });
+
+  it('matches the name however the portal orders or punctuates it', () => {
+    const listed = { id: '42', name: 'Example, Ann M.' };
+    expect(pickCanvasObserveeId([listed, BEN], { studentNameHint: 'Ann Example' })).toBe('42');
+  });
+
+  it('cannot tell with several observees and no hint', () => {
+    expect(pickCanvasObserveeId([ANN, BEN])).toBeUndefined();
+  });
+
   it('uses the only observee when there is no hint', () => {
     expect(pickCanvasObserveeId([ANN])).toBe('42');
   });

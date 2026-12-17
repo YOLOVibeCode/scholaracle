@@ -45,6 +45,7 @@ export const PAGE_FNS: Readonly<Record<string, AnyPageFn>> = Object.freeze({
   'canvas.fetchFileAsBase64': canvas.fetchFileAsBase64,
   // Skyward
   'skyward.extractSkywardStudentName': skyward.extractSkywardStudentName,
+  'skyward.extractSkywardShownStudent': skyward.extractSkywardShownStudent,
   'skyward.extractSkywardSchoolName': skyward.extractSkywardSchoolName,
   'skyward.extractSkywardCourseAssignments': skyward.extractSkywardCourseAssignments,
   'skyward.extractSkywardAttendance': skyward.extractSkywardAttendance,

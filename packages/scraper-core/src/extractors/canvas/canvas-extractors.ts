@@ -211,6 +211,8 @@ export type ICanvasApiCourseRow = {
     role?: string;
     computed_current_score?: number;
     computed_current_grade?: string;
+    /** On a parent's enrollment: the student being watched, when Canvas sends it. */
+    associated_user_id?: string | number | null;
   }>;
   term?: { name: string };
 };
