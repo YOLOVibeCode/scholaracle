@@ -191,7 +191,7 @@ describe('BillingPage plan switch flow', () => {
         status: 'active',
         effectivePlan: 'premium',
         billingCycle: 'monthly',
-        featureLines: ['2 students', 'Advanced analytics'],
+        featureLines: ['2 students', 'Email and text alerts'],
         canChangePlan: true,
       },
     });
@@ -206,7 +206,7 @@ describe('BillingPage plan switch flow', () => {
     expect(screen.getByTestId('billing-toast')).toHaveTextContent('Your plan has been changed.');
     expect(screen.getByTestId('current-plan')).toHaveTextContent('Premium');
     // The plan benefits card follows the new plan instead of vanishing.
-    expect(screen.getByTestId('plan-includes-card')).toHaveTextContent('Advanced analytics');
+    expect(screen.getByTestId('plan-includes-card')).toHaveTextContent('Email and text alerts');
   });
 
   it('says the buyer keeps the current plan when the store scheduled the change', async () => {

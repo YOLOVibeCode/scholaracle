@@ -15,7 +15,7 @@ export default function TermsPage() {
           <CardHeader>
             <CardTitle className="text-2xl">Terms of Service</CardTitle>
             <CardDescription>
-              Last updated: October 11, 2026 · Scholarmancy is operated by Noctusoft, Inc.
+              Last updated: December 16, 2026 · Scholarmancy is operated by Noctusoft, Inc.
               (https://noctusoft.com)
             </CardDescription>
           </CardHeader>
@@ -75,8 +75,56 @@ export default function TermsPage() {
               </p>
             </section>
 
+            <section id="billing">
+              <h2 className="text-lg font-semibold">5. Paid Plans, Renewal and Refunds</h2>
+              <p className="text-sm text-gray-600 dark:text-gray-400">
+                Scholarmancy has a free plan and paid plans. What each plan includes and what it costs are
+                shown on the{' '}
+                <Link href="/pricing" className="font-medium text-blue-600 hover:underline dark:text-blue-400">
+                  pricing page
+                </Link>{' '}
+                when you buy. Paid plans are bought on the website and paid for in advance, by the month or by
+                the year. Payment is taken by the Noctusoft Store, which Noctusoft, Inc. runs, through its
+                payment processor. Scholarmancy does not receive or keep your card number. Any tax that applies
+                is shown before you pay.
+              </p>
+              <ul className="mt-3 list-disc space-y-2 pl-5 text-sm text-gray-600 dark:text-gray-400">
+                <li>
+                  <strong>Renewal.</strong> A paid plan renews by itself at the end of each month or year, at
+                  the price then shown for that plan, and your payment method is charged again, until you
+                  cancel.
+                </li>
+                <li>
+                  <strong>Cancelling.</strong> You can cancel at any time on the Billing page of your account.
+                  The plan stays active until the end of the period you have already paid for. After that you
+                  are not charged again and the account moves to the free plan.
+                </li>
+                <li>
+                  <strong>Refunds.</strong> If you ask within 14 days of your first payment for a plan, we
+                  refund that payment in full. A yearly plan has the same 14 days after each yearly renewal.
+                  Monthly renewals are not refunded; cancel before the renewal date to stop the next one. To
+                  ask for a refund, email{' '}
+                  <a
+                    href="mailto:support@scholarmancy.com"
+                    className="font-medium text-blue-600 hover:underline dark:text-blue-400"
+                  >
+                    support@scholarmancy.com
+                  </a>{' '}
+                  from the email address on the account. A refund ends the paid plan at once.
+                </li>
+                <li>
+                  <strong>Failed payments.</strong> If a renewal payment does not go through, the paid plan
+                  ends and the account moves to the free plan. You can buy a plan again at any time.
+                </li>
+                <li>
+                  <strong>Price changes.</strong> If the price of your plan changes, we email you at least 30
+                  days before the new price applies to a renewal, so you can cancel first.
+                </li>
+              </ul>
+            </section>
+
             <section>
-              <h2 className="text-lg font-semibold">5. Acceptable Use</h2>
+              <h2 className="text-lg font-semibold">6. Acceptable Use</h2>
               <p className="text-sm text-gray-600 dark:text-gray-400">
                 You agree not to misuse the Service, including by circumventing security, scraping data without
                 permission, or using the Service for unlawful purposes. We may suspend or terminate accounts that
@@ -85,7 +133,7 @@ export default function TermsPage() {
             </section>
 
             <section>
-              <h2 className="text-lg font-semibold">6. Intellectual Property</h2>
+              <h2 className="text-lg font-semibold">7. Intellectual Property</h2>
               <p className="text-sm text-gray-600 dark:text-gray-400">
                 Scholarmancy and its content, features, and functionality are owned by us and are protected by
                 copyright and other intellectual property laws.
@@ -93,7 +141,7 @@ export default function TermsPage() {
             </section>
 
             <section>
-              <h2 className="text-lg font-semibold">7. Limitation of Liability</h2>
+              <h2 className="text-lg font-semibold">8. Limitation of Liability</h2>
               <p className="text-sm text-gray-600 dark:text-gray-400">
                 The Service is provided &quot;as is.&quot; We are not liable for indirect, incidental, or consequential
                 damages. Our liability is limited to the amount you paid for the Service in the twelve months
@@ -102,7 +150,7 @@ export default function TermsPage() {
             </section>
 
             <section>
-              <h2 className="text-lg font-semibold">8. Changes</h2>
+              <h2 className="text-lg font-semibold">9. Changes</h2>
               <p className="text-sm text-gray-600 dark:text-gray-400">
                 We may update these terms from time to time. Continued use of the Service after changes
                 constitutes acceptance of the updated terms.
@@ -110,7 +158,7 @@ export default function TermsPage() {
             </section>
 
             <section>
-              <h2 className="text-lg font-semibold">9. Contact</h2>
+              <h2 className="text-lg font-semibold">10. Contact</h2>
               <p className="text-sm text-gray-600 dark:text-gray-400">
                 For questions about these terms, visit our{' '}
                 <Link href="/support" className="font-medium text-blue-600 hover:underline dark:text-blue-400">

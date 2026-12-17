@@ -58,7 +58,7 @@ describe('billingApi', () => {
         status: 'active',
         billingCycle: 'monthly',
         cancelAtPeriodEnd: false,
-        featureLines: ['2 students', 'Advanced analytics'],
+        featureLines: ['2 students', 'Email and text alerts'],
         features: {
           maxStudents: 2,
           emailNotifications: true,
