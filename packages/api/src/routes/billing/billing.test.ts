@@ -627,7 +627,7 @@ describe('Billing Routes', () => {
       expect(res.body.subscription.plan).toBe('premium');
       expect(res.body.subscription.maxStudents).toBe(2);
       expect(res.body.subscription.featureLines).toEqual(
-        expect.arrayContaining(['2 students', 'Advanced analytics'])
+        expect.arrayContaining(['2 students', 'Email and text alerts'])
       );
       expect(res.body.subscription.canChangePlan).toBe(true);
     });
@@ -972,7 +972,7 @@ describe('Billing Routes', () => {
       expect(res.body.subscription.plan).toBe('free');
       expect(res.body.subscription.maxStudents).toBe(1);
       expect(res.body.subscription.featureLines).toEqual(
-        expect.arrayContaining(['1 student', '7-day history'])
+        expect.arrayContaining(['1 student', 'Email alerts'])
       );
     });
 
@@ -995,7 +995,7 @@ describe('Billing Routes', () => {
       expect(res.body.subscription.maxStudents).toBe(2);
       expect(res.body.subscription.features.advancedAnalytics).toBe(true);
       expect(res.body.subscription.featureLines).toEqual(
-        expect.arrayContaining(['2 students', 'Advanced analytics'])
+        expect.arrayContaining(['2 students', 'Email and text alerts'])
       );
     });
 

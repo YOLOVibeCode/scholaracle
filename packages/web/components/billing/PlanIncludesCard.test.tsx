@@ -13,11 +13,11 @@ describe('PlanIncludesCard', () => {
           plan: 'premium',
           status: 'active',
           effectivePlan: 'premium',
-          featureLines: ['2 students', 'Advanced analytics'],
+          featureLines: ['2 students', 'Email and text alerts'],
         }}
       />
     );
     expect(screen.getByTestId('plan-includes-card')).toBeInTheDocument();
-    expect(screen.getByText('Advanced analytics')).toBeInTheDocument();
+    expect(screen.getByText('Email and text alerts')).toBeInTheDocument();
   });
 });

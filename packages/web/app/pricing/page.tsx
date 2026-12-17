@@ -183,6 +183,18 @@ export default function PricingPage() {
           })}
         </div>
 
+        <p
+          className="mx-auto mt-8 max-w-2xl text-center text-sm text-muted-foreground"
+          data-testid="pricing-terms-note"
+        >
+          Paid plans renew each month or year until you cancel. You can cancel at any time on your Billing
+          page, and a first payment is refunded in full if you ask within 14 days. See the{' '}
+          <a href="/terms#billing" className="font-medium underline">
+            terms
+          </a>
+          .
+        </p>
+
         {checkoutOpen !== false && (
         <div className="mx-auto mt-10 max-w-sm text-center" data-testid="coupon-section">
           <p className="mb-2 text-sm text-muted-foreground">Have a coupon code?</p>

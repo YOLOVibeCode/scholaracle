@@ -900,8 +900,8 @@ function PricingTease() {
         </div>
 
         <div className="mx-auto mt-12 grid max-w-4xl gap-5 sm:grid-cols-2 lg:grid-cols-4">
-          <MiniPlan name="Free" price="$0" caption="1 student · 7-day history" />
-          <MiniPlan name="Starter" price="$9.99" caption="1 student · all features" highlight />
+          <MiniPlan name="Free" price="$0" caption="1 student · email alerts" />
+          <MiniPlan name="Starter" price="$9.99" caption="1 student · text alerts" highlight />
           <MiniPlan name="Premium" price="$19.99" caption="2 students" />
           <MiniPlan name="Family" price="$49.99" caption="5 students" />
         </div>

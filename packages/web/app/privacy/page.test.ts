@@ -69,4 +69,14 @@ describe('App Store legal pages', () => {
   it('terms SMS section covers co-parent self opt-in', () => {
     expect(read('terms/page.tsx')).toMatch(/co-parent or guardian added by another parent gets no texts/);
   });
+
+  it('terms of service say how paid plans renew, are cancelled and are refunded', () => {
+    const src = read('terms/page.tsx').replace(/\s+/g, ' ');
+    expect(src).toMatch(/id="billing"/);
+    expect(src).toMatch(/renews by itself at the end of each month or year/);
+    expect(src).toMatch(/cancel at any time on the Billing page/);
+    expect(src).toMatch(/within 14 days of your first payment/);
+    expect(src).toMatch(/Monthly renewals are not refunded/);
+    expect(src).toMatch(/support@scholarmancy\.com/);
+  });
 });

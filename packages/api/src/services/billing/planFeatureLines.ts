@@ -18,57 +18,19 @@ function studentLine(maxStudents: number): string {
   return `${maxStudents} students`;
 }
 
-/**
- * Human-readable feature bullets for billing UI (aligned with pricing page copy).
- */
+/** The same on every plan. Kept in step with the pricing page (web `planCatalog.ts`). */
+const ON_EVERY_PLAN: readonly string[] = ['Canvas, Aeries and Skyward', 'Sharing with co-parents'];
+
 export function planFeaturesForApi(plan: SubscriptionPlan): IPlanFeaturesPayload {
   return PLAN_FEATURES[plan];
 }
 
+/**
+ * The bullets a plan shows on the billing page and in the phone app. They name only what
+ * the product does today: how many students the plan covers and which alerts it sends.
+ */
 export function planFeatureLines(plan: SubscriptionPlan): readonly string[] {
   const f = PLAN_FEATURES[plan];
-  const lines: string[] = [studentLine(f.maxStudents)];
-
-  switch (plan) {
-    case 'free':
-      lines.push('Email alerts', '7-day history');
-      break;
-    case 'starter':
-      lines.push('Email + SMS alerts', 'LMS integration', '30-day history');
-      break;
-    case 'premium':
-      lines.push(
-        'All notification channels',
-        'Advanced analytics',
-        'Priority support',
-        'Unlimited history'
-      );
-      break;
-    case 'family':
-      lines.push(
-        'All notification channels',
-        'Advanced analytics',
-        'Priority support',
-        'Unlimited history'
-      );
-      break;
-    case 'enterprise':
-      lines.push(
-        'All notification channels',
-        'Advanced analytics',
-        'Priority support',
-        'Unlimited history'
-      );
-      break;
-    default:
-      if (f.emailNotifications) {
-        lines.push('Email alerts');
-      }
-      if (f.smsNotifications) {
-        lines.push('SMS alerts');
-      }
-      break;
-  }
-
-  return lines;
+  const alerts = f.smsNotifications ? 'Email and text alerts' : 'Email alerts';
+  return [studentLine(f.maxStudents), alerts, ...ON_EVERY_PLAN];
 }

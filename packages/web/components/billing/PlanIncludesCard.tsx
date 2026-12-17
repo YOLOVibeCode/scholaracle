@@ -17,8 +17,7 @@ export interface PlanIncludesCardProps {
 export function PlanIncludesCard({ subscription }: PlanIncludesCardProps) {
   const effectivePlan = subscription?.effectivePlan ?? subscription?.plan ?? 'free';
   const lines =
-    subscription?.featureLines ??
-    (effectivePlan === 'free' ? ['1 student', 'Email alerts', '7-day history'] : []);
+    subscription?.featureLines ?? (effectivePlan === 'free' ? ['1 student', 'Email alerts'] : []);
 
   if (lines.length === 0) {
     return null;

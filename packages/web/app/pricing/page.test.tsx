@@ -41,6 +41,17 @@ describe('PricingPage plan card layout', () => {
   });
 });
 
+describe('PricingPage renewal and refund note', () => {
+  it('says plans renew, can be cancelled and are refunded, and links the terms', async () => {
+    render(<PricingPage />);
+    await waitFor(() => expect(screen.getByTestId('select-starter')).toBeEnabled());
+    const note = screen.getByTestId('pricing-terms-note');
+    expect(note).toHaveTextContent(/renew each month or year until you cancel/);
+    expect(note).toHaveTextContent(/refunded in full if you ask within 14 days/);
+    expect(note.querySelector('a')).toHaveAttribute('href', '/terms#billing');
+  });
+});
+
 describe('PricingPage where plans are sold', () => {
   it('lets a visitor start a paid plan', async () => {
     render(<PricingPage />);

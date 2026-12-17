@@ -32,4 +32,20 @@ describe('plan catalog wording', () => {
       expect(plan.description).toMatch(/student/i);
     }
   });
+
+  it('lists only what the product does today', () => {
+    // Until 16 Dec 2026 the cards promised history lengths, "Advanced analytics" and
+    // "Priority support". None of them existed, on any plan.
+    const bullets = PRICING_PAGE_PLANS.flatMap((plan) => [...plan.features, plan.description]);
+    expect(bullets.join(' | ')).not.toMatch(/history|analytics|priority support|integration/i);
+  });
+
+  it('keeps text alerts for the paid plans', () => {
+    const free = PRICING_PAGE_PLANS.find((plan) => plan.id === 'free');
+    expect(free?.features).toContain('Email alerts');
+    expect(free?.features).not.toContain('Email and text alerts');
+    for (const plan of PURCHASABLE_PLANS) {
+      expect(plan.features).toContain('Email and text alerts');
+    }
+  });
 });
