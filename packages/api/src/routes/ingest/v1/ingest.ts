@@ -1311,9 +1311,8 @@ export function ingestV1Router(config: IIngestV1RouterConfig): Router {
   const router = express.Router();
 
   const authService = new AuthService(config.database, config.jwtSecret);
-  const connectorTokenService = new ConnectorTokenService(
-    config.connectorJwtSecret ?? config.jwtSecret
-  );
+  const connectorJwtSecret = config.connectorJwtSecret ?? config.jwtSecret;
+  const connectorTokenService = new ConnectorTokenService(connectorJwtSecret);
   const connectorAuth = connectorAuthMiddleware(connectorTokenService, {
     database: config.database,
   });
@@ -1323,11 +1322,8 @@ export function ingestV1Router(config: IIngestV1RouterConfig): Router {
   const runRepo = new IngestRunRepository(config.database);
   const studentRepo = new StudentRepository(config.database);
 
-  if (config.jwtSecret) {
-    router.use(
-      '/ai',
-      createScraperAssistRouter({ database: config.database, jwtSecret: config.jwtSecret })
-    );
+  if (connectorJwtSecret) {
+    router.use('/ai', createScraperAssistRouter({ database: config.database, connectorJwtSecret }));
   }
 
   // --- Device auth (public start/poll; approve requires user JWT) ---

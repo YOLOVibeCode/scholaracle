@@ -3,6 +3,7 @@ import type { Db } from 'mongodb';
 import type { AuthService, ConnectorTokenService } from '@scholaracle/auth';
 import { ConnectorDeviceRepository, StudentRepository } from '@scholaracle/database';
 import { verifyAssetSignature } from '../services/assets/signedUrl';
+import { logger } from '../logger';
 
 export interface IAssetAuthenticatedRequest extends Request {
   /** Set when either connector or user JWT is valid; use for asset ownership check. */
@@ -77,8 +78,13 @@ export function connectorOrUserAuthMiddleware(
             res.status(401).json({ success: false, error: 'Token has been revoked' });
             return;
           }
-        } catch {
-          // fail open
+        } catch (err: unknown) {
+          logger.warn(
+            { error: err instanceof Error ? err.message : String(err) },
+            'Connector token revocation check failed'
+          );
+          res.status(503).json({ success: false, error: 'Token verification unavailable' });
+          return;
         }
       }
       req.assetUserId = connectorDecoded.userId;

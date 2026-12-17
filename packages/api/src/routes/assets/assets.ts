@@ -23,7 +23,13 @@ import { resolveTermIdsIncludingDescendants } from '../../services/assets/termHi
 
 export interface IAssetsRouterConfig {
   readonly database: Db;
+  /** User/session secret: user JWTs on GET/HEAD and signed asset URLs (?sig=&exp=). */
   readonly jwtSecret: string;
+  /**
+   * The secret connector tokens are signed with (CONNECTOR_JWT_SECRET). The server keeps it
+   * distinct from jwtSecret, so verifying connector tokens with jwtSecret rejects every real one.
+   */
+  readonly connectorJwtSecret: string;
   readonly assetStore: IAssetStore;
   readonly baseUrl: string;
   /** Required for GET/HEAD so web app can download with user JWT. */
@@ -64,7 +70,7 @@ const upload = multer({
  */
 export function createAssetUploadRouter(config: IAssetsRouterConfig): Router {
   const router = express.Router();
-  const connectorTokenService = new ConnectorTokenService(config.jwtSecret);
+  const connectorTokenService = new ConnectorTokenService(config.connectorJwtSecret);
   const connectorAuth = connectorAuthMiddleware(connectorTokenService, {
     database: config.database,
   });
@@ -251,7 +257,7 @@ export function createAssetUploadRouter(config: IAssetsRouterConfig): Router {
  */
 export function createAssetServeRouter(config: IAssetsRouterConfig): Router {
   const router = express.Router();
-  const connectorTokenService = new ConnectorTokenService(config.jwtSecret);
+  const connectorTokenService = new ConnectorTokenService(config.connectorJwtSecret);
   const connectorAuth = connectorAuthMiddleware(connectorTokenService, {
     database: config.database,
   });

@@ -689,6 +689,7 @@ export function createApp(config: IServerConfig = {}, database?: Db): Express {
     const assetsConfig = {
       database,
       jwtSecret: jwtSecret ?? '',
+      connectorJwtSecret,
       assetStore,
       baseUrl: assetBaseUrl,
       authService,

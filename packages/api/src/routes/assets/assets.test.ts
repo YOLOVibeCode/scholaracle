@@ -87,6 +87,7 @@ describe('Asset serve router — HTTP caching', () => {
       createAssetServeRouter({
         database,
         jwtSecret: 'test-secret',
+        connectorJwtSecret: 'test-connector-secret',
         assetStore: inMemoryStore,
         baseUrl: 'http://test.example',
         authService,
@@ -258,6 +259,7 @@ describe('Asset upload router — POST /upload-base64', () => {
   let memStore: ReturnType<typeof makeMemoryStore>;
 
   const JWT_SECRET = 'upload-b64-test-secret';
+  const CONNECTOR_JWT_SECRET = 'upload-b64-test-connector-secret';
   const SOURCE_ID = 'src-b64';
   const CONTENT_HASH = 'deadbeef01234567';
   // "hello" in base64
@@ -287,7 +289,7 @@ describe('Asset upload router — POST /upload-base64', () => {
     if (!reg.success || !reg.user) throw new Error('Registration failed');
     testUserId = reg.user.id;
 
-    const cts = new ConnectorTokenService(JWT_SECRET, '1h');
+    const cts = new ConnectorTokenService(CONNECTOR_JWT_SECRET, '1h');
     connectorToken = cts.createToken(testUserId, 'jti-b64', 'asset-test-device');
     await seedActiveConnectorJti(database, testUserId, 'asset-test-device', 'jti-b64');
 
@@ -298,6 +300,7 @@ describe('Asset upload router — POST /upload-base64', () => {
       createAssetUploadRouter({
         database,
         jwtSecret: JWT_SECRET,
+        connectorJwtSecret: CONNECTOR_JWT_SECRET,
         assetStore: memStore,
         baseUrl: 'http://api.test',
       })
