@@ -259,9 +259,12 @@ export function transformSkywardExtract(
 
   // Gradebook detail rows, resolved once: the missing list below folds into them.
   const gradebook = extract.assignments.map((a) => {
-    const course = extract.courses.find(
-      (c) => c.period === a.period || slugify(c.name) === slugify(a.course)
-    );
+    // The section id first: two courses can share a period (one each semester),
+    // and matching on the period alone files both courses' work under the first.
+    const course =
+      (a._cni ? extract.courses.find((c) => c._cni === a._cni) : undefined) ??
+      extract.courses.find((c) => c.period === a.period && slugify(c.name) === slugify(a.course)) ??
+      extract.courses.find((c) => c.period === a.period || slugify(c.name) === slugify(a.course));
     const courseExtId = course
       ? courseExtIdFor(course.period, course.name, course._cni)
       : `skyward-course-${a.period}-${slugify(a.course)}`;

@@ -5,13 +5,13 @@ import type { IAeriesFullExtract } from '../extractors/aeries/aeries-extractors'
 import type { ISkywardFullExtract } from '../extractors/skyward/skyward-extractors';
 import {
   FAKE_PORTAL_AERIES_EXPECTED,
-  FAKE_PORTAL_SKYWARD_ASSIGNMENTS,
   FAKE_PORTAL_SKYWARD_EXPECTED,
   FAKE_PORTAL_SKYWARD_GRADEBOOK_PATH,
   buildM402AeriesAttendanceSync,
   buildM402AeriesClasses,
   buildM402AeriesDashboardSync,
   buildM402AeriesGradebook,
+  buildM402SkywardGradeDialogHtml,
   buildM402SkywardGradebookHtml,
 } from './fakePortalM402';
 
@@ -127,9 +127,7 @@ export function mountFakePortalSkywardJsdomInteractivity(): void {
       setTimeout(() => {
         const dialog = document.querySelector('#gradeInfoDialog');
         if (dialog) {
-          dialog.innerHTML =
-            '<table><tr><th>Due</th><th>Assignment</th><th>Grade</th><th>Score(%)</th>' +
-            `<th>Points Score</th><th>Missing</th></tr>${FAKE_PORTAL_SKYWARD_ASSIGNMENTS[cni] ?? ''}</table>`;
+          dialog.innerHTML = buildM402SkywardGradeDialogHtml(cni);
         }
         if (wrap) wrap.style.display = 'block';
       }, 0);

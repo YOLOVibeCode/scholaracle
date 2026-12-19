@@ -388,6 +388,19 @@ export const FAKE_PORTAL_SKYWARD_ASSIGNMENTS: Readonly<Record<string, string>> =
     '<tr><td>09/03/2026</td><td>Lab 1</td><td>91</td><td>91.00</td><td>91 out of 100</td><td></td></tr>',
 };
 
+/**
+ * What the fake Family Access puts in #gradeInfoDialog for one course. Like the real
+ * page, the grid id ends in the course's section id (`classDesc_1_<cni>_0_0` in the
+ * course list), which is how the recipe knows whose dialog it is reading.
+ */
+export function buildM402SkywardGradeDialogHtml(cni: string): string {
+  return (
+    `<div id="grid_stuGradeInfoGrid_1_${cni}_0_0_gridWrap">` +
+    '<table><tr><th>Due</th><th>Assignment</th><th>Grade</th><th>Score(%)</th>' +
+    `<th>Points Score</th><th>Missing</th></tr>${FAKE_PORTAL_SKYWARD_ASSIGNMENTS[cni] ?? ''}</table></div>`
+  );
+}
+
 export function buildM402SkywardCourseTable(
   sectionId: string,
   name: string,

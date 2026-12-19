@@ -61,6 +61,9 @@ export function smokeArgsForPageFn(id: string): unknown {
   if (id === 'skyward.openSkywardGradeInfo') {
     return { selectors: SKYWARD_SELECTORS_V1, cni: '1', periods: ['1'] };
   }
+  if (id === 'skyward.isSkywardGradeInfoReady') {
+    return { selectors: SKYWARD_SELECTORS_V1, cni: '1', courseName: '', coursePeriod: '' };
+  }
   if (id.startsWith('skyward.')) {
     return SKYWARD_SELECTORS_V1;
   }
