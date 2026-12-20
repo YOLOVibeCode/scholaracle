@@ -16,6 +16,8 @@ export const alertAudience: Record<AlertType, { student: boolean; parent: boolea
   [AlertType.RECOMMENDATION]: { student: false, parent: true },
   // The student asked; the adults hear it. Never echoed to the student's own alertEmail.
   [AlertType.STUDENT_NEEDS_HELP]: { student: false, parent: true },
+  // Grades for a closed period go to the adults only; a child's view never carries grades.
+  [AlertType.TERM_SUMMARY]: { student: false, parent: true },
 };
 
 export function shouldNotifyStudent(alertType: AlertType): boolean {

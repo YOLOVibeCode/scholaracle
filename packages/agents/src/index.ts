@@ -24,6 +24,8 @@ export * from './recipient-resolver';
 export * from './messages';
 export * from './sms';
 export * from './textSummary';
+export * from './termSummary';
+export { TermSummaryTemplate } from './generators/ParentNotificationGenerator/templates/TermSummaryTemplate';
 export * from './ai';
 export * from './studio';
 export * from './weeklyReview';

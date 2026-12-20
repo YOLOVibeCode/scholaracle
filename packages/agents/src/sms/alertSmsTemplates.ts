@@ -189,6 +189,15 @@ const TEMPLATES: Readonly<Record<string, ISmsTemplate>> = {
     }),
     render: (v) => `${v['name']} asked for help with ${v['title']} in ${v['course']}.`,
   },
+  // A closed grading period, or newly posted semester / exam / final marks. The headline and the
+  // list are composed per child (see composeTermSummary); the list is cut first when it is long.
+  [AlertType.TERM_SUMMARY]: {
+    fields: (d) => ({
+      headline: field(pick(d, 'textHeadline'), 16, 'Grades are final'),
+      list: field(pick(d, 'textList'), 12, 'see the app'),
+    }),
+    render: (v) => `${v['headline']}: ${v['list']}.`,
+  },
   // Parent copy of the student's weekly review (student review §3.3); counts only, never a score.
   [WEEKLY_REVIEW_PUSH_TYPE]: {
     fields: (d) => ({

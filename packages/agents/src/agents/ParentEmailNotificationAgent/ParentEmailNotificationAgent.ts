@@ -16,6 +16,7 @@ import {
   PositiveTemplate,
   RecommendationTemplate,
   StudentNeedsHelpTemplate,
+  TermSummaryTemplate,
   ITemplateResult,
 } from '../../generators/ParentNotificationGenerator/templates';
 
@@ -33,6 +34,7 @@ export class ParentEmailNotificationAgent extends BaseNotificationAgent {
     | PositiveTemplate
     | RecommendationTemplate
     | StudentNeedsHelpTemplate
+    | TermSummaryTemplate
   >;
 
   constructor() {
@@ -46,6 +48,7 @@ export class ParentEmailNotificationAgent extends BaseNotificationAgent {
         AlertType.POSITIVE,
         AlertType.RECOMMENDATION,
         AlertType.STUDENT_NEEDS_HELP,
+        AlertType.TERM_SUMMARY,
       ],
       AgentType.PARENT
     );
@@ -58,6 +61,7 @@ export class ParentEmailNotificationAgent extends BaseNotificationAgent {
       [AlertType.POSITIVE]: new PositiveTemplate(),
       [AlertType.RECOMMENDATION]: new RecommendationTemplate(),
       [AlertType.STUDENT_NEEDS_HELP]: new StudentNeedsHelpTemplate(),
+      [AlertType.TERM_SUMMARY]: new TermSummaryTemplate(),
     };
   }
 

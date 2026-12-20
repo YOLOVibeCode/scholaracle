@@ -11,6 +11,8 @@ export enum AlertType {
   RECOMMENDATION = 'recommendation',
   /** A student tapped "Need help" on an assignment. Parent-only (student review spec §3.2). */
   STUDENT_NEEDS_HELP = 'student_needs_help',
+  /** A grading period closed (or its semester / exam / final marks were posted). Parent-only. */
+  TERM_SUMMARY = 'term_summary',
 }
 
 /**
@@ -26,6 +28,7 @@ export const ALERT_TYPE_LABELS: Readonly<Record<AlertType, string>> = {
   [AlertType.POSITIVE]: 'Good news',
   [AlertType.RECOMMENDATION]: 'Study recommendations',
   [AlertType.STUDENT_NEEDS_HELP]: 'Asks for help',
+  [AlertType.TERM_SUMMARY]: 'End-of-term summaries',
 };
 
 /** Label for an alert type string; unknown values fall back to spaced words. */
