@@ -108,6 +108,12 @@ export function gradeSnapshotChange(
   next: RecordLike
 ): IRowChange | null {
   if (prev === undefined) return { kind: 'new' };
+  // The next grading period starting is not the grade moving.
+  const prevTerm = norm(prev['termName']);
+  const nextTerm = norm(next['termName']);
+  if (typeof prevTerm === 'string' && typeof nextTerm === 'string' && prevTerm !== nextTerm) {
+    return null;
+  }
   const before = percentOf(prev);
   const after = percentOf(next);
   if (before !== null && after !== null && Math.abs(after - before) >= 0.005) {

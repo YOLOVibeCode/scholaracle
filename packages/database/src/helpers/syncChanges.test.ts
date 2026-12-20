@@ -50,6 +50,21 @@ describe('assignmentChange', () => {
 });
 
 describe('gradeSnapshotChange', () => {
+  it('does not call the next grading period starting a grade move', () => {
+    expect(
+      gradeSnapshotChange(
+        { percentGrade: 65, termName: '2ND' },
+        { percentGrade: 100, termName: '3RD' }
+      )
+    ).toBeNull();
+    expect(
+      gradeSnapshotChange(
+        { percentGrade: 65, termName: '2ND' },
+        { percentGrade: 60, termName: '2ND' }
+      )
+    ).toEqual({ kind: 'grade', direction: 'down' });
+  });
+
   it('reports a new course grade, and which way a grade moved', () => {
     expect(gradeSnapshotChange(undefined, { percentGrade: 91 })).toEqual({ kind: 'new' });
     expect(gradeSnapshotChange({ percentGrade: 88.4 }, { percentGrade: 91 })).toEqual({

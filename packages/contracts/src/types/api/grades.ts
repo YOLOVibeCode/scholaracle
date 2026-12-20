@@ -33,6 +33,8 @@ export interface ICourseGradeAttachment {
 }
 
 export interface ICourseGradeAssignment extends ISyncChangeMark {
+  /** Due before the grading period now running began: listed, but not counted in its totals. */
+  readonly fromEarlierTerm?: boolean;
   readonly externalId: string;
   readonly title: string;
   readonly dueAt?: string;

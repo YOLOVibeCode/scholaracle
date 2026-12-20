@@ -1728,6 +1728,7 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
             pointsPossible?: number;
             pointsEarned?: number;
             isOverdue: boolean;
+            fromEarlierTerm?: boolean;
             weight?: number;
             category?: string;
             categoryWeight?: number;
@@ -1784,6 +1785,54 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
       const fourWeeksAgo = new Date(now.getTime() - 28 * 24 * 60 * 60 * 1000);
       const semesterStartYmd = await getCurrentSemesterStart(config.database, dataUserId, now);
 
+      // One grade per grading period the school named (the last one seen in each), newest first,
+      // so a closed period's final grade stays visible after the next period starts.
+      const termGradesByCourse = new Map<string, ICourseTermGrade[]>();
+      {
+        const termHistory = await config.database
+          .collection('slc_grade_history')
+          .find({
+            userId: dataUserId,
+            studentExternalId: student.studentId != null ? student.studentId : { $ne: null },
+            termName: { $exists: true },
+          })
+          .sort({ date: 1 })
+          .toArray();
+        const lastByTerm = new Map<string, ICourseTermGrade>();
+        for (const h of termHistory) {
+          const rawId = h['courseExternalId'] as string | undefined;
+          const termName = h['termName'] as string | undefined;
+          const pct = h['percentGrade'];
+          if (!rawId || !termName || typeof pct !== 'number') continue;
+          const id = extIdToMergedId.get(rawId) ?? rawId;
+          lastByTerm.set(`${id}\u0000${termName}`, {
+            termName,
+            ...(typeof h['termStart'] === 'string' ? { termStart: h['termStart'] } : {}),
+            ...(typeof h['termEnd'] === 'string' ? { termEnd: h['termEnd'] } : {}),
+            percentGrade: pct,
+            asOfDate: (h['date'] as string) ?? '',
+          });
+        }
+        for (const [key, grade] of lastByTerm) {
+          const id = key.split('\u0000')[0]!;
+          const list = termGradesByCourse.get(id) ?? [];
+          list.push(grade);
+          termGradesByCourse.set(id, list);
+        }
+        for (const list of termGradesByCourse.values()) {
+          list.sort((a, b) => (b.termStart ?? b.asOfDate).localeCompare(a.termStart ?? a.asOfDate));
+        }
+      }
+
+      // The day the period now running began, per class. Work due before it belongs to the period
+      // before: it stays listed (`fromEarlierTerm`) but no longer counts toward this period's
+      // points, graded / missing / late counts or trend.
+      const runningTermStart = new Map<string, string>();
+      for (const [id, list] of termGradesByCourse) {
+        const start = list[0]?.termStart;
+        if (start) runningTermStart.set(id, start);
+      }
+
       for (const doc of assignmentDocs) {
         const rawCourseId = (doc['courseExternalId'] as string) ?? '_unknown';
         const courseExternalId = extIdToMergedId.get(rawCourseId) ?? rawCourseId;
@@ -1829,6 +1878,9 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
           });
         }
         const data = courseData.get(courseExternalId)!;
+        const earlierStart = runningTermStart.get(courseExternalId);
+        const fromEarlierTerm =
+          earlierStart !== undefined && dueAt !== undefined && dueAt.slice(0, 10) < earlierStart;
         const isOverdue = dueAt ? new Date(dueAt).getTime() < now.getTime() : false;
         const description = (record?.['description'] as string) ?? undefined;
         const lmsUrl = (record?.['url'] as string) ?? undefined;
@@ -1861,6 +1913,7 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
           ...(observedAt ? { observedAt } : {}),
           changedSinceLastSync: changeMark.changedSinceLastSync,
           ...(changeMark.changeKind !== undefined ? { changeKind: changeMark.changeKind } : {}),
+          ...(fromEarlierTerm ? { fromEarlierTerm: true } : {}),
         });
 
         // Track latest assignment date (as epoch ms) and term associations per course
@@ -1877,6 +1930,7 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
           courseTermIds.get(courseExternalId)!.add(termExtId);
         }
 
+        if (fromEarlierTerm) continue;
         if (status === 'graded' && pointsPossible != null && pointsPossible > 0) {
           data.totalPointsPossible += pointsPossible;
           data.totalPointsEarned += pointsEarned ?? 0;
@@ -1956,6 +2010,7 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
           observedAt?: string;
           changedSinceLastSync?: boolean;
           changeKind?: SyncChangeKind;
+          fromEarlierTerm?: boolean;
         }>;
       }> = [];
 
@@ -1996,47 +2051,8 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
         }
       }
 
-      // One grade per grading period the school named (the last one seen in each), newest first,
-      // so a closed period's final grade stays visible after the next period starts.
-      const termGradesByCourse = new Map<string, ICourseTermGrade[]>();
-      {
-        const termHistory = await config.database
-          .collection('slc_grade_history')
-          .find({
-            userId: dataUserId,
-            studentExternalId: student.studentId != null ? student.studentId : { $ne: null },
-            termName: { $exists: true },
-          })
-          .sort({ date: 1 })
-          .toArray();
-        const lastByTerm = new Map<string, ICourseTermGrade>();
-        for (const h of termHistory) {
-          const rawId = h['courseExternalId'] as string | undefined;
-          const termName = h['termName'] as string | undefined;
-          const pct = h['percentGrade'];
-          if (!rawId || !termName || typeof pct !== 'number') continue;
-          const id = extIdToMergedId.get(rawId) ?? rawId;
-          lastByTerm.set(`${id}\u0000${termName}`, {
-            termName,
-            ...(typeof h['termStart'] === 'string' ? { termStart: h['termStart'] } : {}),
-            ...(typeof h['termEnd'] === 'string' ? { termEnd: h['termEnd'] } : {}),
-            percentGrade: pct,
-            asOfDate: (h['date'] as string) ?? '',
-          });
-        }
-        for (const [key, grade] of lastByTerm) {
-          const id = key.split('\u0000')[0]!;
-          const list = termGradesByCourse.get(id) ?? [];
-          list.push(grade);
-          termGradesByCourse.set(id, list);
-        }
-        for (const list of termGradesByCourse.values()) {
-          list.sort((a, b) => (b.termStart ?? b.asOfDate).localeCompare(a.termStart ?? a.asOfDate));
-        }
-      }
-
       for (const [courseExternalId, data] of courseData) {
-        const totalAssignments = data.assignments.length;
+        const totalAssignments = data.assignments.filter((a) => !a.fromEarlierTerm).length;
         // Prefer SIS grade snapshot (Skyward/Aeries), then LMS snapshot, then computed
         const sisSnap = sisGradeByCourse.get(courseExternalId);
         const lmsSnap = lmsGradeByCourse.get(courseExternalId);

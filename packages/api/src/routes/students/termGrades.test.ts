@@ -196,4 +196,28 @@ describe('one grade per grading period', () => {
     expect(math?.officialGrade).toBe(88);
     expect(math?.termGrades?.map((t) => t.termName)).toEqual(['3RD', '2ND']);
   });
+
+  it("keeps the earlier period's work out of the running period's totals, but listed", async () => {
+    const newWork = {
+      op: 'upsert',
+      entity: 'assignment',
+      key: key('skyward-assign-1-test-2027-01-07', { courseExternalId: 'math' }),
+      observedAt: new Date().toISOString(),
+      record: {
+        title: 'Test',
+        dueAt: '2027-01-07T17:59:00Z',
+        status: 'graded',
+        pointsEarned: 10,
+        pointsPossible: 10,
+      },
+    };
+    await sync([course, work, newWork, courseGrade(100, '2027-01-09', third)]);
+
+    const math = (await grades()).courseGrades[0]!;
+    expect(math.totalAssignments).toBe(1);
+    expect(math.totalPointsPossible).toBe(10);
+    expect(math.totalPointsEarned).toBe(10);
+    const byTitle = Object.fromEntries(math.assignments.map((a) => [a.title, a.fromEarlierTerm]));
+    expect(byTitle).toEqual({ Quiz: true, Test: undefined });
+  });
 });
