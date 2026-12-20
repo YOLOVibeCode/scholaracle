@@ -94,4 +94,32 @@ describe('CourseGradeCard', () => {
     );
     expect(screen.queryByTestId('course-grade-card-sync-change')).toBeNull();
   });
+
+  it('lists the grade each closed grading period ended with, below the running one', () => {
+    render(
+      <CourseGradeCard
+        studentId="s-1"
+        course={course({
+          officialGrade: 100,
+          termGrades: [
+            { termName: '3RD', percentGrade: 100, asOfDate: '2027-01-08' },
+            { termName: '2ND', percentGrade: 65.4, asOfDate: '2026-12-18' },
+          ],
+        })}
+      />
+    );
+    expect(screen.getByTestId('course-grade-earlier-terms')).toHaveTextContent('Earlier: 2ND 65%');
+  });
+
+  it('says nothing about earlier periods when there is only one', () => {
+    render(
+      <CourseGradeCard
+        studentId="s-1"
+        course={course({
+          termGrades: [{ termName: '2ND', percentGrade: 65, asOfDate: '2026-12-18' }],
+        })}
+      />
+    );
+    expect(screen.queryByTestId('course-grade-earlier-terms')).toBeNull();
+  });
 });

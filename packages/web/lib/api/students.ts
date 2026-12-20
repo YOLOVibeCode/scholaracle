@@ -123,7 +123,18 @@ export type GradeSource = 'sis' | 'lms' | 'computed' | 'none';
  * `ICourseGradeChangeMark`: the latest sync added this course ('new') or moved its grade
  * ('grade', with `changeDirection` up/down).
  */
+/** A class's grade for one grading period the school named (last grade seen in it). */
+export interface ICourseTermGrade {
+  readonly termName: string;
+  readonly termStart?: string;
+  readonly termEnd?: string;
+  readonly percentGrade: number;
+  readonly asOfDate: string;
+}
+
 export interface ICourseGrade extends ICourseGradeChangeMark {
+  /** One grade per grading period, newest first; the first is the one now running. */
+  readonly termGrades?: readonly ICourseTermGrade[];
   readonly courseExternalId: string;
   readonly courseName: string;
   /** Legacy alias; prefer officialGrade. Missing when the portal sent no percent. */
