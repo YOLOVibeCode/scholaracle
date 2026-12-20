@@ -1003,6 +1003,24 @@ function liveRecord(existing: Document | null): Record<string, unknown> | undefi
   return (existing['record'] as Record<string, unknown> | undefined) ?? {};
 }
 
+/** The grading period a grade snapshot names (`termName`, `termStart`, `termEnd`), when it names one. */
+function historyTermFields(rec: Record<string, unknown> | undefined): {
+  termName?: string;
+  termStart?: string;
+  termEnd?: string;
+} {
+  const text = (v: unknown): string | undefined =>
+    typeof v === 'string' && v.trim() !== '' ? v.trim().slice(0, 40) : undefined;
+  const termName = text(rec?.['termName']);
+  const termStart = text(rec?.['termStart']);
+  const termEnd = text(rec?.['termEnd']);
+  return {
+    ...(termName !== undefined ? { termName } : {}),
+    ...(termStart !== undefined ? { termStart } : {}),
+    ...(termEnd !== undefined ? { termEnd } : {}),
+  };
+}
+
 async function applyOps(params: {
   readonly database: Db;
   readonly userId: string;
@@ -1294,6 +1312,7 @@ async function applyOps(params: {
                 percentGrade: pct,
                 letterGrade: (rec?.['letterGrade'] as string) || undefined,
                 sourceType: (rec?.['sourceType'] as string) || undefined,
+                ...historyTermFields(rec),
                 observedAt: new Date(op.observedAt),
                 updatedAt: new Date(),
               },

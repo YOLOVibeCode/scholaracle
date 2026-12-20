@@ -58,6 +58,17 @@ export interface ICourseGradeAssignment extends ISyncChangeMark {
   readonly observedAt?: string;
 }
 
+/** A class's grade for one grading period the school named, as last seen in that period. */
+export interface ICourseTermGrade {
+  /** The school's own label for the period (e.g. `2ND`). */
+  readonly termName: string;
+  readonly termStart?: string;
+  readonly termEnd?: string;
+  readonly percentGrade: number;
+  /** The day that grade was seen (YYYY-MM-DD). */
+  readonly asOfDate: string;
+}
+
 export interface ICourseGrade extends ICourseGradeChangeMark {
   readonly courseExternalId: string;
   readonly courseName: string;
@@ -69,6 +80,8 @@ export interface ICourseGrade extends ICourseGradeChangeMark {
     readonly lmsGrade?: number;
     readonly computedGrade?: number;
   };
+  /** One grade per grading period the school named, newest first (Skyward). */
+  readonly termGrades?: readonly ICourseTermGrade[];
   readonly totalAssignments: number;
   readonly gradedAssignments: number;
   readonly missingAssignments: number;
