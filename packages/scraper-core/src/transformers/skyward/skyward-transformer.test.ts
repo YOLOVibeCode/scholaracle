@@ -382,3 +382,53 @@ describe('missing list vs gradebook — Skyward', () => {
     expect(gradebookOp?.record?.['status']).toBe('unknown');
   });
 });
+
+describe('grading period on the grade record — Skyward', () => {
+  const course = {
+    name: 'ART 1',
+    period: '3',
+    _cni: 'SPR1',
+    teacher: '',
+    currentGrade: '90',
+    grades: {},
+    time: '',
+  };
+  const row = (extra: Partial<ISkywardFullExtract['assignments'][number]>) => ({
+    title: 'Clay Pot',
+    course: 'ART 1',
+    period: '3',
+    category: '',
+    dueDate: '01/12/2026',
+    pointsEarned: '9',
+    pointsPossible: '10',
+    grade: '90',
+    status: 'graded' as const,
+    _cni: 'SPR1',
+    ...extra,
+  });
+  const gradeRecord = (extract: ISkywardFullExtract): Record<string, unknown> =>
+    transformSkywardExtract(extract, ctx).find((o) => o.entity === 'gradeSnapshot')!
+      .record as Record<string, unknown>;
+
+  it('carries the period name and dates the class pop-up showed', () => {
+    const record = gradeRecord(
+      makeExtract({
+        courses: [course],
+        assignments: [row({ termLabel: '2ND', termStart: '2026-10-13', termEnd: '2026-12-18' })],
+      })
+    );
+    expect(record).toMatchObject({
+      termName: '2ND',
+      termStart: '2026-10-13',
+      termEnd: '2026-12-18',
+    });
+  });
+
+  it('leaves the fields out when the pop-up named no period, and adds no term op or key', () => {
+    const extract = makeExtract({ courses: [course], assignments: [row({})] });
+    expect(gradeRecord(extract)).not.toHaveProperty('termStart');
+    const ops = transformSkywardExtract(extract, ctx);
+    expect(ops.some((o) => o.entity === 'academicTerm')).toBe(false);
+    expect(ops.some((o) => o.key.termExternalId)).toBe(false);
+  });
+});

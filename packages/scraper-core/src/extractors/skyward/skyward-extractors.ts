@@ -36,6 +36,10 @@ export interface ISkywardAssignmentExtract {
   readonly status: 'graded' | 'missing' | 'late' | 'unknown';
   /** Section id of the course whose grade dialog listed this row (set by the recipe). */
   readonly _cni?: string;
+  /** The grading period the dialog is about, as the page words it ("2ND"), with ISO dates. */
+  readonly termLabel?: string;
+  readonly termStart?: string;
+  readonly termEnd?: string;
 }
 
 export interface ISkywardMissingAssignment {
@@ -140,6 +144,9 @@ export function extractSkywardCourseAssignments(opts: ISkywardCourseAssignmentsO
   pointsPossible: string;
   grade: string;
   status: 'graded' | 'missing' | 'late' | 'unknown';
+  termLabel?: string;
+  termStart?: string;
+  termEnd?: string;
 }> {
   const { selectors, courseName, coursePeriod, cni } = opts;
   const fingerprint = (d: Element): string => {
@@ -176,7 +183,25 @@ export function extractSkywardCourseAssignments(opts: ISkywardCourseAssignmentsO
     pointsPossible: string;
     grade: string;
     status: 'graded' | 'missing' | 'late' | 'unknown';
+    termLabel?: string;
+    termStart?: string;
+    termEnd?: string;
   }> = [];
+
+  // The newest grading period the pop-up lists, e.g. "2ND Grade (10/13/2026 - 12/18/2026)".
+  const termHead = dialog.querySelector('[id^="grid_stuTermSummaryGrid_"] thead th');
+  const termMatch =
+    /^(.*?)\s*Grade\s*\(\s*(\d{1,2})\/(\d{1,2})\/(\d{4})\s*-\s*(\d{1,2})\/(\d{1,2})\/(\d{4})\s*\)/.exec(
+      (termHead?.textContent ?? '').replace(/\s+/g, ' ').trim()
+    );
+  const two = (n: string): string => n.padStart(2, '0');
+  const term: { termLabel?: string; termStart?: string; termEnd?: string } = termMatch
+    ? {
+        ...(termMatch[1] ? { termLabel: termMatch[1] } : {}),
+        termStart: `${termMatch[4]}-${two(termMatch[2]!)}-${two(termMatch[3]!)}`,
+        termEnd: `${termMatch[7]}-${two(termMatch[5]!)}-${two(termMatch[6]!)}`,
+      }
+    : {};
 
   const tables = dialog.querySelectorAll(selectors.table);
   let assignTable: Element | null = null;
@@ -235,6 +260,7 @@ export function extractSkywardCourseAssignments(opts: ISkywardCourseAssignmentsO
         pointsPossible,
         grade,
         status,
+        ...term,
       });
     }
   }

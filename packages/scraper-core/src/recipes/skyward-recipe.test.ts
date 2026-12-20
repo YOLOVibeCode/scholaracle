@@ -244,6 +244,9 @@ function familyAccessDialogBody(
     : '';
   return (
     `<div${id(`grid_stuGradeInfoGrid_${section}_gridWrap`)}>` +
+    '<table id="grid_stuTermSummaryGrid_900_1_0_01"><thead><tr>' +
+    '<th colspan="2">2ND Grade<br><span>(10/13/2026 - 12/18/2026)</span></th><th>Score</th>' +
+    '</tr><tr><th colspan="2">1ST Grade<br><span>(08/12/2026 - 10/09/2026)</span></th></tr></thead></table>' +
     `<table${id(`grid_stuGradeInfoGrid_${section}`)}><tbody>` +
     `<tr><td><div>${heading}</div><div><h2 class="gb_heading">Summary</h2></div></td></tr>` +
     `<tr><td><table${id(`grid_stuAssignmentSummaryGrid_${section}_4`)}>` +
@@ -336,6 +339,14 @@ describe('runSkywardRecipe (the one reused grade dialog)', () => {
       expect(extract.assignments.map((a) => a._cni)).toEqual(['501', '502', '503', '504']);
     }
   );
+
+  it('reads the grading period the pop-up names (the newest one) onto each row', async () => {
+    mountFamilyAccess({ answerAfterTicks: 1 });
+    const extract = await runSkywardRecipe(new DomPageDriver(), 'https://skyward.example.test');
+    for (const a of extract.assignments) {
+      expect([a.termLabel, a.termStart, a.termEnd]).toEqual(['2ND', '2026-10-13', '2026-12-18']);
+    }
+  });
 
   it('goes by the heading (period and name) when the dialog has no section id', async () => {
     mountFamilyAccess({ withSectionId: false });
