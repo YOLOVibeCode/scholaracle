@@ -86,7 +86,7 @@ export function buildCategoryRollup(
   });
 }
 
-export type CourseSectionKind = 'missing' | 'graded' | 'other';
+export type CourseSectionKind = 'missing' | 'graded' | 'other' | 'earlier';
 
 export interface ICourseDetailSection {
   readonly key: string;
@@ -106,12 +106,14 @@ const SECTION_TITLES: Record<CourseSectionKind, string> = {
   missing: 'Missing',
   graded: 'What makes up this grade',
   other: 'Other assignments',
+  earlier: 'Last term',
 };
 
 /**
  * SectionList sections for a course: Missing, then graded ('What makes up
  * this grade'), then everything else — each sorted due-date-descending
- * (assignments without a parseable dueAt sink to the bottom). Empty sections
+ * (assignments without a parseable dueAt sink to the bottom), then 'Last term' for work
+ * from the grading period before the running one. Empty sections
  * are omitted entirely.
  */
 export function buildCourseDetailSections(course: ICourseGrade): ICourseDetailSection[] {
@@ -119,12 +121,16 @@ export function buildCourseDetailSections(course: ICourseGrade): ICourseDetailSe
     missing: [],
     graded: [],
     other: [],
+    earlier: [],
   };
   for (const assignment of course.assignments) {
-    byKind[sectionKindFor(assignment.status)].push(assignment);
+    // Work from the grading period before the running one is kept apart, whatever its status.
+    const kind =
+      assignment.fromEarlierTerm === true ? 'earlier' : sectionKindFor(assignment.status);
+    byKind[kind].push(assignment);
   }
 
-  const order: readonly CourseSectionKind[] = ['missing', 'graded', 'other'];
+  const order: readonly CourseSectionKind[] = ['missing', 'graded', 'other', 'earlier'];
   return order
     .filter((kind) => byKind[kind].length > 0)
     .map((kind) => ({

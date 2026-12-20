@@ -84,7 +84,7 @@ export function CourseDetailScreen({
   };
 
   const sections = buildCourseDetailSections(course);
-  const rollup = buildCategoryRollup(course.assignments);
+  const rollup = buildCategoryRollup(course.assignments.filter((a) => a.fromEarlierTerm !== true));
   const isRiskVisible =
     course.riskLevel === 'medium' || course.riskLevel === 'high' || course.riskLevel === 'critical';
   const earlierLine = earlierTermsLine(course);

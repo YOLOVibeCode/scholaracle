@@ -64,6 +64,7 @@ import {
   effectiveDueAt,
   uniqueSourceDisplayNames,
 } from '@scholaracle/contracts';
+import { isThinGrade } from './thinGrade';
 import type { IAuthenticatedRequest } from '../../middleware/auth';
 import { asyncHandler } from '../../middleware/asyncHandler';
 import { studentPlanLimitRefusal } from '../../services/billing/studentPlanLimit';
@@ -4356,7 +4357,7 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
       const SIS_PROVIDERS = new Set(['skyward', 'aeries']);
       const gradeByCourse = new Map<
         string,
-        { percent: number; courseName: string; isSis: boolean }
+        { percent: number; courseName: string; isSis: boolean; termStart?: string }
       >();
       for (const snap of gradeSnapshots) {
         const courseExtId = (snap['courseExternalId'] ??
@@ -4370,10 +4371,14 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
         const isSis = SIS_PROVIDERS.has(provider);
         const existing = gradeByCourse.get(courseExtId);
         if (!existing || (isSis && !existing.isSis)) {
+          const termStartRaw = (snap['record'] as Record<string, unknown> | undefined)?.[
+            'termStart'
+          ];
           gradeByCourse.set(courseExtId, {
             percent,
             courseName: courseNameByExtId.get(courseExtId) ?? courseExtId,
             isSis,
+            ...(typeof termStartRaw === 'string' ? { termStart: termStartRaw } : {}),
           });
         }
       }
@@ -4389,6 +4394,17 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
         }
       }
 
+      // Due dates of graded work per course, for telling a thin grade from a settled one.
+      const gradedDueByCourse = new Map<string, Array<string | undefined>>();
+      for (const a of assignmentDocs) {
+        const rec = a['record'] as Record<string, unknown> | undefined;
+        const courseExtId = (a['courseExternalId'] as string) ?? '';
+        if (rec?.['status'] !== 'graded' || !courseExtId) continue;
+        const list = gradedDueByCourse.get(courseExtId) ?? [];
+        list.push(typeof rec['dueAt'] === 'string' ? rec['dueAt'] : undefined);
+        gradedDueByCourse.set(courseExtId, list);
+      }
+
       // Generate digest items from live data
       const digestItems: Array<Record<string, unknown>> = [];
       const now = new Date();
@@ -4399,8 +4415,10 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
         const missing = missingByCourse.get(courseExtId) ?? 0;
         const name = grade.courseName;
 
+        // A low grade built on the first scores of a new grading period is not a warning yet.
+        const isThin = isThinGrade(grade.termStart, gradedDueByCourse.get(courseExtId) ?? []);
         // Failing grade alert (< 70%)
-        if (grade.percent < 70) {
+        if (grade.percent < 70 && !isThin) {
           for (const recipient of targetRecipients) {
             digestItems.push({
               userId: userIdStr,
@@ -4419,7 +4437,7 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
           }
         }
         // Below passing alert (70-74%)
-        else if (grade.percent < 75) {
+        else if (grade.percent < 75 && !isThin) {
           for (const recipient of targetRecipients) {
             digestItems.push({
               userId: userIdStr,
