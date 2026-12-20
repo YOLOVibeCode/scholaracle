@@ -20,6 +20,7 @@ import {
 } from '../extractors/skyward/skyward-extractors';
 import {
   FAKE_PORTAL_SKYWARD_ASSIGNMENTS,
+  buildM402SkywardCourseTable,
   buildM402SkywardGradebookHtml,
   buildM402SkywardHomeHtml,
 } from '../fixtures/fakePortalM402';
@@ -198,7 +199,7 @@ describe('grade dialog page functions', () => {
     document.body.innerHTML =
       '<div class="sf_DialogWrap"><a title="Close" href="#">x</a><div id="gradeInfoDialog">' +
       `<table><tr><th>Due</th><th>Assignment</th></tr>${FAKE_PORTAL_SKYWARD_ASSIGNMENTS['111']}</table></div></div>`;
-    expect(isSkywardGradeInfoReady(SKYWARD_SELECTORS_V1)).toBe(true);
+    expect(isSkywardGradeInfoReady({ selectors: SKYWARD_SELECTORS_V1 })).toBe('unverified');
     expect(
       extractSkywardCourseAssignments({
         selectors: SKYWARD_SELECTORS_V1,
@@ -207,7 +208,7 @@ describe('grade dialog page functions', () => {
       })
     ).toHaveLength(1);
     expect(closeSkywardDialogs(SKYWARD_SELECTORS_V1)).toBe(1);
-    expect(isSkywardGradeInfoReady(SKYWARD_SELECTORS_V1)).toBe(false);
+    expect(isSkywardGradeInfoReady({ selectors: SKYWARD_SELECTORS_V1 })).toBe('');
     expect(
       extractSkywardCourseAssignments({
         selectors: SKYWARD_SELECTORS_V1,
@@ -215,6 +216,200 @@ describe('grade dialog page functions', () => {
         coursePeriod: '2',
       })
     ).toEqual([]);
+  });
+});
+
+/** Four classes in period order, each with one piece of work only it has. */
+const FAMILY_ACCESS_CLASSES = [
+  { cni: '501', name: 'Geometry', period: '1', work: 'Triangle Quiz' },
+  { cni: '502', name: 'Fitness', period: '2', work: 'Mile Run' },
+  { cni: '503', name: 'Ceramics', period: '3', work: 'Slab Box' },
+  { cni: '504', name: 'Chemistry', period: '4', work: 'Mole Lab' },
+] as const;
+
+/**
+ * The dialog body Family Access returns for one class, in the real page's shape: an outer
+ * grid whose id ends in the section id, a first row with the heading, a second row with
+ * the assignment grid.
+ */
+function familyAccessDialogBody(
+  c: (typeof FAMILY_ACCESS_CLASSES)[number],
+  opts: { withSectionId: boolean; withHeading: boolean }
+): string {
+  const section = `900_${c.cni}_0_01`;
+  const id = (name: string): string => (opts.withSectionId ? ` id="${name}"` : '');
+  const heading = opts.withHeading
+    ? `<h2 class="gb_heading"><span><a href="#">${c.name.toUpperCase()}</a>&nbsp;` +
+      `<span>(Period&nbsp;<b>${c.period}</b>)</span>&nbsp;<a href="#">Teacher ${c.period}</a></span></h2>`
+    : '';
+  return (
+    `<div${id(`grid_stuGradeInfoGrid_${section}_gridWrap`)}>` +
+    `<table${id(`grid_stuGradeInfoGrid_${section}`)}><tbody>` +
+    `<tr><td><div>${heading}</div><div><h2 class="gb_heading">Summary</h2></div></td></tr>` +
+    `<tr><td><table${id(`grid_stuAssignmentSummaryGrid_${section}_4`)}>` +
+    '<thead><tr><th>Due</th><th>Assignment</th><th>Grade</th><th>Score(%)</th><th>Points Score</th><th>Missing</th></tr></thead>' +
+    `<tbody><tr><td>10/0${c.period}/2026</td><td>${c.work}</td><td>80</td><td>80.00</td><td>80 out of 100</td><td></td></tr></tbody>` +
+    '</table></td></tr></tbody></table></div>'
+  );
+}
+
+/**
+ * Family Access as the real page behaves, which the simpler mountGradebook does not:
+ *  - #gradeInfoDialog is itself the .sf_DialogWrap, and there is only one;
+ *  - a click asks the server, and the answer comes back `answerAfterTicks` later;
+ *  - until then the dialog keeps the PREVIOUS class's rows, while its other text
+ *    changes (here the title), so "the content changed" does not mean "the new
+ *    class arrived".
+ * `silentCni` never answers.
+ */
+function mountFamilyAccess(
+  opts: {
+    answerAfterTicks?: number;
+    silentCni?: string;
+    withSectionId?: boolean;
+    withHeading?: boolean;
+  } = {}
+): void {
+  const answerAfterTicks = opts.answerAfterTicks ?? 3;
+  const body = {
+    withSectionId: opts.withSectionId ?? true,
+    withHeading: opts.withHeading ?? true,
+  };
+  const classList = FAMILY_ACCESS_CLASSES.map((c) =>
+    buildM402SkywardCourseTable(`900_${c.cni}_0_01`, c.name, c.period)
+  ).join('');
+  const gradeCells = FAMILY_ACCESS_CLASSES.map(
+    (c) =>
+      `<tr><td><a id="showGradeInfo" data-cni="${c.cni}" data-lit="2ND" href="#">8${c.period}</a></td></tr>`
+  ).join('');
+  document.body.innerHTML = [
+    classList,
+    `<table id="grid_stuGradesGrid">${gradeCells}</table>`,
+    '<div id="gradeInfoDialog" class="sf_DialogWrap" style="display:none">',
+    '<a class="sf_DialogClose" href="#">&nbsp;</a><div class="sf_DialogTitle"></div>',
+    '<div class="sf_DialogHtml"></div></div>',
+    '<div>Missing Assignments</div><div>Class Grades</div>',
+  ].join('');
+
+  const dialog = document.querySelector('#gradeInfoDialog') as HTMLElement;
+  const title = dialog.querySelector('.sf_DialogTitle')!;
+  dialog.querySelector('.sf_DialogClose')!.addEventListener('click', () => {
+    dialog.style.display = 'none';
+  });
+  let clicks = 0;
+  const later = (ticks: number, fn: () => void): void => {
+    if (ticks <= 0) fn();
+    else setTimeout(() => later(ticks - 1, fn), 0);
+  };
+  for (const cell of Array.from(document.querySelectorAll('a#showGradeInfo'))) {
+    cell.addEventListener('click', () => {
+      const c = FAMILY_ACCESS_CLASSES.find((x) => x.cni === cell.getAttribute('data-cni'))!;
+      clicks++;
+      title.textContent = `2ND Progress Report (request ${clicks})`;
+      if (c.cni === opts.silentCni) return;
+      later(answerAfterTicks, () => {
+        dialog.querySelector('.sf_DialogHtml')!.innerHTML = familyAccessDialogBody(c, body);
+        dialog.style.display = 'block';
+      });
+    });
+  }
+}
+
+describe('runSkywardRecipe (the one reused grade dialog)', () => {
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  const filed = (extract: { assignments: { course: string; title: string }[] }): string[][] =>
+    extract.assignments.map((a) => [a.course, a.title]);
+  const OWN_WORK = FAMILY_ACCESS_CLASSES.map((c) => [c.name, c.work]);
+
+  // 1 tick: each answer lands just after the next read, which used to file Geometry's list
+  // twice, every later class one behind, and lose the last class's list. 3 ticks: answers
+  // land later still, which used to file the first list under every class.
+  it.each([1, 3])(
+    'files each class its own work while the dialog still holds the class before (answer after %i ticks)',
+    async (answerAfterTicks) => {
+      mountFamilyAccess({ answerAfterTicks });
+      const extract = await runSkywardRecipe(new DomPageDriver(), 'https://skyward.example.test');
+      expect(filed(extract)).toEqual(OWN_WORK);
+      expect(extract.assignments.map((a) => a._cni)).toEqual(['501', '502', '503', '504']);
+    }
+  );
+
+  it('goes by the heading (period and name) when the dialog has no section id', async () => {
+    mountFamilyAccess({ withSectionId: false });
+    const extract = await runSkywardRecipe(new DomPageDriver(), 'https://skyward.example.test');
+    expect(filed(extract)).toEqual(OWN_WORK);
+  });
+
+  it('skips a class whose dialog never comes, and still reads the next class right', async () => {
+    mountFamilyAccess({ silentCni: '502' });
+    const extract = await runSkywardRecipe(new DomPageDriver(), 'https://skyward.example.test');
+    expect(filed(extract)).toEqual(OWN_WORK.filter(([name]) => name !== 'Fitness'));
+  });
+
+  it('stops filing when a dialog that names no class repeats the list before it', async () => {
+    mountFamilyAccess({ withSectionId: false, withHeading: false });
+    const extract = await runSkywardRecipe(new DomPageDriver(), 'https://skyward.example.test');
+    expect(filed(extract)).toEqual([OWN_WORK[0]]);
+    expect(extract.courses.map((c) => c.currentGrade)).toEqual(['81', '82', '83', '84']);
+  });
+});
+
+describe('isSkywardGradeInfoReady (whose dialog is it)', () => {
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  const geometry = FAMILY_ACCESS_CLASSES[0];
+  const mount = (opts: { withSectionId: boolean; withHeading: boolean }): void => {
+    document.body.innerHTML = `<div id="gradeInfoDialog" class="sf_DialogWrap">${familyAccessDialogBody(
+      geometry,
+      opts
+    )}</div>`;
+  };
+  const ask = (course: { cni?: string; name: string; period: string }): string =>
+    isSkywardGradeInfoReady({
+      selectors: SKYWARD_SELECTORS_V1,
+      cni: course.cni,
+      courseName: course.name,
+      coursePeriod: course.period,
+    });
+
+  it('is verified for the class the section id names, and not ready for any other', () => {
+    mount({ withSectionId: true, withHeading: true });
+    expect(ask({ cni: '501', name: 'Geometry', period: '1' })).toBe('verified');
+    expect(ask({ cni: '502', name: 'Fitness', period: '2' })).toBe('');
+    // The section id decides even when name and period would match.
+    expect(ask({ cni: '50', name: 'Geometry', period: '1' })).toBe('');
+  });
+
+  it('without a section id, needs the heading to match on period and name', () => {
+    mount({ withSectionId: false, withHeading: true });
+    expect(ask({ cni: '501', name: 'Geometry', period: '1' })).toBe('verified');
+    expect(ask({ cni: '502', name: 'Fitness', period: '2' })).toBe('');
+    // Two classes can share a period (one each semester).
+    expect(ask({ cni: '509', name: 'Health', period: '1' })).toBe('');
+  });
+
+  it('does not read a dialog that names another class', () => {
+    mount({ withSectionId: true, withHeading: true });
+    const read = (cni: string): number =>
+      extractSkywardCourseAssignments({
+        selectors: SKYWARD_SELECTORS_V1,
+        courseName: 'x',
+        coursePeriod: '9',
+        cni,
+      }).length;
+    expect(read('502')).toBe(0);
+    expect(read('501')).toBe(1);
+  });
+
+  it('a verified dialog stays readable after it was closed and marked', () => {
+    mount({ withSectionId: true, withHeading: true });
+    closeSkywardDialogs(SKYWARD_SELECTORS_V1);
+    expect(ask({ cni: '501', name: 'Geometry', period: '1' })).toBe('verified');
   });
 });
 

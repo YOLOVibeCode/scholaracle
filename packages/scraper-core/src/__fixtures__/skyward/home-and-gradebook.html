@@ -98,8 +98,12 @@
         var cni = cell.getAttribute('data-cni');
         setTimeout(function () {
           document.querySelector('#gradeInfoDialog').innerHTML =
+            '<div id="grid_stuGradeInfoGrid_1_' +
+            cni +
+            '_0_0_gridWrap">' +
             '<table><tr><th>Due</th><th>Assignment</th><th>Grade</th><th>Score(%)</th><th>Points Score</th><th>Missing</th></tr>' +
-            (ASSIGN[cni] || '');
+            (ASSIGN[cni] || '') +
+            '</table></div>';
           wrap.style.display = 'block';
         }, 0);
       });

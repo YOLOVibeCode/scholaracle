@@ -8,8 +8,10 @@
 import type { IPageDriver } from '../driver/IPageDriver';
 import type {
   ISkywardFullExtract,
+  ISkywardAssignmentExtract,
   ISkywardCourseExtract,
   ISkywardSelectorsV1,
+  SkywardGradeInfoReady,
 } from '../extractors/skyward/skyward-extractors';
 import {
   extractSkywardStudentName,
@@ -263,9 +265,11 @@ export async function runSkywardRecipe(
     });
   }
 
-  // Per-course assignments: click the course's grade cell, wait for its
-  // #gradeInfoDialog, read it, close it (closing marks it read).
+  // Per-course assignments: click the course's grade cell, wait for the
+  // #gradeInfoDialog that names this course, read it, close it.
   const allAssignments: ISkywardFullExtract['assignments'] = [];
+  /** Lists already filed from dialogs that did not name their course. */
+  const unverifiedLists = new Set<string>();
   await closeDialogsQuietly(driver, selectors);
   for (const course of courses) {
     if (!course._cni) continue;
@@ -277,13 +281,25 @@ export async function runSkywardRecipe(
         periods,
       });
       if (opened === null) continue;
-      if (!(await waitForGradeDialog(driver, selectors))) continue;
+      const ready = await waitForGradeDialog(driver, selectors, course);
+      if (ready === '') continue;
       const assignments = await driver.evaluate(extractSkywardCourseAssignments, {
         selectors,
         courseName: course.name,
         coursePeriod: course.period,
+        cni: course._cni,
       });
-      allAssignments.push(...assignments);
+      if (ready === 'unverified' && assignments.length > 0) {
+        // The dialog did not say whose it is. The same list twice means the
+        // page still showed an earlier course: from here on no list can be
+        // trusted, so stop filing assignments (class grades are unaffected).
+        const list = assignmentListKey(assignments);
+        if (unverifiedLists.has(list)) break;
+        unverifiedLists.add(list);
+      }
+      for (const assignment of assignments) {
+        allAssignments.push({ ...assignment, _cni: course._cni });
+      }
     } catch {
       // continue to next course
     } finally {
@@ -353,16 +369,35 @@ async function navigateSkywardSection(
   }
 }
 
+/**
+ * Waits for the grade dialog of `course`: 'verified' when the dialog names the
+ * course, 'unverified' when it shows new content that names no course, '' when
+ * neither appeared in time (a dialog naming another course never counts).
+ */
 async function waitForGradeDialog(
   driver: IPageDriver,
-  selectors: ISkywardSelectorsV1
-): Promise<boolean> {
+  selectors: ISkywardSelectorsV1,
+  course: ISkywardCourseExtract
+): Promise<SkywardGradeInfoReady> {
   const polls = Math.ceil(GRADE_DIALOG_TIMEOUT_MS / GRADE_DIALOG_POLL_MS);
   for (let i = 0; i <= polls; i++) {
-    if (await driver.evaluate(isSkywardGradeInfoReady, selectors)) return true;
+    const ready = await driver.evaluate(isSkywardGradeInfoReady, {
+      selectors,
+      cni: course._cni,
+      courseName: course.name,
+      coursePeriod: course.period,
+    });
+    if (ready !== '') return ready;
     if (i < polls) await driver.sleep(GRADE_DIALOG_POLL_MS);
   }
-  return false;
+  return '';
+}
+
+/** One dialog's rows as a single string, to tell a repeated list from a new one. */
+function assignmentListKey(rows: readonly ISkywardAssignmentExtract[]): string {
+  return rows
+    .map((r) => [r.dueDate, r.title, r.grade, r.pointsEarned, r.pointsPossible].join('\u001f'))
+    .join('\u001e');
 }
 
 async function closeDialogsQuietly(

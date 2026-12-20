@@ -34,6 +34,8 @@ export interface ISkywardAssignmentExtract {
   readonly pointsPossible: string;
   readonly grade: string;
   readonly status: 'graded' | 'missing' | 'late' | 'unknown';
+  /** Section id of the course whose grade dialog listed this row (set by the recipe). */
+  readonly _cni?: string;
 }
 
 export interface ISkywardMissingAssignment {
@@ -119,9 +121,15 @@ export interface ISkywardCourseAssignmentsOpts {
   readonly selectors: ISkywardSelectorsV1;
   readonly courseName: string;
   readonly coursePeriod: string;
+  /** Section id of the course. When given, a dialog that names another course is not read. */
+  readonly cni?: string;
 }
 
-/** Extracts assignments from the Skyward gradeInfoDialog for a specific course. */
+/**
+ * Extracts assignments from the Skyward gradeInfoDialog for a specific course.
+ * Returns [] when the dialog on the page names a different course (see
+ * isSkywardGradeInfoReady).
+ */
 export function extractSkywardCourseAssignments(opts: ISkywardCourseAssignmentsOpts): Array<{
   title: string;
   course: string;
@@ -133,13 +141,29 @@ export function extractSkywardCourseAssignments(opts: ISkywardCourseAssignmentsO
   grade: string;
   status: 'graded' | 'missing' | 'late' | 'unknown';
 }> {
-  const { selectors, courseName, coursePeriod } = opts;
+  const { selectors, courseName, coursePeriod, cni } = opts;
   const fingerprint = (d: Element): string => {
     const text = (d.textContent ?? '').replace(/\s+/g, ' ').trim();
     return `${text.length}:${text.slice(0, 300)}`;
   };
+  // Same rule as the ready check further down (page functions cannot share helpers).
+  const namesCourse = (d: Element): 'yes' | 'no' | 'unknown' => {
+    const grid = d.querySelector('[id^="grid_stuGradeInfoGrid_"]');
+    if (grid && cni) return grid.id.split('_').includes(cni) ? 'yes' : 'no';
+    const heading = (d.querySelector('.gb_heading')?.textContent ?? '').toLowerCase();
+    const period = /\(\s*period\s*([0-9]+[a-z]?)\s*\)/.exec(heading)?.[1];
+    if (!period || !coursePeriod) return 'unknown';
+    if (period !== coursePeriod.toLowerCase()) return 'no';
+    const letters = (t: string): string => t.toLowerCase().replace(/[^a-z0-9]+/g, '');
+    return letters(heading).includes(letters(courseName)) ? 'yes' : 'no';
+  };
   const dialogs = Array.from(document.querySelectorAll(selectors.grade_info_dialog));
-  const dialog = dialogs.find((d) => d.getAttribute('data-slc-seen') !== fingerprint(d)) ?? null;
+  const dialog =
+    dialogs.find((d) => {
+      const names = namesCourse(d);
+      if (names === 'no') return false;
+      return names === 'yes' || d.getAttribute('data-slc-seen') !== fingerprint(d);
+    }) ?? null;
   if (!dialog) return [];
 
   const results: Array<{
@@ -367,26 +391,67 @@ export function openSkywardGradeInfo(opts: IOpenSkywardGradeInfoOpts): string | 
 }
 
 /**
- * Skyward reuses ONE #gradeInfoDialog element for every course and refills it,
- * so "already read" cannot be a marker on the element. closeSkywardDialogs
- * records a fingerprint of the content it has handed out (data-slc-seen); the
- * dialog is ready again once it shows an assignment table whose fingerprint
- * differs from the recorded one.
+ * Skyward reuses ONE #gradeInfoDialog element for every course and refills it
+ * when the next course's request comes back, so for a moment after a click the
+ * dialog still holds the previous course. Reading it then files that course's
+ * work under the next one, and every later course is off by one as well.
+ *
+ * So the dialog must say whose it is. Family Access names the course twice:
+ *  - the grid id ends in the section id, `grid_stuGradeInfoGrid_<student>_<section>_…`,
+ *    the same id the course's grade cells carry in `data-cni`;
+ *  - the heading reads `COURSE NAME (Period 3) Teacher`.
+ * A dialog that names another course is never ready. Only when a dialog names
+ * no course at all does the older rule apply: it is ready once its content
+ * differs from the content closeSkywardDialogs last recorded (data-slc-seen).
+ *
+ * Returns 'verified' when the dialog names this course, 'unverified' when it
+ * is new content that names no course, and '' when there is nothing to read yet.
+ *
+ * (The id prefix and heading class are written here, not in the selector table:
+ * installed apps reject a v1 table with a key they do not know.)
  */
-export function isSkywardGradeInfoReady(selectors: ISkywardSelectorsV1): boolean {
+export interface ISkywardGradeInfoReadyOpts {
+  readonly selectors: ISkywardSelectorsV1;
+  /** Section id of the course whose grade cell was clicked. */
+  readonly cni?: string;
+  readonly courseName?: string;
+  readonly coursePeriod?: string;
+}
+
+export type SkywardGradeInfoReady = 'verified' | 'unverified' | '';
+
+export function isSkywardGradeInfoReady(opts: ISkywardGradeInfoReadyOpts): SkywardGradeInfoReady {
+  const { selectors, cni } = opts;
+  const courseName = opts.courseName ?? '';
+  const coursePeriod = opts.coursePeriod ?? '';
   const fingerprint = (d: Element): string => {
     const text = (d.textContent ?? '').replace(/\s+/g, ' ').trim();
     return `${text.length}:${text.slice(0, 300)}`;
   };
-  const dialogs = Array.from(document.querySelectorAll(selectors.grade_info_dialog));
-  return dialogs.some((d) => {
+  const namesCourse = (d: Element): 'yes' | 'no' | 'unknown' => {
+    const grid = d.querySelector('[id^="grid_stuGradeInfoGrid_"]');
+    if (grid && cni) return grid.id.split('_').includes(cni) ? 'yes' : 'no';
+    const heading = (d.querySelector('.gb_heading')?.textContent ?? '').toLowerCase();
+    const period = /\(\s*period\s*([0-9]+[a-z]?)\s*\)/.exec(heading)?.[1];
+    if (!period || !coursePeriod) return 'unknown';
+    if (period !== coursePeriod.toLowerCase()) return 'no';
+    const letters = (t: string): string => t.toLowerCase().replace(/[^a-z0-9]+/g, '');
+    return letters(heading).includes(letters(courseName)) ? 'yes' : 'no';
+  };
+  let ready: SkywardGradeInfoReady = '';
+  for (const d of Array.from(document.querySelectorAll(selectors.grade_info_dialog))) {
     const hasTable = Array.from(d.querySelectorAll(selectors.table)).some((t) => {
       const header = t.querySelector(selectors.tr)?.textContent ?? '';
       return header.includes('Assignment') && (header.includes('Due') || header.includes('Score'));
     });
-    if (!hasTable) return false;
-    return d.getAttribute('data-slc-seen') !== fingerprint(d);
-  });
+    if (!hasTable) continue;
+    const names = namesCourse(d);
+    if (names === 'yes') return 'verified';
+    if (names === 'unknown' && d.getAttribute('data-slc-seen') !== fingerprint(d)) {
+      ready = 'unverified';
+    }
+  }
+  return ready;
 }
 
 /**

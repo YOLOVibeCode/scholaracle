@@ -124,6 +124,55 @@ describe('native IDs — Skyward', () => {
 // four-pictures: teacher ops from schedule
 // ---------------------------------------------------------------------------
 
+describe('gradebook rows go to the course whose dialog listed them — Skyward', () => {
+  const course = (name: string, cni: string): ISkywardFullExtract['courses'][number] => ({
+    name,
+    period: '3',
+    _cni: cni,
+    teacher: '',
+    currentGrade: '90',
+    grades: {},
+    time: '',
+  });
+  const row = (
+    title: string,
+    courseName: string,
+    cni?: string
+  ): ISkywardFullExtract['assignments'][number] => ({
+    title,
+    course: courseName,
+    period: '3',
+    category: '',
+    dueDate: '01/12/2026',
+    pointsEarned: '9',
+    pointsPossible: '10',
+    grade: '90',
+    status: 'graded',
+    _cni: cni,
+  });
+  const courseOf = (extract: ISkywardFullExtract, title: string): string | undefined =>
+    transformSkywardExtract(extract, ctx).find(
+      (o) => o.entity === 'assignment' && (o.record as { title?: string }).title === title
+    )?.key.courseExternalId;
+
+  // A fall class and a spring class in the same period: the period alone picks the first.
+  const courses = [course('HEALTH', 'FALL1'), course('ART 1', 'SPR1')];
+
+  it('uses the section id when two courses share a period', () => {
+    const extract = makeExtract({
+      courses,
+      assignments: [row('Food Log', 'HEALTH', 'FALL1'), row('Clay Pot', 'ART 1', 'SPR1')],
+    });
+    expect(courseOf(extract, 'Food Log')).toBe('skyward-course-FALL1');
+    expect(courseOf(extract, 'Clay Pot')).toBe('skyward-course-SPR1');
+  });
+
+  it('without a section id, prefers the course matching both period and name', () => {
+    const extract = makeExtract({ courses, assignments: [row('Clay Pot', 'ART 1')] });
+    expect(courseOf(extract, 'Clay Pot')).toBe('skyward-course-SPR1');
+  });
+});
+
 describe('teacher ops — Skyward', () => {
   it('emits teacher op for each distinct teacher in schedule', () => {
     const extract = makeExtract({
