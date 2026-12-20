@@ -2051,45 +2051,6 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
         }
       }
 
-      // One grade per grading period the school named (the last one seen in each), newest first,
-      // so a closed period's final grade stays visible after the next period starts.
-      const termGradesByCourse = new Map<string, ICourseTermGrade[]>();
-      {
-        const termHistory = await config.database
-          .collection('slc_grade_history')
-          .find({
-            userId: dataUserId,
-            studentExternalId: student.studentId != null ? student.studentId : { $ne: null },
-            termName: { $exists: true },
-          })
-          .sort({ date: 1 })
-          .toArray();
-        const lastByTerm = new Map<string, ICourseTermGrade>();
-        for (const h of termHistory) {
-          const rawId = h['courseExternalId'] as string | undefined;
-          const termName = h['termName'] as string | undefined;
-          const pct = h['percentGrade'];
-          if (!rawId || !termName || typeof pct !== 'number') continue;
-          const id = extIdToMergedId.get(rawId) ?? rawId;
-          lastByTerm.set(`${id}\u0000${termName}`, {
-            termName,
-            ...(typeof h['termStart'] === 'string' ? { termStart: h['termStart'] } : {}),
-            ...(typeof h['termEnd'] === 'string' ? { termEnd: h['termEnd'] } : {}),
-            percentGrade: pct,
-            asOfDate: (h['date'] as string) ?? '',
-          });
-        }
-        for (const [key, grade] of lastByTerm) {
-          const id = key.split('\u0000')[0]!;
-          const list = termGradesByCourse.get(id) ?? [];
-          list.push(grade);
-          termGradesByCourse.set(id, list);
-        }
-        for (const list of termGradesByCourse.values()) {
-          list.sort((a, b) => (b.termStart ?? b.asOfDate).localeCompare(a.termStart ?? a.asOfDate));
-        }
-      }
-
       for (const [courseExternalId, data] of courseData) {
         const totalAssignments = data.assignments.filter((a) => !a.fromEarlierTerm).length;
         // Prefer SIS grade snapshot (Skyward/Aeries), then LMS snapshot, then computed
