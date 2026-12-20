@@ -16,6 +16,7 @@ const ALL_ALERT_TYPES: AlertType[] = [
   AlertType.POSITIVE,
   AlertType.RECOMMENDATION,
   AlertType.STUDENT_NEEDS_HELP,
+  AlertType.TERM_SUMMARY,
 ];
 
 describe('EmailNotificationAgent', () => {

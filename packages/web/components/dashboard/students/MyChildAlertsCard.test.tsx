@@ -257,6 +257,7 @@ describe('MyChildAlertsCard', () => {
             'workload',
             'recommendation',
             'student_needs_help',
+            'term_summary',
           ],
         })
       )
@@ -320,7 +321,7 @@ describe('MyChildAlertsCard', () => {
       expect(within(panel).getByTestId('family-alerts-texts-settings')).toBeInTheDocument();
     });
 
-    it('with no number in Settings, an opt-in from the inviter\'s link still lets Text be ticked', async () => {
+    it("with no number in Settings, an opt-in from the inviter's link still lets Text be ticked", async () => {
       settings.load.mockResolvedValue(account(false));
       const panel = await openAs('member', [OWNER, { ...DANA, smsStatus: 'opted_in' }]);
 

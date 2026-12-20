@@ -16,6 +16,7 @@ import {
   PositiveTemplate,
   RecommendationTemplate,
   StudentNeedsHelpTemplate,
+  TermSummaryTemplate,
   type ITemplateResult,
   type ITemplateAction,
 } from './templates';
@@ -35,6 +36,7 @@ export class ParentNotificationGenerator implements INotificationGenerator {
     | PositiveTemplate
     | RecommendationTemplate
     | StudentNeedsHelpTemplate
+    | TermSummaryTemplate
   >;
 
   constructor() {
@@ -47,6 +49,7 @@ export class ParentNotificationGenerator implements INotificationGenerator {
       [AlertType.POSITIVE]: new PositiveTemplate(),
       [AlertType.RECOMMENDATION]: new RecommendationTemplate(),
       [AlertType.STUDENT_NEEDS_HELP]: new StudentNeedsHelpTemplate(),
+      [AlertType.TERM_SUMMARY]: new TermSummaryTemplate(),
     };
   }
 

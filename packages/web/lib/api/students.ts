@@ -27,7 +27,23 @@ export interface IStudentSchoolMessagesResponse {
   readonly messages: readonly ISchoolMessage[];
 }
 
+export type TermSummaryTextStyle = 'movers' | 'all';
+
+export interface ITermSummaryView {
+  readonly enabled: boolean;
+  readonly textStyle: TermSummaryTextStyle;
+}
+
+export interface ITermSummaryPreviewMessage {
+  readonly kind: 'closed' | 'marks';
+  readonly text: string;
+  readonly emailSubject: string;
+  readonly emailBody: string;
+}
+
 export interface IStudent {
+  /** End-of-term summaries for this child (on unless turned off). */
+  readonly termSummary?: ITermSummaryView;
   readonly id: string;
   readonly userId: string;
   readonly name: string;
@@ -431,6 +447,25 @@ export const studentsApi = {
   /**
    * Get student by ID.
    */
+  async setTermSummary(
+    id: string,
+    patch: { enabled?: boolean; textStyle?: TermSummaryTextStyle | null }
+  ): Promise<ITermSummaryView> {
+    const res = await apiClient.put<{ termSummary: ITermSummaryView }>(
+      `/students/${id}/term-summary`,
+      patch
+    );
+    return res.termSummary;
+  },
+
+  /** What the next end-of-term messages would say. Sends nothing. */
+  async previewTermSummary(id: string): Promise<readonly ITermSummaryPreviewMessage[]> {
+    const res = await apiClient.get<{ messages: readonly ITermSummaryPreviewMessage[] }>(
+      `/students/${id}/term-summary/preview`
+    );
+    return res?.messages ?? [];
+  },
+
   async getById(id: string): Promise<IStudent | null> {
     return await apiClient.get<IStudent>(`/students/${id}`);
   },

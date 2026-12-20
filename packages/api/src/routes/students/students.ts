@@ -35,6 +35,8 @@ import {
   resolveStudentTimeZone,
   slcQueryForChild,
   slcRowsOfChildren,
+  buildAlertSmsBody,
+  TermSummaryTemplate,
 } from '@scholaracle/agents';
 import {
   AuthenticationError,
@@ -55,6 +57,10 @@ import {
   type IStudentGradesResponse,
   type ICourseTermGrade,
   type ICoursePeriodGrade,
+  type ITermSummarySettings,
+  type TermSummaryTextStyle,
+  TERM_SUMMARY_TEXT_STYLES,
+  AlertType,
   PARENTSQUARE_HOUSEHOLD_EXTERNAL_ID,
   type ISchoolMessageAttachment,
   type IStudentSchoolMessagesResponse,
@@ -66,6 +72,7 @@ import {
   uniqueSourceDisplayNames,
 } from '@scholaracle/contracts';
 import { isThinGrade } from './thinGrade';
+import { dueTermSummaries } from '../ingest/v1/termSummaries';
 import type { IAuthenticatedRequest } from '../../middleware/auth';
 import { asyncHandler } from '../../middleware/asyncHandler';
 import { studentPlanLimitRefusal } from '../../services/billing/studentPlanLimit';
@@ -271,6 +278,17 @@ function toStudentListItem(
     ...(inviterId
       ? { invitedBy: { userId: inviterId, ...(inviterName ? { name: inviterName } : {}) } }
       : {}),
+  };
+}
+
+/** Term summaries as delivery reads them: on unless turned off, text lists movers unless `all`. */
+function effectiveTermSummary(settings: ITermSummarySettings | undefined): {
+  enabled: boolean;
+  textStyle: TermSummaryTextStyle;
+} {
+  return {
+    enabled: settings?.enabled !== false,
+    textStyle: settings?.textStyle === 'all' ? 'all' : 'movers',
   };
 }
 
@@ -1326,6 +1344,98 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
         dataSources: student.dataSources,
         alertPreferences: student.alertPreferences,
         alertEmail: student.alertEmail,
+        termSummary: effectiveTermSummary(student.termSummary),
+      });
+    })
+  );
+
+  /**
+   * PUT /api/students/:id/term-summary
+   * End-of-term summaries for this child: on (default) or off, and how much the text lists
+   * (`movers`: only classes that moved 10 points or more, the default; `all`: every class).
+   * Owner or admin. `textStyle: null` returns to the default.
+   */
+  router.put(
+    '/:id/term-summary',
+    asyncHandler(async (req: Request, res: Response) => {
+      const userId = getUserId(req);
+      if (!userId) throw new AuthenticationError('Unauthorized');
+      const student = await studentRepository.findById(req.params['id'] ?? '');
+      if (!student || !student.hasAccess(userId)) throw new NotFoundError('Student not found');
+      if (!student.canAdmin(userId)) {
+        throw new ForbiddenError('Only account owner or admin can change term summaries');
+      }
+      const body = req.body as { enabled?: unknown; textStyle?: unknown };
+      if (body.enabled !== undefined && typeof body.enabled !== 'boolean') {
+        throw new ValidationError('enabled must be a boolean');
+      }
+      if (
+        body.textStyle !== undefined &&
+        body.textStyle !== null &&
+        !TERM_SUMMARY_TEXT_STYLES.includes(body.textStyle as TermSummaryTextStyle)
+      ) {
+        throw new ValidationError('textStyle must be "movers", "all" or null');
+      }
+      const before = student.termSummary ?? {};
+      const next: ITermSummarySettings = {
+        ...(typeof body.enabled === 'boolean'
+          ? { enabled: body.enabled }
+          : before.enabled !== undefined
+            ? { enabled: before.enabled }
+            : {}),
+        ...(body.textStyle === undefined
+          ? before.textStyle !== undefined
+            ? { textStyle: before.textStyle }
+            : {}
+          : body.textStyle === null
+            ? {}
+            : { textStyle: body.textStyle as TermSummaryTextStyle }),
+      };
+      await studentRepository.update(student._id!, { termSummary: next });
+      res.status(200).json({ success: true, termSummary: effectiveTermSummary(next) });
+    })
+  );
+
+  /**
+   * GET /api/students/:id/term-summary/preview
+   * What the next end-of-term messages would say, as the text and the email, built from the
+   * data now. Sends nothing and marks nothing as told.
+   */
+  router.get(
+    '/:id/term-summary/preview',
+    asyncHandler(async (req: Request, res: Response) => {
+      const userId = getUserId(req);
+      if (!userId) throw new AuthenticationError('Unauthorized');
+      const student = await studentRepository.findById(req.params['id'] ?? '');
+      if (!student || !student.hasAccess(userId)) throw new NotFoundError('Student not found');
+      if (!student.canAdmin(userId)) {
+        throw new ForbiddenError('Only account owner or admin can preview term summaries');
+      }
+      const webOrigin = config.baseUrl ?? 'https://scholarmancy.com';
+      const due = await dueTermSummaries({
+        database: config.database,
+        userId: student.dataUserId(),
+        student,
+        now: new Date(),
+        webOrigin,
+        isTold: () => Promise.resolve(false),
+      });
+      const messages = due.map(({ data }) => {
+        const email = new TermSummaryTemplate().generate({ relatedData: data } as never);
+        return {
+          kind: data.kind,
+          text: buildAlertSmsBody(
+            { triggerType: AlertType.TERM_SUMMARY, triggerData: data, subject: data.textHeadline },
+            webOrigin
+          ),
+          emailSubject: email.subject,
+          emailBody: email.body,
+        };
+      });
+      res.status(200).json({
+        termSummary: effectiveTermSummary(student.termSummary),
+        sends: false,
+        messages,
       });
     })
   );

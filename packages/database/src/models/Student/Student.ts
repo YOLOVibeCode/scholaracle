@@ -1,5 +1,9 @@
 import type { ObjectId } from 'mongodb';
-import type { IStudentAlertPreferences, ISourceIngestLastCounts } from '@scholaracle/contracts';
+import type {
+  IStudentAlertPreferences,
+  ISourceIngestLastCounts,
+  ITermSummarySettings,
+} from '@scholaracle/contracts';
 
 export interface IDataSourceCredentials {
   readonly encrypted: string;
@@ -381,6 +385,8 @@ export interface IStudentData {
   readonly sharedWith?: readonly ISharedParent[];
   /** Owner's per-student alert preferences (opt-out, channels). */
   readonly ownerAlertPrefs?: IOwnerAlertPrefs;
+  /** End-of-term summaries for this child (on unless `enabled` is false). */
+  readonly termSummary?: ITermSummarySettings;
   /** Optional email where the student receives alert notifications (same content as parents). */
   readonly alertEmail?: string;
   /** Student-facing login for this profile. Absent until a parent provisions one. */
@@ -403,6 +409,7 @@ export class Student {
   public readonly alertPreferences?: IStudentAlertPreferences;
   public readonly sharedWith: readonly ISharedParent[];
   public readonly ownerAlertPrefs?: IOwnerAlertPrefs;
+  public readonly termSummary?: ITermSummarySettings;
   /** Email where the student receives alert notifications (same content as parents). */
   public readonly alertEmail?: string;
   public readonly studentLogin?: IStudentLogin;
@@ -420,6 +427,7 @@ export class Student {
     this.alertPreferences = data.alertPreferences;
     this.sharedWith = data.sharedWith ?? [];
     this.ownerAlertPrefs = data.ownerAlertPrefs;
+    this.termSummary = data.termSummary;
     this.alertEmail = data.alertEmail;
     this.studentLogin = data.studentLogin
       ? {

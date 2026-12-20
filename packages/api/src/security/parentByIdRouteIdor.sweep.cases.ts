@@ -380,6 +380,17 @@ export function buildSweepRows(i: ISweepIds): ISweepRow[] {
       template: '/api/students/:id/send-digest',
       body: postDigest,
     },
+    {
+      method: 'put',
+      path: `/api/students/${s}/term-summary`,
+      template: '/api/students/:id/term-summary',
+      body: { enabled: true },
+    },
+    {
+      method: 'get',
+      path: `/api/students/${s}/term-summary/preview`,
+      template: '/api/students/:id/term-summary/preview',
+    },
     { method: 'get', path: `/api/students/${s}/login`, template: '/api/students/:id/login' },
     {
       method: 'post',

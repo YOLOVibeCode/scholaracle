@@ -18,6 +18,9 @@ import {
   StudentNeedsHelpTemplate,
   ITemplateResult,
 } from '../../generators/StudentNotificationGenerator/templates';
+// Grades for a closed period go to the adults only (alert-audience); the student agent holds the
+// parent template so every alert type has one, and never receives this type.
+import { TermSummaryTemplate } from '../../generators/ParentNotificationGenerator/templates';
 
 /**
  * Email-only notification agent. Handles every alert type using student templates; forces EMAIL channel.
@@ -33,6 +36,7 @@ export class EmailNotificationAgent extends BaseNotificationAgent {
     | PositiveTemplate
     | RecommendationTemplate
     | StudentNeedsHelpTemplate
+    | TermSummaryTemplate
   >;
 
   constructor() {
@@ -46,6 +50,7 @@ export class EmailNotificationAgent extends BaseNotificationAgent {
         AlertType.POSITIVE,
         AlertType.RECOMMENDATION,
         AlertType.STUDENT_NEEDS_HELP,
+        AlertType.TERM_SUMMARY,
       ],
       AgentType.STUDENT
     );
@@ -58,6 +63,7 @@ export class EmailNotificationAgent extends BaseNotificationAgent {
       [AlertType.POSITIVE]: new PositiveTemplate(),
       [AlertType.RECOMMENDATION]: new RecommendationTemplate(),
       [AlertType.STUDENT_NEEDS_HELP]: new StudentNeedsHelpTemplate(),
+      [AlertType.TERM_SUMMARY]: new TermSummaryTemplate(),
     };
   }
 
