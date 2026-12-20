@@ -26,6 +26,7 @@ import {
   sectionKindFor,
   type ICourseDetailSection,
 } from '../grades/gradeBreakdown';
+import { earlierTermsLine } from '../grades/earlierTerms';
 import { SyncChangeMark } from '../components/SyncChangeMark';
 
 interface ICourseDetailScreenProps {
@@ -86,6 +87,7 @@ export function CourseDetailScreen({
   const rollup = buildCategoryRollup(course.assignments);
   const isRiskVisible =
     course.riskLevel === 'medium' || course.riskLevel === 'high' || course.riskLevel === 'critical';
+  const earlierLine = earlierTermsLine(course);
   const heroValue =
     course.letterGrade ??
     (course.officialGrade != null ? `${course.officialGrade.toFixed(1)}%` : 'N/A');
@@ -113,6 +115,11 @@ export function CourseDetailScreen({
               <Text style={styles.heroSub}>
                 {`${course.gradedAssignments}/${course.totalAssignments} graded · ${course.missingAssignments} missing · ${course.lateAssignments} late`}
               </Text>
+              {earlierLine !== null && (
+                <Text style={styles.heroSub} testID="text-earlier-terms">
+                  {earlierLine}
+                </Text>
+              )}
               {isRiskVisible && (
                 <Text
                   style={[

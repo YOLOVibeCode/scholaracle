@@ -48,6 +48,14 @@ export function CourseGradeCard({ studentId, course }: CourseGradeCardProps) {
           </div>
         ) : null}
       </div>
+      {(course.termGrades?.length ?? 0) > 1 && (
+        <p className="mt-2 text-xs text-muted-foreground" data-testid="course-grade-earlier-terms">
+          {`Earlier: ${(course.termGrades ?? [])
+            .slice(1)
+            .map((t) => `${t.termName} ${Math.round(t.percentGrade)}%`)
+            .join(' · ')}`}
+        </p>
+      )}
       {course.riskExplanation && (
         <p className="mt-2 line-clamp-2 text-xs text-muted-foreground">{course.riskExplanation}</p>
       )}
