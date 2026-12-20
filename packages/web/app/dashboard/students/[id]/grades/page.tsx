@@ -174,7 +174,7 @@ export default function StudentGradesPage() {
                 {selectedCourse.courseName} — Assignments
               </h2>
               <AssignmentTable
-                assignments={selectedCourse.assignments}
+                assignments={selectedCourse.assignments.filter((a) => a.fromEarlierTerm !== true)}
                 courseName={selectedCourse.courseName}
                 onAssignmentClick={(a) => {
                   setDrawerAssignment(a);
@@ -183,6 +183,22 @@ export default function StudentGradesPage() {
                 }}
               />
             </div>
+            {selectedCourse.assignments.some((a) => a.fromEarlierTerm === true) && (
+              <div data-testid="earlier-term-assignments">
+                <h2 className="mb-2 text-lg font-semibold">
+                  {selectedCourse.courseName} — Last term
+                </h2>
+                <AssignmentTable
+                  assignments={selectedCourse.assignments.filter((a) => a.fromEarlierTerm === true)}
+                  courseName={selectedCourse.courseName}
+                  onAssignmentClick={(a) => {
+                    setDrawerAssignment(a);
+                    setDrawerCourse(selectedCourse);
+                    setDrawerOpen(true);
+                  }}
+                />
+              </div>
+            )}
             <AssignmentDetailDrawer
               open={drawerOpen}
               onOpenChange={setDrawerOpen}

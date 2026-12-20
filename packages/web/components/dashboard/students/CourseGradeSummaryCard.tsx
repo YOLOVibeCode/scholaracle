@@ -75,7 +75,7 @@ export function CourseGradeSummaryCard({ course, studentId }: CourseGradeSummary
       : course.recentTrend === 'declining'
         ? 'Declining'
         : 'Stable';
-  const factors = sortByImpact(course.assignments);
+  const factors = sortByImpact(course.assignments.filter((a) => a.fromEarlierTerm !== true));
   const numeric = courseNumericGrade(course);
   const primary = formatCourseGradePrimary(course, 'letter');
   const secondary = formatCourseGradeSecondary(course, 'letter');

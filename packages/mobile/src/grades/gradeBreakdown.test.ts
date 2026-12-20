@@ -262,6 +262,23 @@ describe('sectionKindFor', () => {
 });
 
 describe('buildCourseDetailSections', () => {
+  it('puts work from the grading period before the running one last, whatever its status', () => {
+    const course = makeCourse({
+      assignments: [
+        makeAssignment({ externalId: 'g-1', status: 'graded' }),
+        makeAssignment({ externalId: 'old-m', status: 'missing', fromEarlierTerm: true }),
+        makeAssignment({ externalId: 'old-g', status: 'graded', fromEarlierTerm: true }),
+      ],
+    });
+
+    const sections = buildCourseDetailSections(course);
+
+    expect(sections.map((s) => [s.kind, s.title, s.data.map((a) => a.externalId).sort()])).toEqual([
+      ['graded', 'What makes up this grade', ['g-1']],
+      ['earlier', 'Last term', ['old-g', 'old-m']],
+    ]);
+  });
+
   it('should return [] for a course with no assignments (snapshot-only grade)', () => {
     expect(buildCourseDetailSections(makeCourse())).toEqual([]);
   });

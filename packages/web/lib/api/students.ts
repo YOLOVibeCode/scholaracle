@@ -91,6 +91,8 @@ export interface IRubricScore {
 
 /** `ISyncChangeMark`: the latest sync of this row's source changed it ("New", "Now missing"…). */
 export interface ICourseAssignment extends ISyncChangeMark {
+  /** Due before the grading period now running began: not counted in its totals. */
+  readonly fromEarlierTerm?: boolean;
   readonly externalId: string;
   readonly title: string;
   readonly dueAt?: string;
