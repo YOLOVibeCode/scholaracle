@@ -207,6 +207,7 @@ export function transformSkywardExtract(
             parseLetterGrade(gradeVal) ||
             (gradeVal && !/^\d+(\.\d+)?$/.test(gradeVal) ? gradeVal : undefined),
           sourceType: 'sis' as const,
+          ...skywardPeriodGrades(course.grades),
           ...(termRow
             ? {
                 termName: termRow.termLabel || undefined,
@@ -382,4 +383,18 @@ export function transformSkywardExtract(
   }
 
   return ops;
+}
+
+/**
+ * Semester, exam and final columns the page shows next to the nine-weeks grades (SM1, EX1, FIN …),
+ * as `periodGrades: { SM1: '87', … }`. Empty when the page showed none.
+ */
+export function skywardPeriodGrades(grades: Readonly<Record<string, string>>): {
+  periodGrades?: Record<string, string>;
+} {
+  const out: Record<string, string> = {};
+  for (const [label, value] of Object.entries(grades)) {
+    if (/^(SM\d|EX\d|FIN)/i.test(label) && value && value !== 'X') out[label] = value;
+  }
+  return Object.keys(out).length > 0 ? { periodGrades: out } : {};
 }

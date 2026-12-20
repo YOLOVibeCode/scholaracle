@@ -15,6 +15,13 @@ export interface CourseGradeCardProps {
   course: ICourseGrade;
 }
 
+/** The school's code in words: SM1 → "Semester 1", EX2 → "Exam 2", FIN → "Final". */
+function periodGradeLabel(code: string): string {
+  const m = /^(SM|EX)(\d)$/i.exec(code);
+  if (m) return `${m[1]!.toUpperCase() === 'SM' ? 'Semester' : 'Exam'} ${m[2]}`;
+  return /^FIN/i.test(code) ? 'Final' : code;
+}
+
 export function CourseGradeCard({ studentId, course }: CourseGradeCardProps) {
   const isAtRisk = ['medium', 'high', 'critical'].includes(course.riskLevel);
   const numeric = courseNumericGrade(course);
@@ -54,6 +61,13 @@ export function CourseGradeCard({ studentId, course }: CourseGradeCardProps) {
             .slice(1)
             .map((t) => `${t.termName} ${Math.round(t.percentGrade)}%`)
             .join(' · ')}`}
+        </p>
+      )}
+      {(course.periodGrades?.length ?? 0) > 0 && (
+        <p className="mt-1 text-xs text-muted-foreground" data-testid="course-grade-period-grades">
+          {(course.periodGrades ?? [])
+            .map((m) => `${periodGradeLabel(m.label)} ${m.value}`)
+            .join(' · ')}
         </p>
       )}
       {course.riskExplanation && (

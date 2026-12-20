@@ -71,6 +71,12 @@ export interface ICourseTermGrade {
   readonly asOfDate: string;
 }
 
+/** A semester, exam or final mark the school posted (label as the school words it, e.g. `SM1`). */
+export interface ICoursePeriodGrade {
+  readonly label: string;
+  readonly value: string;
+}
+
 export interface ICourseGrade extends ICourseGradeChangeMark {
   readonly courseExternalId: string;
   readonly courseName: string;
@@ -84,6 +90,8 @@ export interface ICourseGrade extends ICourseGradeChangeMark {
   };
   /** One grade per grading period the school named, newest first (Skyward). */
   readonly termGrades?: readonly ICourseTermGrade[];
+  /** Semester, exam and final marks, when the school has posted any. */
+  readonly periodGrades?: readonly ICoursePeriodGrade[];
   readonly totalAssignments: number;
   readonly gradedAssignments: number;
   readonly missingAssignments: number;

@@ -431,4 +431,22 @@ describe('grading period on the grade record — Skyward', () => {
     expect(ops.some((o) => o.entity === 'academicTerm')).toBe(false);
     expect(ops.some((o) => o.key.termExternalId)).toBe(false);
   });
+  it('carries the semester, exam and final marks the page showed, and not the nine-weeks ones', () => {
+    const record = gradeRecord(
+      makeExtract({
+        courses: [
+          { ...course, grades: { '1ST': '80', '2ND': '65', SM1: '72', EX1: '90', FIN: 'X' } },
+        ],
+        assignments: [row({})],
+      })
+    );
+    expect(record['periodGrades']).toEqual({ SM1: '72', EX1: '90' });
+  });
+
+  it('leaves periodGrades out when the page showed none', () => {
+    const record = gradeRecord(
+      makeExtract({ courses: [{ ...course, grades: { '2ND': '65' } }], assignments: [row({})] })
+    );
+    expect(record).not.toHaveProperty('periodGrades');
+  });
 });

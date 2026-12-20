@@ -220,4 +220,70 @@ describe('one grade per grading period', () => {
     const byTitle = Object.fromEntries(math.assignments.map((a) => [a.title, a.fromEarlierTerm]));
     expect(byTitle).toEqual({ Quiz: true, Test: undefined });
   });
+  it('returns the latest semester, exam and final marks the school posted', async () => {
+    const withMarks = (marks: Record<string, string>): unknown => {
+      const op = courseGrade(88, '2027-02-02', third) as { record: Record<string, unknown> };
+      return { ...op, record: { ...op.record, periodGrades: marks } };
+    };
+    await sync([course, work, withMarks({ SM1: '70' })]);
+    await sync([course, work, withMarks({ SM1: '72', EX1: '90', toolonglabel1: '1' })]);
+    const g = await grades();
+    expect(g.courseGrades[0]?.periodGrades).toEqual([
+      { label: 'SM1', value: '72' },
+      { label: 'EX1', value: '90' },
+    ]);
+  });
+  describe('low-grade alerts wait for enough graded work in the period', () => {
+    const sciCourse = {
+      op: 'upsert',
+      entity: 'course',
+      key: key('sci'),
+      observedAt: new Date().toISOString(),
+      record: { title: 'Science' },
+    };
+    const sciGrade = {
+      op: 'upsert',
+      entity: 'gradeSnapshot',
+      key: key('skyward-grade-sci', { courseExternalId: 'sci' }),
+      observedAt: new Date().toISOString(),
+      record: { courseExternalId: 'sci', percentGrade: 60, asOfDate: '2026-12-10', ...second },
+    };
+    const gradedWork = (n: number): unknown => ({
+      op: 'upsert',
+      entity: 'assignment',
+      key: key(`skyward-assign-sci-${n}`, { courseExternalId: 'sci' }),
+      observedAt: new Date().toISOString(),
+      record: {
+        title: `Lab ${n}`,
+        dueAt: `2026-11-0${n}T17:59:00Z`,
+        status: 'graded',
+        pointsEarned: 5,
+        pointsPossible: 10,
+      },
+    });
+
+    async function alertTypesFor(): Promise<string[]> {
+      await database.collection('email_digest_pending').deleteMany({});
+      await request(app)
+        .post(`/api/students/${studentId}/send-digest`)
+        .set('Authorization', `Bearer ${parentToken}`)
+        .send({ send: false })
+        .expect(200);
+      const rows = await database
+        .collection('email_digest_pending')
+        .find({ body: /Science/ })
+        .toArray();
+      return rows.map((r) => r['alertType'] as string);
+    }
+
+    it('says nothing about a low grade built on one or two scores', async () => {
+      await sync([sciCourse, sciGrade, gradedWork(1), gradedWork(2)]);
+      expect(await alertTypesFor()).not.toContain('failing_grade');
+    });
+
+    it('alerts once three scores in the period are graded', async () => {
+      await sync([sciCourse, sciGrade, gradedWork(1), gradedWork(2), gradedWork(3)]);
+      expect(await alertTypesFor()).toContain('failing_grade');
+    });
+  });
 });
