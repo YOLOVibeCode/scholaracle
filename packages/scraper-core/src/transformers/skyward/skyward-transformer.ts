@@ -6,8 +6,10 @@ import type {
 import { parseTutorialWindow } from '../parseTutorialWindow';
 
 // ---------------------------------------------------------------------------
-// Skyward exposes no grading-period dates on the gradebook page, so no academicTerm
-// ops are emitted and nothing carries a termExternalId. (A hard-coded district
+// Skyward's gradebook page lists no grading-period dates, so no academicTerm ops are emitted
+// and nothing carries a termExternalId (that would change every row's identity). The class
+// pop-up does name its period and dates; they ride on the gradeSnapshot record as
+// termName / termStart / termEnd. (A hard-coded district
 // calendar used to live here; it went stale after one school year and hid courses.)
 
 /** Returns term externalId for the grading period that contains the given date (YYYY-MM-DD). */
@@ -181,6 +183,13 @@ export function transformSkywardExtract(
     // Grade snapshot per course (using grades Record / currentGrade)
     if (course.currentGrade || Object.keys(course.grades).length > 0) {
       const gradeVal = course.currentGrade || Object.values(course.grades).pop();
+      // The grading period the class pop-up was about (name and dates as the page words them).
+      const termRow = extract.assignments.find(
+        (a) =>
+          a.termStart &&
+          a.termEnd &&
+          (course._cni ? a._cni === course._cni : a.period === course.period)
+      );
       ops.push({
         op: 'upsert',
         entity: 'gradeSnapshot',
@@ -198,6 +207,13 @@ export function transformSkywardExtract(
             parseLetterGrade(gradeVal) ||
             (gradeVal && !/^\d+(\.\d+)?$/.test(gradeVal) ? gradeVal : undefined),
           sourceType: 'sis' as const,
+          ...(termRow
+            ? {
+                termName: termRow.termLabel || undefined,
+                termStart: termRow.termStart,
+                termEnd: termRow.termEnd,
+              }
+            : {}),
         },
       });
     }
