@@ -42,4 +42,24 @@ describe('CourseGradeSummaryCard', () => {
     expect(screen.getByTestId('course-letter-grade')).toHaveTextContent('—');
     expect(screen.getByTestId('course-grade-summary-card')).not.toHaveTextContent('undefined');
   });
+  it('leaves last term\'s work out of "why this grade"', () => {
+    const work = (title: string, fromEarlierTerm?: boolean): ICourseGrade['assignments'][number] =>
+      ({
+        externalId: title,
+        title,
+        status: 'graded',
+        pointsEarned: 1,
+        pointsPossible: 10,
+        ...(fromEarlierTerm ? { fromEarlierTerm } : {}),
+      }) as ICourseGrade['assignments'][number];
+    render(
+      <CourseGradeSummaryCard
+        course={course({ assignments: [work('Now Quiz'), work('Old Quiz', true)] })}
+        studentId="s-1"
+      />
+    );
+    const why = screen.getByTestId('why-this-grade');
+    expect(why).toHaveTextContent('Now Quiz');
+    expect(why).not.toHaveTextContent('Old Quiz');
+  });
 });

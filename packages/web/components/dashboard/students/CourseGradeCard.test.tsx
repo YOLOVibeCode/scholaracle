@@ -122,4 +122,26 @@ describe('CourseGradeCard', () => {
     );
     expect(screen.queryByTestId('course-grade-earlier-terms')).toBeNull();
   });
+  it('shows the semester, exam and final marks in words', () => {
+    render(
+      <CourseGradeCard
+        studentId="s-1"
+        course={course({
+          periodGrades: [
+            { label: 'SM1', value: '72' },
+            { label: 'EX1', value: '90' },
+            { label: 'FIN', value: '75' },
+          ],
+        })}
+      />
+    );
+    expect(screen.getByTestId('course-grade-period-grades')).toHaveTextContent(
+      'Semester 1 72 · Exam 1 90 · Final 75'
+    );
+  });
+
+  it('shows nothing when the school has posted no such marks', () => {
+    render(<CourseGradeCard studentId="s-1" course={course({})} />);
+    expect(screen.queryByTestId('course-grade-period-grades')).toBeNull();
+  });
 });

@@ -1021,6 +1021,20 @@ function historyTermFields(rec: Record<string, unknown> | undefined): {
   };
 }
 
+/** Semester / exam / final marks a grade snapshot carries (`periodGrades`), cleaned and capped. */
+function historyPeriodGrades(rec: Record<string, unknown> | undefined): {
+  periodGrades?: Record<string, string>;
+} {
+  const raw = rec?.['periodGrades'];
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: Record<string, string> = {};
+  for (const [label, value] of Object.entries(raw as Record<string, unknown>).slice(0, 8)) {
+    if (typeof value !== 'string' || value.trim() === '' || label.length > 8) continue;
+    out[label] = value.trim().slice(0, 12);
+  }
+  return Object.keys(out).length > 0 ? { periodGrades: out } : {};
+}
+
 async function applyOps(params: {
   readonly database: Db;
   readonly userId: string;
@@ -1313,6 +1327,7 @@ async function applyOps(params: {
                 letterGrade: (rec?.['letterGrade'] as string) || undefined,
                 sourceType: (rec?.['sourceType'] as string) || undefined,
                 ...historyTermFields(rec),
+                ...historyPeriodGrades(rec),
                 observedAt: new Date(op.observedAt),
                 updatedAt: new Date(),
               },
