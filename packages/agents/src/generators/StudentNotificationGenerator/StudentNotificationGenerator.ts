@@ -18,6 +18,9 @@ import {
   StudentNeedsHelpTemplate,
   ITemplateResult,
 } from './templates';
+// Grades go to the adults only (alert-audience); the student side holds the parent template so
+// every alert type has one, and is never sent this type.
+import { TermSummaryTemplate } from '../ParentNotificationGenerator/templates';
 
 /**
  * Generates student-facing notifications from alerts.
@@ -34,6 +37,7 @@ export class StudentNotificationGenerator implements INotificationGenerator {
     | PositiveTemplate
     | RecommendationTemplate
     | StudentNeedsHelpTemplate
+    | TermSummaryTemplate
   >;
 
   constructor() {
@@ -46,6 +50,7 @@ export class StudentNotificationGenerator implements INotificationGenerator {
       [AlertType.POSITIVE]: new PositiveTemplate(),
       [AlertType.RECOMMENDATION]: new RecommendationTemplate(),
       [AlertType.STUDENT_NEEDS_HELP]: new StudentNeedsHelpTemplate(),
+      [AlertType.TERM_SUMMARY]: new TermSummaryTemplate(),
     };
   }
 

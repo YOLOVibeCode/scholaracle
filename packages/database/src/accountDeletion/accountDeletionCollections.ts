@@ -29,6 +29,7 @@ export const USER_SCOPED_DELETION_TARGETS: readonly UserScopedDeletionTarget[] =
   { name: 'slc_academic_terms' },
   { name: 'slc_grade_history' },
   { name: 'slc_grade_history_archive' },
+  { name: 'slc_term_summary_sent' },
   { name: 'slc_assets' },
   { name: 'slc_assignment_comments' },
   { name: 'slc_event_series' },

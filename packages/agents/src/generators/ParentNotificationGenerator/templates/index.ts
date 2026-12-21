@@ -10,3 +10,4 @@ export type {
   ITemplateResult,
   ITemplateAction,
 } from '../../StudentNotificationGenerator/templates';
+export { TermSummaryTemplate } from './TermSummaryTemplate';

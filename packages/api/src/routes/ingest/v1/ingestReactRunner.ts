@@ -9,6 +9,7 @@ import {
 } from '@scholaracle/agents';
 import type { IAssetStore } from '../../../services/assets/IAssetStore';
 import { logger } from '../../../logger';
+import { queueTermSummaries } from './termSummaries';
 import {
   alertBaselineFromBatch,
   generateAlertsFromIngestedAssignments,
@@ -54,7 +55,6 @@ export interface IIngestReactDeps {
   /** Tells a student about new missing work. Tests replace it; the default is the real sink. */
   readonly tellStudent?: (studentId: string) => Promise<unknown>;
 }
-
 function defaultWebOrigin(): string {
   return (
     process.env['BASE_URL'] ||
@@ -111,6 +111,19 @@ export async function processIngestReactJob(job: IJob, deps: IIngestReactDeps): 
     baselines,
     now,
   });
+  // A grading period that has closed, and newly posted semester / exam / final marks, are told
+  // to each child's adults once. A failure here never stops the rest of the react.
+  try {
+    await queueTermSummaries({
+      database: deps.database,
+      userId,
+      queue: deps.queue,
+      now,
+      webOrigin: deps.webOrigin ?? defaultWebOrigin(),
+    });
+  } catch (err: unknown) {
+    logger.warn({ err, job: 'ingest-react', jobId: job._id.toString() }, 'term summaries failed');
+  }
   // A child with a student login hears about new missing work right after the sync (once per
   // sync per child). The adults hear in the daily summary, or at once when it is serious (the
   // escalation rule, run by the workers from the events the alerts step recorded).

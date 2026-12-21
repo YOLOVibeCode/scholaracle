@@ -1,0 +1,1 @@
+export { TermSummaryTemplate } from './TermSummaryTemplate';

@@ -10,6 +10,7 @@ import type { ISessionUser } from '@/lib/auth/sessionUser';
 import { Badge } from '@/components/ui/badge';
 import { MyChildAlertsCard } from './MyChildAlertsCard';
 import { RecentMessagesCard } from './RecentMessagesCard';
+import { TermSummaryCard } from './TermSummaryCard';
 
 const severityColors: Record<string, string> = {
   critical: 'bg-red-100 text-red-800 dark:bg-red-900/20 dark:text-red-200',
@@ -32,7 +33,12 @@ export interface StudentAlertsTabProps {
  * owner or shared adult alike), the latest messages about the child sent to them, then the
  * child's recent alerts.
  */
-export function StudentAlertsTab({ studentId, studentName, access, viewer }: StudentAlertsTabProps) {
+export function StudentAlertsTab({
+  studentId,
+  studentName,
+  access,
+  viewer,
+}: StudentAlertsTabProps) {
   const [alerts, setAlerts] = useState<readonly IStudentAlert[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -64,19 +70,28 @@ export function StudentAlertsTab({ studentId, studentName, access, viewer }: Stu
         />
       )}
 
+      {(access === 'owner' || access === 'admin') && (
+        <TermSummaryCard studentId={studentId} studentName={studentName} />
+      )}
+
       <RecentMessagesCard studentId={studentId} studentName={studentName} />
 
       <div>
         <h3 className="text-lg font-semibold mb-2">Recent alerts</h3>
         {loading ? (
-          <div className="text-center py-8 text-gray-600 dark:text-gray-400" data-testid="loading-alerts">
+          <div
+            className="text-center py-8 text-gray-600 dark:text-gray-400"
+            data-testid="loading-alerts"
+          >
             Loading alerts...
           </div>
         ) : alerts.length === 0 ? (
           <Card data-testid="empty-alerts">
             <CardContent className="flex flex-col items-center justify-center py-8">
               <Bell className="h-10 w-10 text-gray-400 mb-2" />
-              <p className="text-sm text-gray-600 dark:text-gray-400">No alerts for this student.</p>
+              <p className="text-sm text-gray-600 dark:text-gray-400">
+                No alerts for this student.
+              </p>
             </CardContent>
           </Card>
         ) : (
@@ -88,7 +103,10 @@ export function StudentAlertsTab({ studentId, studentName, access, viewer }: Stu
                     <div>
                       <CardTitle className="text-sm">{alert.type.replace(/_/g, ' ')}</CardTitle>
                       <CardDescription>{alert.message}</CardDescription>
-                      <Badge className={severityColors[alert.severity] ?? severityColors.info} variant="secondary">
+                      <Badge
+                        className={severityColors[alert.severity] ?? severityColors.info}
+                        variant="secondary"
+                      >
                         {alert.severity}
                       </Badge>
                     </div>
