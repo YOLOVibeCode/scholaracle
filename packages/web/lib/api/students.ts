@@ -134,7 +134,14 @@ export interface ICourseTermGrade {
   readonly asOfDate: string;
 }
 
+export interface ICoursePeriodGrade {
+  readonly label: string;
+  readonly value: string;
+}
+
 export interface ICourseGrade extends ICourseGradeChangeMark {
+  /** Semester, exam and final marks the school posted. */
+  readonly periodGrades?: readonly ICoursePeriodGrade[];
   /** One grade per grading period, newest first; the first is the one now running. */
   readonly termGrades?: readonly ICourseTermGrade[];
   readonly courseExternalId: string;

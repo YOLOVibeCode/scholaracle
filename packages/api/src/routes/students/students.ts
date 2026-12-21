@@ -54,6 +54,7 @@ import {
   type ISharingPerson,
   type IStudentGradesResponse,
   type ICourseTermGrade,
+  type ICoursePeriodGrade,
   PARENTSQUARE_HOUSEHOLD_EXTERNAL_ID,
   type ISchoolMessageAttachment,
   type IStudentSchoolMessagesResponse,
@@ -1825,6 +1826,31 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
         }
       }
 
+      // Semester, exam and final marks: the latest ones the school posted for each class.
+      const periodGradesByCourse = new Map<string, ICoursePeriodGrade[]>();
+      {
+        const periodHistory = await config.database
+          .collection('slc_grade_history')
+          .find({
+            userId: dataUserId,
+            studentExternalId: student.studentId != null ? student.studentId : { $ne: null },
+            periodGrades: { $exists: true },
+          })
+          .sort({ date: 1 })
+          .toArray();
+        for (const h of periodHistory) {
+          const rawId = h['courseExternalId'] as string | undefined;
+          const marks = h['periodGrades'] as Record<string, unknown> | undefined;
+          if (!rawId || !marks || typeof marks !== 'object') continue;
+          const list: ICoursePeriodGrade[] = [];
+          for (const [label, value] of Object.entries(marks)) {
+            if (typeof value === 'string' && value !== '') list.push({ label, value });
+          }
+          if (list.length === 0) continue;
+          periodGradesByCourse.set(extIdToMergedId.get(rawId) ?? rawId, list);
+        }
+      }
+
       // The day the period now running began, per class. Work due before it belongs to the period
       // before: it stays listed (`fromEarlierTerm`) but no longer counts toward this period's
       // points, graded / missing / late counts or trend.
@@ -2158,6 +2184,9 @@ export function studentsRouter(config: IStudentsRouterConfig): Router {
           gradeBreakdown: Object.keys(gradeBreakdown).length > 0 ? gradeBreakdown : undefined,
           ...(termGradesByCourse.has(courseExternalId)
             ? { termGrades: termGradesByCourse.get(courseExternalId) }
+            : {}),
+          ...(periodGradesByCourse.has(courseExternalId)
+            ? { periodGrades: periodGradesByCourse.get(courseExternalId) }
             : {}),
           totalAssignments,
           gradedAssignments: data.gradedCount,

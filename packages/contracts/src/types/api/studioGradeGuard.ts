@@ -48,6 +48,8 @@ export const GRADE_FIELD_KEYS = [
   'score',
   'gpa',
   'classAverage',
+  'termGrades',
+  'periodGrades',
 ] as const;
 
 const GRADE_FIELDS: ReadonlySet<string> = new Set(GRADE_FIELD_KEYS);

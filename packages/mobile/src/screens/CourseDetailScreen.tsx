@@ -27,6 +27,7 @@ import {
   type ICourseDetailSection,
 } from '../grades/gradeBreakdown';
 import { earlierTermsLine } from '../grades/earlierTerms';
+import { periodGradesLine } from '../grades/periodGrades';
 import { SyncChangeMark } from '../components/SyncChangeMark';
 
 interface ICourseDetailScreenProps {
@@ -88,6 +89,7 @@ export function CourseDetailScreen({
   const isRiskVisible =
     course.riskLevel === 'medium' || course.riskLevel === 'high' || course.riskLevel === 'critical';
   const earlierLine = earlierTermsLine(course);
+  const periodLine = periodGradesLine(course);
   const heroValue =
     course.letterGrade ??
     (course.officialGrade != null ? `${course.officialGrade.toFixed(1)}%` : 'N/A');
@@ -118,6 +120,11 @@ export function CourseDetailScreen({
               {earlierLine !== null && (
                 <Text style={styles.heroSub} testID="text-earlier-terms">
                   {earlierLine}
+                </Text>
+              )}
+              {periodLine !== null && (
+                <Text style={styles.heroSub} testID="text-period-grades">
+                  {periodLine}
                 </Text>
               )}
               {isRiskVisible && (
