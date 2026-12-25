@@ -22,6 +22,7 @@ import {
   endPastDueStoreSubscription,
   endRefundedStoreSubscription,
 } from '../../../services/billing/endStoreSubscriptionNow';
+import { linkRefundToFirstCharge } from '../../../services/billing/linkRefundToFirstCharge';
 import type { INoctusoftStoreClient } from '../../../services/noctusoft-store/NoctusoftStoreClient';
 import { logger } from '../../../logger';
 
@@ -43,8 +44,12 @@ export interface INoctusoftWebhookDeps {
   /**
    * Cancels a past-due subscription at the store at once. Without it a failed payment
    * still ends the plan here, and the error reporter says the store was not told.
+   *
+   * With `getPurchases`, a refund that names a payment this server never recorded (a
+   * subscription's first bill) is matched to its charge by asking the store.
    */
-  readonly storeClient?: Pick<INoctusoftStoreClient, 'cancelSubscription'>;
+  readonly storeClient?: Pick<INoctusoftStoreClient, 'cancelSubscription'> &
+    Partial<Pick<INoctusoftStoreClient, 'getPurchases'>>;
 }
 
 /** The store event contract this server reads. */
@@ -191,6 +196,9 @@ export function noctusoftWebhookRouter(deps: INoctusoftWebhookDeps): Router {
     const subscriptionRef = event.refs?.subscriptionId ?? undefined;
 
     if (event.type === 'purchase.refunded') {
+      // A refund of a subscription's first bill names a payment nothing here holds yet:
+      // find its charge first, so the two steps below see it.
+      await linkFirstChargeRefund(event);
       // A refund stops the plan (owner's rule), in full or in part. The plan ends before the
       // refund is recorded: if the store fails, the event comes again and the refund is then
       // recorded once.
@@ -401,6 +409,29 @@ export function noctusoftWebhookRouter(deps: INoctusoftWebhookDeps): Router {
       default:
         return;
     }
+  }
+
+  /**
+   * Gives the refunded payment's ref to the first charge it belongs to, when no payment
+   * here carries it; throws (so the store resends) if the store could not be read.
+   */
+  async function linkFirstChargeRefund(event: INoctusoftStoreWebhookEventV1): Promise<void> {
+    const paymentRef = event.refs?.paymentId ?? null;
+    const refundedCents = event.money?.refundedCents ?? 0;
+    const getPurchases = deps.storeClient?.getPurchases?.bind(deps.storeClient);
+    if (!paymentRef || refundedCents <= 0 || !getPurchases) return;
+    const isKnown =
+      (await new PaymentRepository(deps.database).findByStorePaymentId(paymentRef)) !== null;
+    if (isKnown) return;
+    await linkRefundToFirstCharge(
+      { database: deps.database, storeClient: { getPurchases } },
+      {
+        paymentId: paymentRef,
+        refundedCents,
+        subscriptionId: event.refs?.subscriptionId ?? null,
+        occurredAt: event.occurredAt ?? null,
+      }
+    );
   }
 
   /** Ends the plan whose payment was refunded; throws (so the store resends) if the store failed. */

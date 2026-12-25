@@ -50,6 +50,31 @@ export interface IStoreRefundResult {
   readonly amountCents: number;
 }
 
+/** The store's answer to a refund asked by subscription (POST /subscriptions/:ref/refund). */
+export interface IStoreSubscriptionRefundResult extends IStoreRefundResult {
+  /**
+   * The payment the store refunded: the one the subscription last took. The store's
+   * purchase.refunded event names the same payment. Null when the store named none.
+   */
+  readonly paymentRef: string | null;
+}
+
+/** One thing a buyer bought in this store row and mode (a row of GET /purchases). */
+export interface IStorePurchase {
+  /** Set on a subscription's row; such a row names no payment. */
+  readonly subscriptionRef: string | null;
+  readonly paymentRef: string | null;
+  /** The store's state: pending, paid, partially_refunded, refunded, disputed, failed or ended. */
+  readonly status: string | null;
+  /** What has gone back so far, over every payment of the row; null when an amount is unknown. */
+  readonly refundedCents: number | null;
+  /** State of the row's latest refund: pending, succeeded or failed; null when there is none. */
+  readonly lastRefundStatus: string | null;
+  readonly lastRefundCents: number | null;
+  /** Moves with every later event of the purchase, a refund included. */
+  readonly updatedAt: string | null;
+}
+
 export type StorePlanChangeEffective = 'now' | 'next_period';
 
 export interface IStoreChangePlanParams {
@@ -94,7 +119,21 @@ export interface INoctusoftStoreClient {
     params: IStoreChangePlanParams
   ): Promise<IStoreChangePlanResult>;
   refundPayment(paymentRef: string, params: IStoreRefundParams): Promise<IStoreRefundResult>;
+  /**
+   * Refunds the payment a subscription last took. A subscription's first bill reaches this
+   * server with no payment ref (the store never forwards that invoice), so it can only be
+   * refunded by its subscription. The store does not cancel the subscription.
+   */
+  refundSubscription(
+    subscriptionRef: string,
+    params: IStoreRefundParams
+  ): Promise<IStoreSubscriptionRefundResult>;
+  /** What the buyer has bought in this store row and mode, refunds included. */
+  getPurchases(userId: string): Promise<readonly IStorePurchase[]>;
 }
+
+/** How many of one buyer's purchases are read; a buyer has a handful. */
+const PURCHASES_PAGE = 200;
 
 function signBuyLink(args: {
   secret: string;
@@ -258,6 +297,51 @@ export class NoctusoftStoreClient implements INoctusoftStoreClient {
       }
     );
     return { refundRef: body.refundRef, status: body.status, amountCents: body.amountCents };
+  }
+
+  public async refundSubscription(
+    subscriptionRef: string,
+    params: IStoreRefundParams
+  ): Promise<IStoreSubscriptionRefundResult> {
+    const body = await this._post<{
+      refundRef: string;
+      paymentRef?: string | null;
+      status: string;
+      amountCents: number;
+    }>(`/subscriptions/${encodeURIComponent(subscriptionRef)}/refund`, {
+      ...(params.amountCents !== undefined ? { amountCents: params.amountCents } : {}),
+      ...(params.reason !== undefined ? { reason: params.reason } : {}),
+      idempotencyKey: params.idempotencyKey,
+    });
+    return {
+      refundRef: body.refundRef,
+      paymentRef: body.paymentRef ?? null,
+      status: body.status,
+      amountCents: body.amountCents,
+    };
+  }
+
+  public async getPurchases(userId: string): Promise<readonly IStorePurchase[]> {
+    const body = await this._request<{
+      purchases?: ReadonlyArray<{
+        subscriptionRef?: string | null;
+        paymentRef?: string | null;
+        status?: string | null;
+        refundedCents?: number | null;
+        lastRefundStatus?: string | null;
+        lastRefundCents?: number | null;
+        updatedAt?: string | null;
+      }> | null;
+    }>('GET', `/purchases?userId=${encodeURIComponent(userId)}&limit=${PURCHASES_PAGE}`);
+    return (body.purchases ?? []).map((row) => ({
+      subscriptionRef: row.subscriptionRef ?? null,
+      paymentRef: row.paymentRef ?? null,
+      status: row.status ?? null,
+      refundedCents: typeof row.refundedCents === 'number' ? row.refundedCents : null,
+      lastRefundStatus: row.lastRefundStatus ?? null,
+      lastRefundCents: typeof row.lastRefundCents === 'number' ? row.lastRefundCents : null,
+      updatedAt: row.updatedAt ?? null,
+    }));
   }
 
   private _post<T>(path: string, payload: Record<string, unknown>): Promise<T> {

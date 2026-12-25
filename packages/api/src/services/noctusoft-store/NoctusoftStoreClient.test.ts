@@ -307,6 +307,94 @@ describe('NoctusoftStoreClient', () => {
     expect(result).toEqual({ refundRef: 'ns_ref_1', status: 'succeeded', amountCents: 500 });
   });
 
+  it('refunds the payment a subscription last took, and says which payment that was', async () => {
+    const fetchMock = jest.fn().mockResolvedValue(
+      jsonResponse(200, {
+        refundRef: 'ns_ref_2',
+        paymentRef: 'ns_pay_first',
+        subscriptionRef: 'ns_sub 9',
+        status: 'succeeded',
+        amountCents: 999,
+      })
+    );
+    const client = new NoctusoftStoreClient(config, fetchMock);
+
+    const result = await client.refundSubscription('ns_sub 9', {
+      reason: 'Customer request',
+      idempotencyKey: 'refund-3',
+    });
+
+    const call = lastCall(fetchMock);
+    expect(call.url).toBe('https://store.noctusoft.com/subscriptions/ns_sub%209/refund');
+    expect(call.init.method).toBe('POST');
+    expect(JSON.parse(String(call.init.body))).toEqual({
+      reason: 'Customer request',
+      idempotencyKey: 'refund-3',
+    });
+    expect(result).toEqual({
+      refundRef: 'ns_ref_2',
+      paymentRef: 'ns_pay_first',
+      status: 'succeeded',
+      amountCents: 999,
+    });
+  });
+
+  it('reads what a buyer has bought, refunds included', async () => {
+    const fetchMock = jest.fn().mockResolvedValue(
+      jsonResponse(200, {
+        store: 'scholarmancy',
+        purchases: [
+          {
+            kind: 'plan',
+            subscriptionRef: 'ns_sub_9',
+            paymentRef: null,
+            status: 'ended',
+            amountCents: 999,
+            refundedCents: 999,
+            lastRefundStatus: 'succeeded',
+            lastRefundCents: 999,
+            updatedAt: '2026-11-13T10:00:00.000Z',
+          },
+          { kind: 'order', paymentRef: 'ns_pay_7', status: 'paid', refundedCents: null },
+        ],
+      })
+    );
+    const client = new NoctusoftStoreClient(config, fetchMock);
+
+    const result = await client.getPurchases('user 1');
+
+    const { url, init } = lastCall(fetchMock);
+    expect(url).toBe('https://store.noctusoft.com/purchases?userId=user%201&limit=200');
+    expect(init.method).toBe('GET');
+    expect(result).toEqual([
+      {
+        subscriptionRef: 'ns_sub_9',
+        paymentRef: null,
+        status: 'ended',
+        refundedCents: 999,
+        lastRefundStatus: 'succeeded',
+        lastRefundCents: 999,
+        updatedAt: '2026-11-13T10:00:00.000Z',
+      },
+      {
+        subscriptionRef: null,
+        paymentRef: 'ns_pay_7',
+        status: 'paid',
+        refundedCents: null,
+        lastRefundStatus: null,
+        lastRefundCents: null,
+        updatedAt: null,
+      },
+    ]);
+  });
+
+  it('reads a buyer with no purchases as an empty list', async () => {
+    const fetchMock = jest.fn().mockResolvedValue(jsonResponse(200, { store: 'scholarmancy' }));
+    const client = new NoctusoftStoreClient(config, fetchMock);
+
+    await expect(client.getPurchases('user-1')).resolves.toEqual([]);
+  });
+
   it('turns a store error into an ExternalServiceError that names the store code', async () => {
     const fetchMock = jest
       .fn()

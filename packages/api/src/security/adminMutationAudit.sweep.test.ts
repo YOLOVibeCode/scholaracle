@@ -47,6 +47,8 @@ describe('Admin mutation audit sweep', () => {
       updatePaymentMethod: jest.fn(),
       changePlan: jest.fn(),
       refundPayment: jest.fn(),
+      refundSubscription: jest.fn(),
+      getPurchases: jest.fn(),
     };
 
     const adminResult = await createTestAdmin(database, 'test-secret', {

@@ -113,6 +113,8 @@ function createMockStoreClient(): jest.Mocked<INoctusoftStoreClient> {
     updatePaymentMethod: jest.fn(),
     changePlan: jest.fn(),
     refundPayment: jest.fn(),
+    refundSubscription: jest.fn(),
+    getPurchases: jest.fn(),
   };
 }
 
