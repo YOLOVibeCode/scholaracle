@@ -142,10 +142,9 @@ export default function TrackGradesGuidePage(): React.ReactElement {
           school.
         </p>
         <p className={p}>
-          Today that phone has to be an Android phone. The Android app is in a closed beta on
-          Google Play, so your Google account has to be added as a tester first, and the iPhone app
-          is not in the App Store yet. The website shows the dashboard and sends the alerts, but it
-          cannot connect a school by itself. An account is free for one student.
+          Today that phone has to be an Android phone. The Android app is on Google Play, and the
+          iPhone app is not in the App Store yet. The website shows the dashboard and sends the
+          alerts, but it cannot connect a school by itself. An account is free for one student.
         </p>
         <p className="mt-6 flex flex-wrap gap-4">
           <Link
@@ -156,7 +155,7 @@ export default function TrackGradesGuidePage(): React.ReactElement {
             Create a free account
           </Link>
           <Link href="/get-app" className={`${link} px-1 py-2 text-sm`}>
-            About the Android beta
+            Get the Android app
           </Link>
         </p>
       </article>

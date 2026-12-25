@@ -1,6 +1,6 @@
 import {
   NO_APP_NOTE,
-  PLAY_INTERNAL_TEST_URL,
+  PLAY_STORE_URL,
   appDownloads,
   appLane,
   detectPhonePlatform,
@@ -53,12 +53,20 @@ describe('appDownloads', () => {
     expect(appDownloads('tester').ios?.label).toMatch(/test version/);
   });
 
-  it('links the real site to the Play internal test, and says who can join', () => {
-    expect(appDownloads('production').android?.url).toBe(PLAY_INTERNAL_TEST_URL);
-    expect(PLAY_INTERNAL_TEST_URL).toMatch(
-      /^https:\/\/play\.google\.com\/apps\/internaltest\/\d+$/
+  it('links the real site to the public Google Play listing, which anyone can install', () => {
+    expect(appDownloads('production').android?.url).toBe(PLAY_STORE_URL);
+    expect(PLAY_STORE_URL).toBe(
+      'https://play.google.com/store/apps/details?id=com.scholarmancy.app'
     );
-    expect(appDownloads('production').android?.hint).toMatch(/tester/);
+    // No tester list and nobody to ask: a stranger can install it.
+    expect(appDownloads('production').android?.hint).not.toMatch(/tester|beta|ask/i);
+    expect(appDownloads('production').android?.label).not.toMatch(/beta/i);
+  });
+
+  it('never links the real site to a Play test a stranger cannot join', () => {
+    for (const download of Object.values(appDownloads('production'))) {
+      expect(download?.url ?? '').not.toContain('/apps/internaltest/');
+    }
   });
 
   it('never links the real site to the testing page it shares with the test-server build', () => {

@@ -17,10 +17,10 @@ export const SEO_TITLE = 'Track Your Child’s Grades and Missing Work | Scholar
 /**
  * Home page description. Google shows about 155 characters. Every part is true today: the free
  * plan is one student with email alerts, and a school is connected from the Android app, which is
- * in a closed beta (the iPhone app is not in the App Store, and the web cannot connect a school).
+ * on Google Play (the iPhone app is not in the App Store, and the web cannot connect a school).
  */
 export const SEO_DESCRIPTION =
-  'Grades, missing work and due dates from Canvas, Aeries and Skyward in one place, with email alerts. Free for one student. Android app in closed beta.';
+  'Grades, missing work and due dates from Canvas, Aeries and Skyward in one place, with email alerts. Free for one student. Android app on Google Play.';
 
 export const GUIDE_PATH = '/guides/track-grades-canvas-aeries-skyward';
 export const GUIDE_TITLE = 'Track Your Child’s Grades in Canvas, Aeries and Skyward';
