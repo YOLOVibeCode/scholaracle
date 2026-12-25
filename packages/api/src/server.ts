@@ -563,6 +563,27 @@ export function createApp(config: IServerConfig = {}, database?: Db): Express {
       requireParent,
       integrationsRouter({ database, connectorJwtSecret })
     );
+    // The store this server sells through. Built before the routers that must tell the
+    // store to stop billing (account deletion, admin cancel), not only the billing ones.
+    const relayEnv: NodeJS.ProcessEnv = {
+      ...process.env,
+      ...(config.relayUrl !== undefined ? { RELAY_URL: config.relayUrl } : {}),
+      ...(config.relayApiKey !== undefined ? { RELAY_API_KEY: config.relayApiKey } : {}),
+      ...(config.relayWebhookSecret !== undefined
+        ? { RELAY_WEBHOOK_SECRET: config.relayWebhookSecret }
+        : {}),
+      ...(config.relayStoreAlias !== undefined
+        ? { RELAY_STORE_ALIAS: config.relayStoreAlias }
+        : {}),
+      ...(config.relayStoreMode !== undefined ? { RELAY_STORE_MODE: config.relayStoreMode } : {}),
+    };
+    const storeConfig = resolveNoctusoftStoreConfig(relayEnv);
+    const webhookSecret =
+      config.relayWebhookSecret ??
+      relayEnv['RELAY_WEBHOOK_SECRET'] ??
+      process.env['RELAY_WEBHOOK_SECRET'];
+    const storeClient = storeConfig ? new NoctusoftStoreClient(storeConfig) : undefined;
+
     // Account routes (push tokens for parent and student logins, email transfer).
     // Push registration is any authenticated user; household email transfer is
     // requireParent inside the router.
@@ -576,6 +597,8 @@ export function createApp(config: IServerConfig = {}, database?: Db): Express {
         appleTokenRevoker: new AppleTokenRevoker(appleRevocationConfigFromEnv()),
         // Account deletion removes the household's synced files from here.
         assetStore: createAssetStore(),
+        // Account deletion cancels the buyer's store subscription before anything is removed.
+        ...(storeClient ? { storeClient } : {}),
       })
     );
     app.use(
@@ -765,30 +788,15 @@ export function createApp(config: IServerConfig = {}, database?: Db): Express {
         baseUrl,
       })
     );
-    const relayEnv: NodeJS.ProcessEnv = {
-      ...process.env,
-      ...(config.relayUrl !== undefined ? { RELAY_URL: config.relayUrl } : {}),
-      ...(config.relayApiKey !== undefined ? { RELAY_API_KEY: config.relayApiKey } : {}),
-      ...(config.relayWebhookSecret !== undefined
-        ? { RELAY_WEBHOOK_SECRET: config.relayWebhookSecret }
-        : {}),
-      ...(config.relayStoreAlias !== undefined
-        ? { RELAY_STORE_ALIAS: config.relayStoreAlias }
-        : {}),
-      ...(config.relayStoreMode !== undefined ? { RELAY_STORE_MODE: config.relayStoreMode } : {}),
-    };
-    const storeConfig = resolveNoctusoftStoreConfig(relayEnv);
-    const webhookSecret =
-      config.relayWebhookSecret ??
-      relayEnv['RELAY_WEBHOOK_SECRET'] ??
-      process.env['RELAY_WEBHOOK_SECRET'];
-    const storeClient = storeConfig ? new NoctusoftStoreClient(storeConfig) : undefined;
 
     // Every admin router takes the server's token secret, the one admin sign-in signs with.
     // Their config types require it: six of these were once mounted without it, checked
     // tokens against their own defaults, and would have answered 401 to a signed-in admin
     // wherever those differed (routes/admin/adminServerWiring.test.ts).
-    app.use('/api/admin/subscriptions', subscriptionsRouter({ database, jwtSecret }));
+    app.use(
+      '/api/admin/subscriptions',
+      subscriptionsRouter({ database, jwtSecret, ...(storeClient ? { storeClient } : {}) })
+    );
     app.use(
       '/api/admin/payments',
       paymentsRouter({ database, jwtSecret, ...(storeClient ? { storeClient } : {}) })

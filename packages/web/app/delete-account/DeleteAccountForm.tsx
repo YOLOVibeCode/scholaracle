@@ -9,6 +9,7 @@ import { Label } from '@/components/ui/label';
 import { accountApi } from '@/lib/api/account';
 import { apiClient } from '@/lib/api/client';
 import { authApi } from '@/lib/api/auth';
+import { deleteFailureMessage } from './deleteFailureMessage';
 
 export function DeleteAccountForm() {
   const router = useRouter();
@@ -40,8 +41,8 @@ export function DeleteAccountForm() {
       await accountApi.deleteAccount(password);
       await authApi.logout();
       router.push('/login?deleted=1');
-    } catch {
-      setError('Could not delete your account. Check your password and try again.');
+    } catch (err: unknown) {
+      setError(deleteFailureMessage(err));
     } finally {
       setIsSubmitting(false);
     }

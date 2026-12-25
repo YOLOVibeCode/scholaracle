@@ -26,6 +26,11 @@ export default function DeleteAccountPage() {
               signed-in web flow), we permanently remove your login, household data, synced academic
               records, push tokens, and linked Apple / Google / Microsoft sign-in.
             </p>
+            <p className="text-sm text-gray-600 dark:text-gray-400" data-testid="text-delete-ends-plan">
+              If you have a paid plan, deleting your account cancels it at once and no further
+              payments are taken. Deleting the account does not refund a payment already made; the
+              Terms say how refunds work.
+            </p>
 
             <section>
               <h2 className="text-lg font-semibold">Delete while signed in</h2>
