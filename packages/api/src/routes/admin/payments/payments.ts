@@ -145,20 +145,49 @@ async function handleRefundPayment(
 
   let refundRef: string | null = null;
   if (recordOnly !== true) {
-    if (!payment.storePaymentId) {
-      throw new ConflictError(
-        'The store holds no payment ref for this charge. Refund it in the store console, then record it with recordOnly.'
-      );
+    const idempotencyKey = `admin-refund:${id}:${payment.amountRefunded}:${amountInCents}`;
+    if (payment.storePaymentId) {
+      if (!config.storeClient) {
+        throw new ExternalServiceError('Store billing is not configured on this API');
+      }
+      const refund = await config.storeClient.refundPayment(payment.storePaymentId, {
+        amountCents: amountInCents,
+        reason,
+        idempotencyKey,
+      });
+      refundRef = refund.refundRef;
+    } else {
+      // A subscription's first bill is recorded with no payment ref (the store's start
+      // event names none), so it is refunded by its subscription: the store refunds the
+      // payment the subscription last took. That is this charge only while no later charge
+      // of the subscription is recorded.
+      const subscriptionRef = payment.storeSubscriptionId;
+      const latest = subscriptionRef
+        ? (await paymentRepository.findByStoreSubscriptionId(subscriptionRef))[0]
+        : undefined;
+      if (!subscriptionRef || latest?._id?.toString() !== id) {
+        throw new ConflictError(
+          'The store holds no payment ref for this charge. Refund it in the store console, then record it with recordOnly.'
+        );
+      }
+      if (!config.storeClient) {
+        throw new ExternalServiceError('Store billing is not configured on this API');
+      }
+      const refund = await config.storeClient.refundSubscription(subscriptionRef, {
+        amountCents: amountInCents,
+        reason,
+        idempotencyKey,
+      });
+      refundRef = refund.refundRef;
+      // The store's refund event names this payment; with the ref on the charge the event
+      // is matched and the refund is not recorded twice.
+      if (
+        refund.paymentRef &&
+        (await paymentRepository.findByStorePaymentId(refund.paymentRef)) === null
+      ) {
+        await paymentRepository.setStorePaymentIdIfMissing(id, refund.paymentRef);
+      }
     }
-    if (!config.storeClient) {
-      throw new ExternalServiceError('Store billing is not configured on this API');
-    }
-    const refund = await config.storeClient.refundPayment(payment.storePaymentId, {
-      amountCents: amountInCents,
-      reason,
-      idempotencyKey: `admin-refund:${id}:${payment.amountRefunded}:${amountInCents}`,
-    });
-    refundRef = refund.refundRef;
   }
 
   const success = await paymentRepository.recordRefund(

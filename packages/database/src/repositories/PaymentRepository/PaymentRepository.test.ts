@@ -200,6 +200,113 @@ describe('PaymentRepository', () => {
     });
   });
 
+  describe('charges of a store subscription', () => {
+    const USER = '507f1f77bcf86cd799439011';
+
+    async function insertCharge(fields: Record<string, unknown>): Promise<string> {
+      const result = await database.collection('payments').insertOne({
+        userId: USER,
+        amount: 999,
+        amountRefunded: 0,
+        currency: 'usd',
+        status: 'succeeded',
+        paymentMethod: 'card',
+        createdAt: new Date('2026-11-01T00:00:00Z'),
+        updatedAt: new Date('2026-11-01T00:00:00Z'),
+        ...fields,
+      });
+      return result.insertedId.toString();
+    }
+
+    it('finds every charge of one subscription, newest first', async () => {
+      const first = await insertCharge({
+        storeSubscriptionId: 'ns_sub_1',
+        createdAt: new Date('2026-10-01T00:00:00Z'),
+      });
+      const renewal = await insertCharge({
+        storeSubscriptionId: 'ns_sub_1',
+        storePaymentId: 'ns_pay_renewal',
+        createdAt: new Date('2026-11-01T00:00:00Z'),
+      });
+      await insertCharge({ storeSubscriptionId: 'ns_sub_other' });
+
+      const charges = await repository.findByStoreSubscriptionId('ns_sub_1');
+
+      expect(charges.map((charge) => charge._id!.toString())).toEqual([renewal, first]);
+    });
+
+    it('lists subscription charges that carry no store payment ref, newest first', async () => {
+      const older = await insertCharge({
+        storeSubscriptionId: 'ns_sub_1',
+        createdAt: new Date('2026-10-01T00:00:00Z'),
+      });
+      const newer = await insertCharge({
+        storeSubscriptionId: 'ns_sub_2',
+        status: 'partially_refunded',
+        amountRefunded: 100,
+        createdAt: new Date('2026-11-01T00:00:00Z'),
+      });
+      await insertCharge({ storeSubscriptionId: 'ns_sub_3', storePaymentId: 'ns_pay_3' });
+      await insertCharge({ storeSubscriptionId: 'ns_sub_4', status: 'refunded' });
+      await insertCharge({ storePaymentId: undefined });
+
+      const charges = await repository.findSubscriptionChargesWithoutStorePayment(10);
+
+      expect(charges.map((charge) => charge._id!.toString())).toEqual([newer, older]);
+    });
+
+    it('returns no more charges than asked for', async () => {
+      await insertCharge({ storeSubscriptionId: 'ns_sub_1' });
+      await insertCharge({ storeSubscriptionId: 'ns_sub_2' });
+
+      const charges = await repository.findSubscriptionChargesWithoutStorePayment(1);
+
+      expect(charges).toHaveLength(1);
+    });
+  });
+
+  describe('setStorePaymentIdIfMissing', () => {
+    it('names the store payment of a charge recorded without one', async () => {
+      const payment = await repository.create({
+        userId: '507f1f77bcf86cd799439011',
+        amount: 999,
+        currency: 'usd',
+        status: 'succeeded',
+        paymentMethod: 'card',
+        storeSubscriptionId: 'ns_sub_1',
+      });
+
+      const isSet = await repository.setStorePaymentIdIfMissing(
+        payment._id!.toString(),
+        'ns_pay_first'
+      );
+
+      expect(isSet).toBe(true);
+      const found = await repository.findByStorePaymentId('ns_pay_first');
+      expect(found?._id?.toString()).toBe(payment._id!.toString());
+    });
+
+    it('never replaces a ref the charge already has', async () => {
+      const payment = await repository.create({
+        userId: '507f1f77bcf86cd799439011',
+        amount: 999,
+        currency: 'usd',
+        status: 'succeeded',
+        paymentMethod: 'card',
+        storePaymentId: 'ns_pay_kept',
+      });
+
+      const isSet = await repository.setStorePaymentIdIfMissing(
+        payment._id!.toString(),
+        'ns_pay_other'
+      );
+
+      expect(isSet).toBe(false);
+      const stored = await repository.findById(payment._id!.toString());
+      expect(stored?.storePaymentId).toBe('ns_pay_kept');
+    });
+  });
+
   describe('getLifetimeValueByUserId', () => {
     it('should compute net LTV (amount - refunded) for succeeded/refunded payments', async () => {
       const userId = '507f1f77bcf86cd799439011';

@@ -598,6 +598,165 @@ describe('Noctusoft store webhook', () => {
       expect((await buyerSubscription())!['status']).toBe('active');
       expect(await database.collection('billing_orphans').countDocuments({})).toBe(1);
     });
+
+    describe('of a first bill, made outside this server', () => {
+      const getPurchases = jest.fn<
+        ReturnType<INoctusoftStoreClient['getPurchases']>,
+        Parameters<INoctusoftStoreClient['getPurchases']>
+      >();
+
+      function postWithPurchases(body: string): request.Test {
+        const withStore = express();
+        withStore.use(express.text({ type: 'application/json' }));
+        withStore.use(
+          '/webhook',
+          noctusoftWebhookRouter({
+            database,
+            webhookSecret,
+            storeAlias: 'scholarmancy',
+            storeMode: 'test',
+            storeClient: { cancelSubscription, getPurchases },
+          })
+        );
+        return request(withStore)
+          .post('/webhook')
+          .set('Content-Type', 'application/json')
+          .set('x-noctusoft-signature', sign(body))
+          .send(body);
+      }
+
+      /** The plan as the store's start event leaves it: a first charge with no payment ref. */
+      async function givenPlanStartedAtTheStore(): Promise<void> {
+        const started = await post(
+          makeEvent('subscription.started', {
+            amountCents: 999,
+            paymentId: null,
+            subscriptionId: 'ns_sub_first',
+            subscription: { status: 'active', cancelScheduled: false },
+          })
+        );
+        expect(started.status).toBe(200);
+      }
+
+      /** The store's refund event: a payment ref and an amount, no buyer and no subscription. */
+      function firstBillRefund(overrides: IEventOverrides = {}): string {
+        return refundEvent({
+          paymentId: 'ns_pay_first',
+          subscriptionId: null,
+          refundId: 'ns_ref_first',
+          refundedCents: 999,
+          ...overrides,
+        });
+      }
+
+      function storeShowsRefunded(refundedCents: number): void {
+        getPurchases.mockResolvedValue([
+          {
+            subscriptionRef: 'ns_sub_first',
+            paymentRef: null,
+            status: refundedCents >= 999 ? 'refunded' : 'partially_refunded',
+            refundedCents,
+            lastRefundStatus: 'succeeded',
+            lastRefundCents: refundedCents,
+            updatedAt: '2026-09-27T16:00:03Z',
+          },
+        ]);
+      }
+
+      async function firstCharge(): Promise<Record<string, unknown> | null> {
+        return database.collection('payments').findOne({ storeSubscriptionId: 'ns_sub_first' });
+      }
+
+      beforeEach(() => {
+        getPurchases.mockReset();
+      });
+
+      it('ends the plan, cancels at the store and records the refund on the first charge', async () => {
+        await givenPlanStartedAtTheStore();
+        storeShowsRefunded(999);
+
+        const res = await postWithPurchases(firstBillRefund());
+
+        expect(res.status).toBe(200);
+        expect(getPurchases).toHaveBeenCalledWith(USERS.buyer);
+        expect(cancelSubscription).toHaveBeenCalledWith('ns_sub_first', { atPeriodEnd: false });
+        const sub = await buyerSubscription();
+        expect(sub!['status']).toBe('cancelled');
+        expect(sub!['cancellationReason']).toBe('refunded');
+        const charge = await firstCharge();
+        expect(charge!['storePaymentId']).toBe('ns_pay_first');
+        expect(charge!['amountRefunded']).toBe(999);
+        expect(charge!['status']).toBe('refunded');
+        expect(await database.collection('billing_orphans').countDocuments({})).toBe(0);
+      });
+
+      it('ends the plan for a partial refund of the first bill too', async () => {
+        await givenPlanStartedAtTheStore();
+        storeShowsRefunded(400);
+
+        const res = await postWithPurchases(firstBillRefund({ refundedCents: 400 }));
+
+        expect(res.status).toBe(200);
+        expect((await buyerSubscription())!['status']).toBe('cancelled');
+        expect((await firstCharge())!['amountRefunded']).toBe(400);
+      });
+
+      it('records the refund once when the store fails to cancel and the event comes again', async () => {
+        await givenPlanStartedAtTheStore();
+        storeShowsRefunded(999);
+        const body = firstBillRefund({ id: 'evt_first_refund_retry' });
+        cancelSubscription.mockRejectedValueOnce(
+          new ExternalServiceError('Store 503 UNAVAILABLE: down', { status: 503, code: null })
+        );
+
+        const first = await postWithPurchases(body);
+        const afterFirst = await firstCharge();
+        const retry = await postWithPurchases(body);
+
+        expect(first.status).toBeGreaterThanOrEqual(500);
+        expect(afterFirst!['amountRefunded']).toBe(0);
+        expect(retry.status).toBe(200);
+        expect((await firstCharge())!['amountRefunded']).toBe(999);
+        expect((await buyerSubscription())!['status']).toBe('cancelled');
+        expect(await database.collection('billing_orphans').countDocuments({})).toBe(0);
+      });
+
+      it('asks for the event again when the store cannot say what was refunded', async () => {
+        await givenPlanStartedAtTheStore();
+        getPurchases.mockRejectedValue(
+          new ExternalServiceError('Store 503 UNAVAILABLE: down', { status: 503, code: null })
+        );
+
+        const res = await postWithPurchases(firstBillRefund());
+
+        expect(res.status).toBeGreaterThanOrEqual(500);
+        expect((await buyerSubscription())!['status']).toBe('active');
+        expect((await firstCharge())!['amountRefunded']).toBe(0);
+        expect(await database.collection('billing_orphans').countDocuments({})).toBe(0);
+      });
+
+      it('ends no plan and reports the refund when the store shows no first bill refunded', async () => {
+        await givenPlanStartedAtTheStore();
+        storeShowsRefunded(0);
+
+        const res = await postWithPurchases(firstBillRefund());
+
+        expect(res.status).toBe(200);
+        expect(cancelSubscription).not.toHaveBeenCalled();
+        expect((await buyerSubscription())!['status']).toBe('active');
+        expect((await firstCharge())!['storePaymentId']).toBeUndefined();
+        expect(await database.collection('billing_orphans').countDocuments({})).toBe(1);
+      });
+
+      it('does not ask the store about a refund whose payment is already recorded', async () => {
+        await givenPaidPlan();
+
+        const res = await postWithPurchases(refundEvent());
+
+        expect(res.status).toBe(200);
+        expect(getPurchases).not.toHaveBeenCalled();
+      });
+    });
   });
 
   describe('a payment that did not go through ends the plan at once', () => {

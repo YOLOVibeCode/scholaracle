@@ -23,6 +23,8 @@ describe('Admin Payment Routes', () => {
     updatePaymentMethod: jest.fn(),
     changePlan: jest.fn(),
     refundPayment: jest.fn(),
+    refundSubscription: jest.fn(),
+    getPurchases: jest.fn(),
   };
 
   const CUSTOMER_ID = '507f1f77bcf86cd799439011';
@@ -223,6 +225,71 @@ describe('Admin Payment Routes', () => {
       expect(stored!.amountRefunded).toBe(0);
     });
 
+    it('refunds a first charge by its subscription, and keeps the payment the store names', async () => {
+      const stepUpToken = await getStepUpToken(app, billingAdminToken, billingAdminMfaSecret);
+      const payment = await createPayment(undefined, 'ns_sub_first');
+      storeClient.refundSubscription.mockResolvedValue({
+        refundRef: 'ns_ref_first',
+        paymentRef: 'ns_pay_first',
+        status: 'succeeded',
+        amountCents: 1900,
+      });
+
+      const response = await request(app)
+        .post(`/api/admin/payments/${payment._id!.toString()}/refund`)
+        .set('Authorization', `Bearer ${billingAdminToken}`)
+        .set('x-admin-stepup', stepUpToken)
+        .send({ amount: 19, reason: 'Customer request' });
+
+      expect(response.status).toBe(200);
+      expect(storeClient.refundSubscription).toHaveBeenCalledWith(
+        'ns_sub_first',
+        expect.objectContaining({ amountCents: 1900, reason: 'Customer request' })
+      );
+      expect(storeClient.refundPayment).not.toHaveBeenCalled();
+      const stored = await new PaymentRepository(database).findById(payment._id!.toString());
+      expect(stored!.amountRefunded).toBe(1900);
+      expect(stored!.refundId).toBe('ns_ref_first');
+      expect(stored!.storePaymentId).toBe('ns_pay_first');
+    });
+
+    it('answers 409 for a charge with no payment ref once its subscription took a later one', async () => {
+      const stepUpToken = await getStepUpToken(app, billingAdminToken, billingAdminMfaSecret);
+      const first = await createPayment(undefined, 'ns_sub_first');
+      await createPayment('ns_pay_renewal', 'ns_sub_first');
+
+      const response = await request(app)
+        .post(`/api/admin/payments/${first._id!.toString()}/refund`)
+        .set('Authorization', `Bearer ${billingAdminToken}`)
+        .set('x-admin-stepup', stepUpToken)
+        .send({ amount: 19, reason: 'Customer request' });
+
+      expect(response.status).toBe(409);
+      expect(storeClient.refundSubscription).not.toHaveBeenCalled();
+      expect(storeClient.refundPayment).not.toHaveBeenCalled();
+      const stored = await new PaymentRepository(database).findById(first._id!.toString());
+      expect(stored!.amountRefunded).toBe(0);
+    });
+
+    it('records nothing when the store refuses the refund of a first charge', async () => {
+      const stepUpToken = await getStepUpToken(app, billingAdminToken, billingAdminMfaSecret);
+      const payment = await createPayment(undefined, 'ns_sub_first');
+      storeClient.refundSubscription.mockRejectedValue(
+        new ExternalServiceError('Store 422 NO_PAYMENT_TO_REFUND: no payment', { status: 422 })
+      );
+
+      const response = await request(app)
+        .post(`/api/admin/payments/${payment._id!.toString()}/refund`)
+        .set('Authorization', `Bearer ${billingAdminToken}`)
+        .set('x-admin-stepup', stepUpToken)
+        .send({ amount: 19, reason: 'Customer request' });
+
+      expect(response.status).toBe(502);
+      const stored = await new PaymentRepository(database).findById(payment._id!.toString());
+      expect(stored!.amountRefunded).toBe(0);
+      expect(stored!.storePaymentId).toBeUndefined();
+    });
+
     it('records a refund made outside the app when recordOnly is set', async () => {
       const stepUpToken = await getStepUpToken(app, billingAdminToken, billingAdminMfaSecret);
       const payment = await createPayment();
@@ -305,6 +372,26 @@ describe('Admin Payment Routes', () => {
         const stored = await new PaymentRepository(database).findById(payment._id!.toString());
         expect(stored!.amountRefunded).toBe(1900);
         expect((await customerSubscription())!['status']).toBe('active');
+      });
+
+      it('ends the plan for a refund of the first charge, which has no payment ref', async () => {
+        await givenPlan('ns_sub_9');
+        const payment = await createPayment(undefined, 'ns_sub_9');
+        storeClient.refundSubscription.mockResolvedValue({
+          refundRef: 'ns_ref_first',
+          paymentRef: 'ns_pay_first',
+          status: 'succeeded',
+          amountCents: 1900,
+        });
+
+        const response = await refund(payment._id!.toString(), 19);
+
+        expect(response.status).toBe(200);
+        expect(response.body).toEqual({ success: true, plan: 'ended' });
+        expect(storeClient.cancelSubscription).toHaveBeenCalledWith('ns_sub_9', {
+          atPeriodEnd: false,
+        });
+        expect((await customerSubscription())!['status']).toBe('cancelled');
       });
 
       it('leaves a plan granted here alone', async () => {

@@ -1,11 +1,17 @@
-import type { Db, Collection } from 'mongodb';
+import type { Db, Collection, Filter } from 'mongodb';
 import { ObjectId } from 'mongodb';
 import { Payment, type IPaymentData, type PaymentStatus } from '../../models/Payment';
+
+type PaymentDocument = IPaymentData & { _id?: ObjectId };
 
 export interface IPaymentReader {
   findById(id: string): Promise<Payment | null>;
   findByUserId(userId: string): Promise<readonly Payment[]>;
   findByStorePaymentId(storePaymentId: string): Promise<Payment | null>;
+  /** Every charge recorded for one store subscription, newest first. */
+  findByStoreSubscriptionId(storeSubscriptionId: string): Promise<readonly Payment[]>;
+  /** Subscription charges with no store payment ref and not refunded in full, newest first. */
+  findSubscriptionChargesWithoutStorePayment(limit: number): Promise<readonly Payment[]>;
   getRevenueByPeriod(startDate: Date, endDate: Date): Promise<number>;
   getLifetimeValueByUserId(userId: string): Promise<number>;
 }
@@ -18,6 +24,8 @@ export interface IPaymentWriter {
    * @returns true when updated, false when not found or receipt already set
    */
   setReceiptUrlIfMissing(storePaymentId: string, receiptUrl: string): Promise<boolean>;
+  /** Names the store payment behind a charge recorded without one; never replaces a ref. */
+  setStorePaymentIdIfMissing(id: string, storePaymentId: string): Promise<boolean>;
   /** Adds `amount` to what was already refunded, capped at the charge. */
   recordRefund(
     id: string,
@@ -99,6 +107,54 @@ export class PaymentRepository implements IPaymentRepository {
     }
 
     return new Payment(document, document._id);
+  }
+
+  /**
+   * Every charge recorded for one store subscription, newest first.
+   */
+  public async findByStoreSubscriptionId(storeSubscriptionId: string): Promise<readonly Payment[]> {
+    const documents = await this._collection
+      .find({ storeSubscriptionId })
+      .sort({ createdAt: -1, _id: -1 })
+      .toArray();
+
+    return documents.map((doc) => new Payment(doc, doc._id));
+  }
+
+  /**
+   * Subscription charges recorded with no store payment ref and not yet refunded in
+   * full, newest first. A subscription's first bill is recorded this way: the store's
+   * start event names the subscription and no payment.
+   */
+  public async findSubscriptionChargesWithoutStorePayment(
+    limit: number
+  ): Promise<readonly Payment[]> {
+    const documents = await this._collection
+      .find({
+        storePaymentId: { $in: [null, ''] },
+        storeSubscriptionId: { $type: 'string', $ne: '' },
+        status: { $in: ['succeeded', 'partially_refunded'] },
+      } as Filter<PaymentDocument>)
+      .sort({ createdAt: -1, _id: -1 })
+      .limit(limit)
+      .toArray();
+
+    return documents.map((doc) => new Payment(doc, doc._id));
+  }
+
+  /**
+   * Names the store payment behind a charge that was recorded without one, so a later
+   * refund of it can be matched. Never replaces a ref the charge already has.
+   *
+   * @returns True if the ref was set
+   */
+  public async setStorePaymentIdIfMissing(id: string, storePaymentId: string): Promise<boolean> {
+    const result = await this._collection.updateOne(
+      { _id: new ObjectId(id), storePaymentId: { $in: [null, ''] } } as Filter<PaymentDocument>,
+      { $set: { storePaymentId, updatedAt: new Date() } }
+    );
+
+    return result.modifiedCount > 0;
   }
 
   /**
