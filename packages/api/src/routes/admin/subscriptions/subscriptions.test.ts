@@ -3,6 +3,7 @@ import express, { type Express } from 'express';
 import { MongoClient, type Db } from 'mongodb';
 import { subscriptionsRouter } from './subscriptions';
 import { SubscriptionRepository, UserRepository } from '@scholaracle/database';
+import { ExternalServiceError } from '@scholaracle/contracts';
 import { createTestAdmin } from '../../../test-utils/admin-test-helper';
 import { createErrorHandler } from '../../../middleware/errorHandler';
 
@@ -153,6 +154,124 @@ describe('Admin Subscription Routes', () => {
 
       expect(response.status).toBe(200);
       expect(response.body.success).toBe(true);
+      expect(response.body.store).toBe('none');
+    });
+
+    describe('a subscription the store holds', () => {
+      function appWithStore(storeClient?: { cancelSubscription: jest.Mock }): Express {
+        const withStore = express();
+        withStore.use(express.json());
+        withStore.use(
+          '/api/admin/subscriptions',
+          subscriptionsRouter({
+            database,
+            jwtSecret: 'test-secret',
+            ...(storeClient ? { storeClient } : {}),
+          })
+        );
+        withStore.use(createErrorHandler());
+        return withStore;
+      }
+
+      async function givenStorePlan(status: 'active' | 'cancelled' = 'active'): Promise<void> {
+        await new SubscriptionRepository(database).create({
+          userId: testUserId,
+          plan: 'family',
+          status,
+          currentPeriodStart: new Date(),
+          currentPeriodEnd: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+          billingCycle: 'monthly',
+          storeSubscriptionId: 'sub_store_admin_1',
+        });
+      }
+
+      const cancel = (target: Express): request.Test =>
+        request(target)
+          .post(`/api/admin/subscriptions/${testUserId}/cancel`)
+          .set('Authorization', `Bearer ${adminToken}`)
+          .send({ reason: 'Customer request' });
+
+      const planStatus = async (): Promise<string | undefined> =>
+        (await new SubscriptionRepository(database).findByUserId(testUserId))?.status;
+
+      it('tells the store to cancel now, then cancels here', async () => {
+        await givenStorePlan();
+        const storeClient = {
+          cancelSubscription: jest
+            .fn()
+            .mockResolvedValue({ cancelAtPeriodEnd: false, currentPeriodEnd: null }),
+        };
+
+        const response = await cancel(appWithStore(storeClient));
+
+        expect(response.status).toBe(200);
+        expect(response.body.store).toBe('cancelled');
+        expect(storeClient.cancelSubscription).toHaveBeenCalledWith('sub_store_admin_1', {
+          atPeriodEnd: false,
+        });
+        expect(await planStatus()).toBe('cancelled');
+        const audit = await database
+          .collection('audit_logs')
+          .findOne({ action: 'subscription:cancel', entityId: testUserId }, { sort: { _id: -1 } });
+        expect(audit?.['metadata']).toEqual({ store: 'cancelled' });
+      });
+
+      it('changes nothing here when the store fails, so the admin can try again', async () => {
+        await givenStorePlan();
+        const storeClient = {
+          cancelSubscription: jest.fn().mockRejectedValue(
+            new ExternalServiceError('Store 502 PROVIDER_UNAVAILABLE: retry shortly', {
+              status: 502,
+            })
+          ),
+        };
+
+        const response = await cancel(appWithStore(storeClient));
+
+        expect(response.status).toBe(502);
+        expect(await planStatus()).toBe('active');
+      });
+
+      it('cancels here when the store answers it has already ended the subscription', async () => {
+        await givenStorePlan();
+        const storeClient = {
+          cancelSubscription: jest
+            .fn()
+            .mockRejectedValue(
+              new ExternalServiceError('Store 404 NOT_FOUND: Not found.', { status: 404 })
+            ),
+        };
+
+        const response = await cancel(appWithStore(storeClient));
+
+        expect(response.status).toBe(200);
+        expect(response.body.store).toBe('already-ended');
+        expect(await planStatus()).toBe('cancelled');
+      });
+
+      it('reaches the store for a plan cancelled here earlier without it', async () => {
+        await givenStorePlan('cancelled');
+        const storeClient = {
+          cancelSubscription: jest
+            .fn()
+            .mockResolvedValue({ cancelAtPeriodEnd: false, currentPeriodEnd: null }),
+        };
+
+        const response = await cancel(appWithStore(storeClient));
+
+        expect(response.status).toBe(200);
+        expect(response.body.store).toBe('cancelled');
+        expect(storeClient.cancelSubscription).toHaveBeenCalledTimes(1);
+      });
+
+      it('refuses on a server with no store keys instead of cancelling here only', async () => {
+        await givenStorePlan();
+
+        const response = await cancel(appWithStore());
+
+        expect(response.status).toBe(502);
+        expect(await planStatus()).toBe('active');
+      });
     });
   });
 

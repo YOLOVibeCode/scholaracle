@@ -3,17 +3,31 @@ import type { Db } from 'mongodb';
 import { SubscriptionRepository, AuditLogRepository } from '@scholaracle/database';
 import type { SubscriptionPlan } from '@scholaracle/database';
 import { AdminAuthService } from '@scholaracle/auth';
-import { NotFoundError, ValidationError } from '@scholaracle/contracts';
+import { ExternalServiceError, NotFoundError, ValidationError } from '@scholaracle/contracts';
 import {
   adminAuthMiddleware,
   type IAdminAuthenticatedRequest,
 } from '../../../middleware/adminAuth';
 import { asyncHandler } from '../../../middleware/asyncHandler';
+import type { INoctusoftStoreClient } from '../../../services/noctusoft-store/NoctusoftStoreClient';
+import { cancelAtStoreNow } from '../../../services/billing/endStoreSubscriptionNow';
 
 export interface ISubscriptionsRouterConfig {
   readonly database: Db;
   readonly jwtSecret: string;
+  /**
+   * Cancels a store subscription when an admin cancels it here. Absent when store billing
+   * is not configured: a subscription the store holds is then not cancelled at all.
+   */
+  readonly storeClient?: Pick<INoctusoftStoreClient, 'cancelSubscription'>;
 }
+
+/**
+ * What cancelling did at the store: `cancelled` (the store ended it now), `already-ended`
+ * (the store answered it has no such running subscription), or `none` (the plan was never
+ * the store's: a coupon trial or a plan granted here).
+ */
+type AdminCancelStoreEffect = 'cancelled' | 'already-ended' | 'none';
 
 async function handleGetSubscriptions(
   req: Request,
@@ -140,7 +154,8 @@ async function handleCancelSubscription(
   subscriptionRepository: SubscriptionRepository,
   auditLogRepository: AuditLogRepository,
   adminId: string,
-  adminEmail: string
+  adminEmail: string,
+  storeClient: ISubscriptionsRouterConfig['storeClient']
 ): Promise<void> {
   const { id } = req.params;
   if (!id) {
@@ -148,6 +163,25 @@ async function handleCancelSubscription(
   }
 
   const { reason } = req.body;
+  const subscription = await subscriptionRepository.findByUserId(id);
+  if (!subscription) {
+    throw new NotFoundError('Subscription not found');
+  }
+
+  // The store goes first. A plan cancelled here while the store still held the
+  // subscription kept being billed, and each renewal was then refused as a revival.
+  // When the store fails this throws and nothing changes here.
+  let store: AdminCancelStoreEffect = 'none';
+  if (subscription.storeSubscriptionId) {
+    if (!storeClient) {
+      throw new ExternalServiceError(
+        'Store billing is not configured on this API, so the store subscription cannot be cancelled. Nothing was changed.'
+      );
+    }
+    const isCancelled = await cancelAtStoreNow(storeClient, subscription.storeSubscriptionId, id);
+    store = isCancelled ? 'cancelled' : 'already-ended';
+  }
+
   const success = await subscriptionRepository.cancel(id, reason);
 
   if (!success) {
@@ -162,12 +196,14 @@ async function handleCancelSubscription(
     entityType: 'subscription',
     entityId: id,
     reason,
+    metadata: { store },
     ipAddress: req.ip ?? 'unknown',
     userAgent: req.headers['user-agent'] ?? 'unknown',
   });
 
   res.status(200).json({
     success: true,
+    store,
   });
 }
 
@@ -296,7 +332,8 @@ export function subscriptionsRouter(config: ISubscriptionsRouterConfig): Router 
         subscriptionRepository,
         auditLogRepository,
         authReq.adminId!,
-        authReq.adminEmail!
+        authReq.adminEmail!,
+        config.storeClient
       );
     })
   );

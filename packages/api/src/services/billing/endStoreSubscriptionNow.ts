@@ -177,7 +177,7 @@ async function endStoreSubscriptionNow(
  * True when the store cancelled the subscription, false when it answered that it cannot
  * (already ended there, or unknown): retrying would not change that. Throws otherwise.
  */
-async function cancelAtStoreNow(
+export async function cancelAtStoreNow(
   storeClient: Pick<INoctusoftStoreClient, 'cancelSubscription'>,
   storeSubscriptionId: string,
   userId: string

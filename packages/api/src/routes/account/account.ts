@@ -5,6 +5,7 @@ import { verifyAppleIdentityToken } from '../auth/appleIdentityToken';
 import { appleOAuthAudiences } from '../auth/appleAudiences';
 import {
   AuthenticationError,
+  ExternalServiceError,
   NotFoundError,
   ValidationError,
   type IPushTokenRequest,
@@ -22,6 +23,8 @@ import {
 import { AccountDeletionService } from '../../services/account-deletion';
 import type { IAppleTokenRevoker } from '../../services/apple/appleTokenRevocation';
 import type { IAssetStore } from '../../services/assets/IAssetStore';
+import { cancelStoreSubscriptionsOfBuyer } from '../../services/billing/cancelStoreSubscriptionsOfBuyer';
+import type { INoctusoftStoreClient } from '../../services/noctusoft-store/NoctusoftStoreClient';
 import { logger } from '../../logger';
 
 function getUserId(req: Request): string | null {
@@ -39,7 +42,17 @@ export interface IAccountRouterConfig {
    * Absent = rows are deleted and files are left.
    */
   readonly assetStore?: IAssetStore;
+  /**
+   * Cancels the buyer's store subscription before the account is deleted. Absent on a
+   * server with no store keys: an account with a running store subscription is then not
+   * deleted, because nothing here could stop the store billing it.
+   */
+  readonly storeClient?: Pick<INoctusoftStoreClient, 'cancelSubscription' | 'getEntitlements'>;
 }
+
+/** Shown when the store could not be told to stop billing; the account is left as it was. */
+export const SUBSCRIPTION_NOT_CANCELLED_MESSAGE =
+  'Your paid plan could not be cancelled just now, so your account was not deleted. Please try again in a few minutes.';
 
 /** Best effort: logs the outcome (no token, code or account id) and never throws. */
 async function revokeAppleTokens(
@@ -313,6 +326,7 @@ export function createAccountRouter(config: IAccountRouterConfig): Router {
         throw new NotFoundError('User not found');
       }
 
+      let appleToRevoke: { code: string; aud: string; sub: string } | null = null;
       if (hasPassword) {
         const isValidPassword = await UserRepository.verifyPassword(
           password as string,
@@ -343,11 +357,40 @@ export function createAccountRouter(config: IAccountRouterConfig): Router {
           throw new AuthenticationError('This Apple account is not linked to your account');
         }
 
-        // Apple requires the user's tokens to be revoked when the account is deleted. The
-        // person asked for deletion, so a failed revocation is logged and never stops it.
         const code =
           typeof appleAuthorizationCode === 'string' ? appleAuthorizationCode.trim() : '';
-        await revokeAppleTokens(config.appleTokenRevoker, code, aud, sub);
+        appleToRevoke = { code, aud, sub };
+      }
+
+      // The store stops billing first. Deletion removes the only record of the buyer's
+      // store subscription, so a subscription still running after it could never be
+      // cancelled from here. When the store cannot be told, nothing is deleted or revoked
+      // and the person can try again.
+      try {
+        await cancelStoreSubscriptionsOfBuyer(
+          {
+            database: config.database,
+            ...(config.storeClient ? { storeClient: config.storeClient } : {}),
+          },
+          userId
+        );
+      } catch (err) {
+        logger.error(
+          { err, userId },
+          'Account not deleted: the store subscription could not be cancelled'
+        );
+        throw new ExternalServiceError(SUBSCRIPTION_NOT_CANCELLED_MESSAGE);
+      }
+
+      // Apple requires the user's tokens to be revoked when the account is deleted. The
+      // person asked for deletion, so a failed revocation is logged and never stops it.
+      if (appleToRevoke) {
+        await revokeAppleTokens(
+          config.appleTokenRevoker,
+          appleToRevoke.code,
+          appleToRevoke.aud,
+          appleToRevoke.sub
+        );
       }
 
       const deletionService = new AccountDeletionService(config.database, {
