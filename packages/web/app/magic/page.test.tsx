@@ -42,10 +42,7 @@ const ANDROID =
 const MAC =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15';
 
-const LISTINGS_NOT_LIVE = [
-  'apps.apple.com/app/scholarmancy',
-  'play.google.com/store/apps/details?id=com.scholarmancy.app',
-];
+const LISTINGS_NOT_LIVE = ['apps.apple.com/app/scholarmancy'];
 
 function setUserAgent(userAgent: string): void {
   Object.defineProperty(window.navigator, 'userAgent', { value: userAgent, configurable: true });
@@ -160,7 +157,7 @@ describe('MagicPage', () => {
     }
   });
 
-  it('on an Android phone without the app, offers the Play beta and the web sign-in', () => {
+  it('on an Android phone without the app, offers the Google Play listing and the web sign-in', () => {
     setUserAgent(ANDROID);
     renderAndWaitForFallback();
 

@@ -218,8 +218,8 @@ function Hero({
           </h1>
 
           <p className="max-w-xl text-lg text-muted-foreground sm:text-xl">
-            Connect Canvas, Skyward, or Aeries from the Scholarmancy phone app (Android, in closed
-            beta). Grades, assignments, and alerts land in one dashboard — and we warn you before
+            Connect Canvas, Skyward, or Aeries from the Scholarmancy phone app (Android, on Google
+            Play). Grades, assignments, and alerts land in one dashboard — and we warn you before
             things slip.
           </p>
 
@@ -758,7 +758,7 @@ function HowItWorks() {
             num="2"
             icon={<PlugZap className="h-5 w-5" />}
             title="Connect your school"
-            body="In the Android app (a closed beta on Google Play for now), pick Canvas, Aeries, or Skyward and sign in on your phone. Those passwords never leave it. The iPhone app is not in the App Store yet."
+            body="In the Android app (on Google Play), pick Canvas, Aeries, or Skyward and sign in on your phone. Those passwords never leave it. The iPhone app is not in the App Store yet."
           />
           <Step
             num="3"

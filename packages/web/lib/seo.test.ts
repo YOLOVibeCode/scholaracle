@@ -50,14 +50,14 @@ describe('titles and descriptions fit in a search result', () => {
 
 describe('the copy says only what a new parent can do today', () => {
   // Today: an account on the web is free for one student with email alerts; a school is connected
-  // only from the Android app, which is in a closed beta. The iPhone app is not in the App Store,
+  // only from the Android app, which is on Google Play. The iPhone app is not in the App Store,
   // no browser extension is published, the desktop tool is not packaged, and paid plans (more
   // students, text alerts) are not on sale.
   const home = readFileSync(join(__dirname, '../app/_home/HomePage.tsx'), 'utf8');
   const guide = readFileSync(join(__dirname, '../app/guides/track-grades-canvas-aeries-skyward/page.tsx'), 'utf8');
 
   it('says where a school is connected from, in the description', () => {
-    expect(SEO_DESCRIPTION).toMatch(/Android app in closed beta/);
+    expect(SEO_DESCRIPTION).toMatch(/Android app on Google Play/);
     expect(SEO_DESCRIPTION).toMatch(/Free for one student/);
     expect(SEO_TITLE).not.toMatch(/every child/i);
   });
@@ -76,11 +76,17 @@ describe('the copy says only what a new parent can do today', () => {
     expect(home).not.toMatch(claim);
   });
 
-  it('the guide says the Android app is a closed beta and the iPhone app is not out', () => {
-    expect(guide).toMatch(/closed beta on\s+Google Play/);
+  it('the guide says the Android app is on Google Play and the iPhone app is not out', () => {
+    expect(guide).toMatch(/Android app is on Google Play/);
     expect(guide).toMatch(/iPhone app\s+is not in the App Store yet/);
     expect(guide).toMatch(/cannot connect a school by itself/);
     expect(guide).not.toMatch(/Chrome extension|browser extension/i);
+  });
+
+  it('no page still calls the Android app a closed beta: it is public on Google Play', () => {
+    expect(home).not.toMatch(/closed\s+beta/i);
+    expect(guide).not.toMatch(/closed\s+beta|added as a tester/i);
+    expect(SEO_DESCRIPTION).not.toMatch(/beta/i);
   });
 });
 

@@ -7,8 +7,8 @@
  * get it.
  *
  * Change an entry on the day that listing is live, and not before:
- *   App Store   https://apps.apple.com/app/scholarmancy/id6798499288
- *   Google Play https://play.google.com/store/apps/details?id=com.scholarmancy.app
+ *   App Store   https://apps.apple.com/app/scholarmancy/id6798499288 (not live)
+ *   Google Play https://play.google.com/store/apps/details?id=com.scholarmancy.app (live)
  * The page tests name both listings; update them in the same change.
  */
 
@@ -41,17 +41,16 @@ export function appLane(value: string | undefined = process.env['NEXT_PUBLIC_APP
 type AppDownloads = Readonly<Record<PhonePlatform, IAppDownload | null>>;
 
 /**
- * The Play internal test's join page (Play Console → Testing → Internal testing → Testers →
- * "Join on the web"). It installs the build that talks to the real server, and only for Google
- * accounts on the internal testers list.
+ * The public Google Play listing. It has been live since December 2026 and carries the
+ * production-track build, which talks to the real server. Anyone can install it.
  *
  * The real site must never link the shared page `play.google.com/apps/testing/<package>`.
  * Closed and open testing share that page, open testing carries the test-server build, and Play
  * gives a tester the highest build of every test they have joined. A family that joined there
  * would get an app that cannot see their children.
  */
-export const PLAY_INTERNAL_TEST_URL =
-  'https://play.google.com/apps/internaltest/4701157969789325074';
+export const PLAY_STORE_URL =
+  'https://play.google.com/store/apps/details?id=com.scholarmancy.app';
 
 /** `null` means there is no way to get the app on that platform today. */
 const DOWNLOADS_BY_LANE: Readonly<Record<AppLane, AppDownloads>> = {
@@ -60,11 +59,10 @@ const DOWNLOADS_BY_LANE: Readonly<Record<AppLane, AppDownloads>> = {
     // link belongs to the test site.
     ios: null,
     android: {
-      // Play internal testing. Google lets a phone join only when its Google account is on
-      // the testers list the account owner keeps.
-      url: PLAY_INTERNAL_TEST_URL,
-      label: 'Get the Android app (beta)',
-      hint: 'The Android app is in a closed beta on Google Play. The link works once the Google account on your phone has been added as a tester. Ask the family member who set up Scholarmancy.',
+      // The public listing: no tester list, no invitation.
+      url: PLAY_STORE_URL,
+      label: 'Get the Android app on Google Play',
+      hint: 'Free to install. Sign in with your Scholarmancy account, then connect your school from the app.',
     },
   },
   tester: {
@@ -88,7 +86,8 @@ export function appDownloads(lane: AppLane = appLane()): AppDownloads {
 /** What to say where a platform has no download. */
 export const NO_APP_NOTE: Readonly<Record<PhonePlatform, string>> = {
   ios: 'The iPhone app is not in the App Store yet.',
-  android: 'The Android app is not in Google Play yet.',
+  // Only the test site has no Android download: the app on Google Play talks to the real server.
+  android: 'The Android test version is not open yet.',
 };
 
 /** How to name the devices a platform's app runs on, mid-sentence. */

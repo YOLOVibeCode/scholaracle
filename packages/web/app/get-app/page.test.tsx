@@ -30,10 +30,7 @@ jest.mock('next/link', () => {
  * Listings that do not exist yet. Remove a line on the day that listing is
  * live and `APP_DOWNLOADS` points at it.
  */
-const LISTINGS_NOT_LIVE = [
-  'apps.apple.com/app/scholarmancy',
-  'play.google.com/store/apps/details?id=com.scholarmancy.app',
-];
+const LISTINGS_NOT_LIVE = ['apps.apple.com/app/scholarmancy'];
 
 function allHrefs(): string[] {
   return Array.from(document.querySelectorAll('a')).map((a) => a.getAttribute('href') ?? '');
@@ -58,6 +55,13 @@ describe('GetAppPage', () => {
     }
   );
 
+  it('keeps the public Google Play app, which talks to the real server, off the test site', () => {
+    process.env[LANE_ENV] = 'tester';
+    render(<GetAppPage />);
+
+    expect(allHrefs().filter((href) => href.includes('play.google.com'))).toEqual([]);
+  });
+
   describe('on the real site', () => {
     it('offers no iPhone download, and never the TestFlight link of the test site', () => {
       render(<GetAppPage />);
@@ -69,7 +73,7 @@ describe('GetAppPage', () => {
       expect(allHrefs().filter((href) => href.includes('testflight.apple.com'))).toEqual([]);
     });
 
-    it('links to the Android closed beta on Google Play, and says who can join', () => {
+    it('links to the Android app on Google Play, which anyone can install', () => {
       render(<GetAppPage />);
 
       const android = appDownloads('production').android;
