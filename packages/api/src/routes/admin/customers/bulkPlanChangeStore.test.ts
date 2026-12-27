@@ -1,6 +1,6 @@
 import request from 'supertest';
 import express, { type Express } from 'express';
-import { MongoClient, type Db } from 'mongodb';
+import { MongoClient, ObjectId, type Db } from 'mongodb';
 import { SubscriptionRepository, UserRepository } from '@scholaracle/database';
 import { ExternalServiceError } from '@scholaracle/contracts';
 import { customersRouter } from './customers';
@@ -98,5 +98,45 @@ describe('Admin bulk plan change of store-billed customers', () => {
     const plans = new SubscriptionRepository(database);
     expect((await plans.findByUserId(refused))?.plan).toBe('starter');
     expect((await plans.findByUserId(changed))?.plan).toBe('family');
+  });
+
+  it('refuses only the customer with more students than the plan allows', async () => {
+    const tooMany = await givenCustomer('too-many');
+    const fits = await givenCustomer('fits');
+    await database.collection('students').insertMany(
+      [tooMany, tooMany, tooMany, fits, fits].map((owner, i) => ({
+        userId: new ObjectId(owner),
+        name: `Student ${i + 1}`,
+        grade: 7,
+        sharedWith: [],
+      }))
+    );
+    storeClient.getPurchases.mockImplementation((userId: string) =>
+      Promise.resolve([
+        {
+          status: 'paid',
+          subscriptionStatus: 'active',
+          planKey: 'starter-monthly',
+          subscriptionRef: userId === fits ? 'ref-fits' : 'ref-too-many',
+        },
+      ])
+    );
+    storeClient.changePlan.mockReset();
+    storeClient.changePlan.mockResolvedValue({ effective: 'now', pendingPlanKey: null });
+
+    const response = await request(app)
+      .post('/api/admin/customers/bulk-action')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ action: 'change_plan', plan: 'premium', customerIds: [tooMany, fits] });
+
+    expect(response.body.results).toEqual([
+      {
+        id: tooMany,
+        success: false,
+        error: 'This customer has 3 students and the premium plan allows 2. Nothing was changed.',
+      },
+      { id: fits, success: true },
+    ]);
+    expect(storeClient.changePlan.mock.calls.map(([ref]) => ref)).toEqual(['ref-fits']);
   });
 });
