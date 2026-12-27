@@ -13,6 +13,7 @@
 
 import type { Db } from 'mongodb';
 import {
+  PLAN_FEATURES,
   SubscriptionRepository,
   UserRepository,
   type Subscription,
@@ -25,6 +26,7 @@ import {
   ValidationError,
 } from '@scholaracle/contracts';
 import type { INoctusoftStoreClient } from '../noctusoft-store/NoctusoftStoreClient';
+import { countOwnedStudents, planLimitBlocksDowngrade } from './planChange';
 import { planFromStoreSku, resolveStoreSku } from '../noctusoft-store/planStoreSkus';
 
 export type AdminStoreClient = Pick<INoctusoftStoreClient, 'getPurchases' | 'changePlan'>;
@@ -104,6 +106,19 @@ async function copyToUser(database: Db, subscription: Subscription): Promise<voi
   }
 }
 
+/** The limit a customer meets on the billing page: a plan must have room for their students. */
+async function assertRoomForStudents(
+  database: Db,
+  userId: string,
+  plan: SubscriptionPlan
+): Promise<void> {
+  const count = await countOwnedStudents(database, userId);
+  if (!planLimitBlocksDowngrade(plan, count)) return;
+  throw new ConflictError(
+    `This customer has ${count} students and the ${plan} plan allows ${PLAN_FEATURES[plan].maxStudents}. Nothing was changed.`
+  );
+}
+
 /** `none`: not a store plan. `next_period`: the store will change it later; unchanged here. */
 export type AdminPlanChangeStoreEffect = 'now' | 'next_period' | 'none';
 
@@ -151,16 +166,21 @@ export async function changePlanAsAdmin(
     const cycle = current.billingCycle ?? 'monthly';
     const wanted = resolveStoreSku(plan, cycle);
     // Already so at the store (an earlier change made here only, or a retry): only the
-    // row here is behind.
+    // row here is behind. No student limit then: the customer already pays for this plan.
     const atStore = planFromStoreSku(held.planKey);
     if (atStore?.plan === plan && atStore.billingCycle === cycle) {
       store = 'now';
     } else {
+      await assertRoomForStudents(deps.database, params.userId, plan);
       const result = await deps.storeClient.changePlan(ref, { plan: wanted });
       store = result.pendingPlanKey || result.effective === 'next_period' ? 'next_period' : 'now';
       const end = result.currentPeriodEnd ? new Date(result.currentPeriodEnd) : null;
       currentPeriodEnd = end && !Number.isNaN(end.getTime()) ? end : null;
     }
+  }
+
+  if (store === 'none') {
+    await assertRoomForStudents(deps.database, params.userId, plan);
   }
 
   // A change the store makes later is written here by its subscription.changed event.

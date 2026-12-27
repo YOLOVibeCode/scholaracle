@@ -1,8 +1,8 @@
 import request from 'supertest';
 import express, { type Express } from 'express';
-import { MongoClient, type Db } from 'mongodb';
+import { MongoClient, ObjectId, type Db } from 'mongodb';
 import { subscriptionsRouter } from './subscriptions';
-import { SubscriptionRepository, UserRepository } from '@scholaracle/database';
+import { StudentRepository, SubscriptionRepository, UserRepository } from '@scholaracle/database';
 import { ExternalServiceError } from '@scholaracle/contracts';
 import { createTestAdmin } from '../../../test-utils/admin-test-helper';
 import { createErrorHandler } from '../../../middleware/errorHandler';
@@ -456,6 +456,84 @@ describe('Admin Subscription Routes', () => {
       expect((await changePlan(plan)).status).toBe(409);
       expect(storeClient.changePlan).not.toHaveBeenCalled();
       expect((await row())?.plan).toBe('starter');
+    });
+
+    describe('with students on the account', () => {
+      const students = async (count: number, ownerId = testUserId): Promise<void> => {
+        for (let i = 0; i < count; i++) {
+          await database.collection('students').insertOne({
+            userId: new ObjectId(ownerId),
+            name: `Student ${i + 1}`,
+            grade: 7,
+            sharedWith:
+              ownerId === testUserId
+                ? []
+                : [
+                    {
+                      userId: testUserId,
+                      email: 'subuser@test.com',
+                      status: 'accepted',
+                    },
+                  ],
+          });
+        }
+      };
+
+      beforeEach(() => database.collection('students').deleteMany({}));
+      afterAll(() => database.collection('students').deleteMany({}));
+
+      it('refuses a store plan with room for fewer students, before the store changes', async () => {
+        await given({ plan: 'family' });
+        storeHolds('active', { planKey: 'family-annual' });
+        await students(2);
+
+        const response = await changePlan('starter');
+
+        expect(response.status).toBe(409);
+        expect(JSON.stringify(response.body)).toContain(
+          'This customer has 2 students and the starter plan allows 1. Nothing was changed.'
+        );
+        expect(storeClient.changePlan).not.toHaveBeenCalled();
+        expect((await row())?.plan).toBe('family');
+      });
+
+      it.each(['starter', 'free'])('refuses %s for a plan the store never billed', async (plan) => {
+        await given({ plan: 'family', storeSubscriptionId: undefined });
+        await students(2);
+
+        expect((await changePlan(plan)).status).toBe(409);
+        expect((await row())?.plan).toBe('family');
+      });
+
+      it.each([
+        ['exactly as many students as the plan allows', 'premium', 2],
+        ['any number on a plan with no limit', 'enterprise', 6],
+      ])('allows %s', async (_name, plan, count) => {
+        await given({ plan: 'family', storeSubscriptionId: undefined });
+        await students(count);
+
+        expect((await changePlan(plan)).status).toBe(200);
+        expect((await row())?.plan).toBe(plan);
+      });
+
+      it('does not count students another family shares with the customer', async () => {
+        await given({ plan: 'family', storeSubscriptionId: undefined });
+        await students(1);
+        await students(3, new ObjectId().toString());
+        expect(await new StudentRepository(database).findByUserId(testUserId)).toHaveLength(4);
+
+        expect((await changePlan('starter')).status).toBe(200);
+      });
+
+      it('lets the row here catch up with a smaller plan the store already bills', async () => {
+        await given({ plan: 'family' });
+        storeHolds('active', { planKey: 'starter-annual' });
+        await students(2);
+
+        expect((await changePlan('starter')).status).toBe(200);
+        expect(storeClient.changePlan).not.toHaveBeenCalled();
+        expect((await row())?.plan).toBe('starter');
+      });
     });
 
     it('refuses both while the store bills another subscription for the customer', async () => {
