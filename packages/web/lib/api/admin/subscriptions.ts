@@ -36,6 +36,8 @@ export interface ISubscriptionResponse {
 
 export interface ISubscriptionActionResponse {
   readonly success: boolean;
+  /** Plan change only: `next_period` means the store will change the plan later. */
+  readonly store?: string;
   readonly error?: string;
 }
 

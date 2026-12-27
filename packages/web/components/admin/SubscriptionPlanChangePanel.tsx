@@ -34,7 +34,10 @@ export function SubscriptionPlanChangePanel({
     <Card data-testid="change-plan-panel">
       <CardHeader>
         <CardTitle>Change Plan</CardTitle>
-        <CardDescription>Update the customer’s subscription plan.</CardDescription>
+        <CardDescription data-testid="change-plan-description">
+          If the store bills this customer, their card is billed at the new plan’s price, with
+          the difference for the current period on the next bill.
+        </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="space-y-2">

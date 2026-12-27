@@ -158,7 +158,10 @@ describe('Admin Subscription Routes', () => {
     });
 
     describe('a subscription the store holds', () => {
-      function appWithStore(storeClient?: { cancelSubscription: jest.Mock }): Express {
+      function appWithStore(cancelClient?: { cancelSubscription: jest.Mock }): Express {
+        const storeClient = cancelClient
+          ? { getPurchases: jest.fn(), changePlan: jest.fn(), ...cancelClient }
+          : undefined;
         const withStore = express();
         withStore.use(express.json());
         withStore.use(
@@ -293,6 +296,236 @@ describe('Admin Subscription Routes', () => {
 
       expect(response.status).toBe(200);
       expect(response.body.success).toBe(true);
+    });
+  });
+
+  describe('plan change and reactivate of a subscription the store holds', () => {
+    const REF = 'sub_store_admin_2';
+    const storeClient = {
+      cancelSubscription: jest.fn(),
+      getPurchases: jest.fn(),
+      changePlan: jest.fn(),
+    };
+
+    function appWith(hasStore = true): Express {
+      const target = express();
+      target.use(express.json());
+      target.use(
+        '/api/admin/subscriptions',
+        subscriptionsRouter({
+          database,
+          jwtSecret: 'test-secret',
+          ...(hasStore ? { storeClient } : {}),
+        })
+      );
+      target.use(createErrorHandler());
+      return target;
+    }
+
+    async function given(fields: Record<string, unknown> = {}): Promise<void> {
+      await new SubscriptionRepository(database).create({
+        userId: testUserId,
+        plan: 'starter',
+        status: 'active',
+        currentPeriodStart: new Date(),
+        currentPeriodEnd: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+        billingCycle: 'annual',
+        storeSubscriptionId: REF,
+        ...fields,
+      });
+    }
+
+    function storeRow(fields: Record<string, unknown>): Record<string, unknown> {
+      return {
+        subscriptionRef: REF,
+        paymentRef: null,
+        status: 'paid',
+        subscriptionStatus: 'active',
+        planKey: 'starter-annual',
+        ...fields,
+      };
+    }
+
+    function storeHolds(subscriptionStatus: string, fields: Record<string, unknown> = {}): void {
+      storeClient.getPurchases.mockResolvedValue([storeRow({ subscriptionStatus, ...fields })]);
+    }
+
+    const changePlan = (plan: string, target = appWith()): request.Test =>
+      request(target)
+        .put(`/api/admin/subscriptions/${testUserId}/plan`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ plan });
+
+    const reactivate = (target = appWith()): request.Test =>
+      request(target)
+        .post(`/api/admin/subscriptions/${testUserId}/reactivate`)
+        .set('Authorization', `Bearer ${adminToken}`);
+
+    const row = () => new SubscriptionRepository(database).findByUserId(testUserId);
+
+    beforeEach(() => {
+      jest.resetAllMocks();
+      storeClient.changePlan.mockResolvedValue({
+        status: 'active',
+        planKey: 'family-annual',
+        pendingPlanKey: null,
+        currentPeriodEnd: '2027-06-01T00:00:00.000Z',
+        effective: 'now',
+      });
+    });
+
+    it('changes the plan at the store, on the same billing cycle, then here', async () => {
+      await given();
+      storeHolds('active');
+
+      const response = await changePlan('family');
+
+      expect(response.status).toBe(200);
+      expect(response.body.store).toBe('now');
+      expect(storeClient.changePlan).toHaveBeenCalledWith(REF, { plan: 'family-annual' });
+      const updated = await row();
+      expect(updated?.plan).toBe('family');
+      expect(updated?.currentPeriodEnd.toISOString()).toBe('2027-06-01T00:00:00.000Z');
+      const audit = await database
+        .collection('audit_logs')
+        .findOne({ action: 'subscription:upgrade', entityId: testUserId }, { sort: { _id: -1 } });
+      expect(audit?.['metadata']).toEqual({ store: 'now' });
+      expect(audit?.['changes'][0]).toMatchObject({ oldValue: 'starter', newValue: 'family' });
+    });
+
+    it('leaves the plan here alone when the store will change it later', async () => {
+      await given();
+      storeHolds('active');
+      storeClient.changePlan.mockResolvedValue({
+        status: 'active',
+        planKey: 'starter-annual',
+        pendingPlanKey: 'family-annual',
+        currentPeriodEnd: null,
+        effective: 'next_period',
+      });
+
+      const response = await changePlan('family');
+
+      expect(response.body.store).toBe('next_period');
+      expect((await row())?.plan).toBe('starter');
+    });
+
+    it('changes nothing here when the store fails', async () => {
+      await given();
+      storeHolds('active');
+      storeClient.changePlan.mockRejectedValue(
+        new ExternalServiceError('Store 502 PROVIDER_UNAVAILABLE: retry', { status: 502 })
+      );
+
+      expect((await changePlan('family')).status).toBe(502);
+      expect((await row())?.plan).toBe('starter');
+    });
+
+    it('does not change the store again when it already has the plan', async () => {
+      await given();
+      storeHolds('active', { planKey: 'family-annual' });
+
+      expect((await changePlan('family')).status).toBe(200);
+      expect(storeClient.changePlan).not.toHaveBeenCalled();
+      expect((await row())?.plan).toBe('family');
+    });
+
+    it('changes only the row here when the recorded store plan has ended (a coupon trial)', async () => {
+      await given({ status: 'trialing' });
+      storeHolds('canceled', { status: 'ended' });
+
+      const response = await changePlan('family');
+
+      expect(response.body.store).toBe('none');
+      expect(storeClient.changePlan).not.toHaveBeenCalled();
+      expect((await row())?.plan).toBe('family');
+    });
+
+    it.each([
+      ['to free', 'free', 'active', {}, {}],
+      ['while past due at the store', 'family', 'past_due', {}, {}],
+      ['once refunded and still running', 'family', 'active', {}, { status: 'refunded' }],
+      ['during a dispute', 'family', 'active', {}, { status: 'disputed' }],
+      ['when set to cancel', 'family', 'active', { cancelAtPeriodEnd: true }, {}],
+      ['when cancelled here only', 'family', 'active', { status: 'cancelled' }, {}],
+      ['the store does not know', 'family', 'active', {}, { subscriptionRef: 'sub_other' }],
+    ])('refuses a plan change %s', async (_name, plan, status, fields, atStore) => {
+      await given(fields);
+      storeHolds(status, atStore);
+
+      expect((await changePlan(plan)).status).toBe(409);
+      expect(storeClient.changePlan).not.toHaveBeenCalled();
+      expect((await row())?.plan).toBe('starter');
+    });
+
+    it('refuses both while the store bills another subscription for the customer', async () => {
+      await given({ status: 'cancelled' });
+      storeClient.getPurchases.mockResolvedValue([
+        storeRow({ subscriptionRef: 'sub_newer' }),
+        storeRow({ status: 'ended', subscriptionStatus: 'canceled' }),
+      ]);
+
+      expect((await changePlan('family')).status).toBe(409);
+      expect((await reactivate()).status).toBe(409);
+      expect((await row())?.status).toBe('cancelled');
+    });
+
+    it('refuses a plan that does not exist', async () => {
+      await given();
+      expect((await changePlan('platinum')).status).toBe(400);
+    });
+
+    it('refuses both on a server with no store keys', async () => {
+      await given({ status: 'cancelled' });
+      expect((await changePlan('family', appWith(false))).status).toBe(502);
+      expect((await reactivate(appWith(false))).status).toBe(502);
+      expect((await row())?.status).toBe('cancelled');
+    });
+
+    it('refuses to reactivate a subscription the store has ended', async () => {
+      await given({ status: 'cancelled' });
+      storeHolds('canceled');
+
+      const response = await reactivate();
+
+      expect(response.status).toBe(409);
+      expect(response.body.error).toContain('buy a plan again');
+      expect((await row())?.status).toBe('cancelled');
+    });
+
+    it('reactivates a plan the store still bills, as the plan being paid for', async () => {
+      await given({ status: 'cancelled', cancelledAt: new Date() });
+      storeHolds('active', { planKey: 'premium-monthly' });
+
+      const response = await reactivate();
+
+      expect(response.status).toBe(200);
+      expect(response.body.store).toBe('running');
+      const updated = await row();
+      expect(updated?.status).toBe('active');
+      expect(updated?.plan).toBe('premium');
+      expect(updated?.billingCycle).toBe('monthly');
+    });
+
+    it.each([
+      ['past due at the store', 'cancelled', 'past_due'],
+      ['not cancelled here', 'past_due', 'active'],
+    ])('refuses to reactivate a subscription %s', async (_name, here, atStore) => {
+      await given({ status: here });
+      storeHolds(atStore);
+
+      expect((await reactivate()).status).toBe(409);
+      expect((await row())?.status).toBe(here);
+    });
+
+    it('changes nothing when the store cannot be asked', async () => {
+      await given({ status: 'cancelled' });
+      storeClient.getPurchases.mockRejectedValue(
+        new ExternalServiceError('Store 503', { status: 503 })
+      );
+
+      expect((await reactivate()).status).toBe(502);
+      expect((await row())?.status).toBe('cancelled');
     });
   });
 

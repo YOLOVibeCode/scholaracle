@@ -786,6 +786,7 @@ export function createApp(config: IServerConfig = {}, database?: Db): Express {
         authService,
         passwordChangedEmailSender,
         baseUrl,
+        ...(storeClient ? { storeClient } : {}),
       })
     );
 
