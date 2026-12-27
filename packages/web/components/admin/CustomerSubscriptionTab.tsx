@@ -218,7 +218,11 @@ export function CustomerSubscriptionTab({ customerId, subscriptionId }: ICustome
               try {
                 const res = await adminSubscriptionsApi.changePlan(customerId, selectedPlan);
                 if (res.success) {
-                  setToast('Plan updated');
+                  setToast(
+                res.store === 'next_period'
+                  ? 'The store will change the plan at the next billing period'
+                  : 'Plan updated'
+              );
                   setIsPlanOpen(false);
                   refresh();
                 } else {

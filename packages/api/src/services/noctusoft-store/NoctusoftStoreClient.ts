@@ -66,6 +66,13 @@ export interface IStorePurchase {
   readonly paymentRef: string | null;
   /** The store's state: pending, paid, partially_refunded, refunded, disputed, failed or ended. */
   readonly status: string | null;
+  /**
+   * A subscription's lifecycle (active, trialing, past_due, paused, canceled, …). `status`
+   * hides it once the row is refunded or disputed, and such a subscription can still bill.
+   */
+  readonly subscriptionStatus?: string | null;
+  /** The catalog key of the plan a subscription's row is for. */
+  readonly planKey?: string | null;
   /** What has gone back so far, over every payment of the row; null when an amount is unknown. */
   readonly refundedCents: number | null;
   /** State of the row's latest refund: pending, succeeded or failed; null when there is none. */
@@ -327,6 +334,8 @@ export class NoctusoftStoreClient implements INoctusoftStoreClient {
         subscriptionRef?: string | null;
         paymentRef?: string | null;
         status?: string | null;
+        subscriptionStatus?: string | null;
+        plan?: string | null;
         refundedCents?: number | null;
         lastRefundStatus?: string | null;
         lastRefundCents?: number | null;
@@ -337,6 +346,8 @@ export class NoctusoftStoreClient implements INoctusoftStoreClient {
       subscriptionRef: row.subscriptionRef ?? null,
       paymentRef: row.paymentRef ?? null,
       status: row.status ?? null,
+      subscriptionStatus: row.subscriptionStatus ?? null,
+      planKey: row.plan ?? null,
       refundedCents: typeof row.refundedCents === 'number' ? row.refundedCents : null,
       lastRefundStatus: row.lastRefundStatus ?? null,
       lastRefundCents: typeof row.lastRefundCents === 'number' ? row.lastRefundCents : null,

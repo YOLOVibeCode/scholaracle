@@ -5,11 +5,20 @@ import {
   AuditLogRepository,
   StudentRepository,
   PaymentRepository,
-  SubscriptionRepository,
-  type SubscriptionPlan,
 } from '@scholaracle/database';
 import { AdminAuthService, AuthService } from '@scholaracle/auth';
-import { NotFoundError, ValidationError, maskEmail, maskPhone } from '@scholaracle/contracts';
+import {
+  AppError,
+  NotFoundError,
+  ValidationError,
+  maskEmail,
+  maskPhone,
+} from '@scholaracle/contracts';
+import {
+  changePlanAsAdmin,
+  type AdminPlanChangeStoreEffect,
+  type AdminStoreClient,
+} from '../../../services/billing/adminStoreSubscription';
 import type { IPasswordChangedEmailSender } from '../../../services/PasswordChangedEmailSender';
 import {
   adminAuthMiddleware,
@@ -29,6 +38,8 @@ export interface ICustomersRouterConfig {
   readonly passwordChangedEmailSender?: IPasswordChangedEmailSender;
   /** Base URL for links in emails (e.g. password reset link after admin set-password). */
   readonly baseUrl?: string;
+  /** Changes a store-billed plan at the store when an admin changes plans in bulk. */
+  readonly storeClient?: AdminStoreClient;
 }
 
 async function handleGetCustomers(
@@ -413,7 +424,8 @@ async function handleBulkAction(
   auditLogRepository: AuditLogRepository,
   adminId: string,
   adminEmail: string,
-  database?: Db
+  database: Db,
+  storeClient?: AdminStoreClient
 ): Promise<void> {
   const { action, customerIds, reason, plan } = (req.body ?? {}) as {
     action?: string;
@@ -442,12 +454,6 @@ async function handleBulkAction(
 
   const results: { id: string; success: boolean; error?: string }[] = [];
 
-  // Lazy-init subscription repo only when needed
-  let subscriptionRepository: SubscriptionRepository | undefined;
-  if (action === 'change_plan' && database) {
-    subscriptionRepository = new SubscriptionRepository(database);
-  }
-
   for (const id of customerIds) {
     const customer = await userRepository.findById(id);
     if (!customer) {
@@ -456,14 +462,23 @@ async function handleBulkAction(
     }
 
     let isSuccess = false;
+    let previousPlan: string | undefined;
+    let store: AdminPlanChangeStoreEffect | undefined;
 
-    if (action === 'change_plan' && subscriptionRepository && plan) {
-      const updated = await subscriptionRepository.changePlan(
-        id,
-        plan as SubscriptionPlan,
-        adminId
-      );
-      isSuccess = updated !== null;
+    if (action === 'change_plan' && plan) {
+      // One customer the store refuses does not stop the others.
+      try {
+        const changed = await changePlanAsAdmin(
+          { database, ...(storeClient ? { storeClient } : {}) },
+          { userId: id, plan, adminId }
+        );
+        ({ previousPlan, store } = changed);
+        isSuccess = true;
+      } catch (err) {
+        if (!(err instanceof AppError)) throw err;
+        results.push({ id, success: false, error: err.message });
+        continue;
+      }
     } else if (action === 'suspend' || action === 'unsuspend') {
       isSuccess =
         action === 'suspend'
@@ -486,8 +501,9 @@ async function handleBulkAction(
         entityId: id,
         changes:
           action === 'change_plan'
-            ? [{ field: 'plan', oldValue: undefined, newValue: plan }]
+            ? [{ field: 'plan', oldValue: previousPlan, newValue: plan }]
             : undefined,
+        ...(store ? { metadata: { store } } : {}),
         ipAddress: req.ip ?? 'unknown',
         userAgent: req.headers['user-agent'] ?? 'unknown',
       });
@@ -671,7 +687,8 @@ export function customersRouter(config: ICustomersRouterConfig): Router {
         auditLogRepository,
         authReq.adminId!,
         authReq.adminEmail!,
-        config.database
+        config.database,
+        config.storeClient
       );
     })
   );

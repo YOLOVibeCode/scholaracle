@@ -1,7 +1,6 @@
 import { Router, type Request, type Response } from 'express';
 import type { Db } from 'mongodb';
 import { SubscriptionRepository, AuditLogRepository } from '@scholaracle/database';
-import type { SubscriptionPlan } from '@scholaracle/database';
 import { AdminAuthService } from '@scholaracle/auth';
 import { ExternalServiceError, NotFoundError, ValidationError } from '@scholaracle/contracts';
 import {
@@ -11,15 +10,21 @@ import {
 import { asyncHandler } from '../../../middleware/asyncHandler';
 import type { INoctusoftStoreClient } from '../../../services/noctusoft-store/NoctusoftStoreClient';
 import { cancelAtStoreNow } from '../../../services/billing/endStoreSubscriptionNow';
+import {
+  changePlanAsAdmin,
+  reactivateAsAdmin,
+  type AdminStoreClient,
+  type IAdminStoreDeps,
+} from '../../../services/billing/adminStoreSubscription';
 
 export interface ISubscriptionsRouterConfig {
   readonly database: Db;
   readonly jwtSecret: string;
   /**
-   * Cancels a store subscription when an admin cancels it here. Absent when store billing
-   * is not configured: a subscription the store holds is then not cancelled at all.
+   * Carries an admin's cancel, plan change and reactivate to the store. Absent when store
+   * billing is not configured: a subscription the store holds is then not changed at all.
    */
-  readonly storeClient?: Pick<INoctusoftStoreClient, 'cancelSubscription'>;
+  readonly storeClient?: Pick<INoctusoftStoreClient, 'cancelSubscription'> & AdminStoreClient;
 }
 
 /**
@@ -105,7 +110,7 @@ async function handleGetSubscription(
 async function handleChangePlan(
   req: Request,
   res: Response,
-  subscriptionRepository: SubscriptionRepository,
+  storeDeps: IAdminStoreDeps,
   auditLogRepository: AuditLogRepository,
   adminId: string,
   adminEmail: string
@@ -120,11 +125,11 @@ async function handleChangePlan(
     throw new ValidationError('Plan is required');
   }
 
-  const updated = await subscriptionRepository.changePlan(id, plan as SubscriptionPlan, adminId);
-
-  if (!updated) {
-    throw new NotFoundError('Subscription not found');
-  }
+  const {
+    subscription: updated,
+    previousPlan,
+    store,
+  } = await changePlanAsAdmin(storeDeps, { userId: id, plan: String(plan), adminId });
 
   // Create audit log
   await auditLogRepository.create({
@@ -133,13 +138,15 @@ async function handleChangePlan(
     action: 'subscription:upgrade',
     entityType: 'subscription',
     entityId: id,
-    changes: [{ field: 'plan', oldValue: '', newValue: plan }],
+    changes: [{ field: 'plan', oldValue: previousPlan, newValue: plan }],
+    metadata: { store },
     ipAddress: req.ip ?? 'unknown',
     userAgent: req.headers['user-agent'] ?? 'unknown',
   });
 
   res.status(200).json({
     success: true,
+    store,
     data: {
       id: updated._id?.toString(),
       plan: updated.plan,
@@ -210,7 +217,7 @@ async function handleCancelSubscription(
 async function handleReactivateSubscription(
   req: Request,
   res: Response,
-  subscriptionRepository: SubscriptionRepository,
+  storeDeps: IAdminStoreDeps,
   auditLogRepository: AuditLogRepository,
   adminId: string,
   adminEmail: string
@@ -220,11 +227,7 @@ async function handleReactivateSubscription(
     throw new ValidationError('User ID is required');
   }
 
-  const success = await subscriptionRepository.reactivate(id);
-
-  if (!success) {
-    throw new NotFoundError('Subscription not found');
-  }
+  const store = await reactivateAsAdmin(storeDeps, id);
 
   // Create audit log
   await auditLogRepository.create({
@@ -233,12 +236,14 @@ async function handleReactivateSubscription(
     action: 'subscription:reactivate',
     entityType: 'subscription',
     entityId: id,
+    metadata: { store },
     ipAddress: req.ip ?? 'unknown',
     userAgent: req.headers['user-agent'] ?? 'unknown',
   });
 
   res.status(200).json({
     success: true,
+    store,
   });
 }
 
@@ -289,6 +294,10 @@ export function subscriptionsRouter(config: ISubscriptionsRouterConfig): Router 
   const subscriptionRepository = new SubscriptionRepository(config.database);
   const auditLogRepository = new AuditLogRepository(config.database);
   const adminAuthService = new AdminAuthService(config.database, config.jwtSecret);
+  const storeDeps: IAdminStoreDeps = {
+    database: config.database,
+    ...(config.storeClient ? { storeClient: config.storeClient } : {}),
+  };
 
   // Apply admin auth middleware to all routes
   router.use(adminAuthMiddleware(adminAuthService));
@@ -314,7 +323,7 @@ export function subscriptionsRouter(config: ISubscriptionsRouterConfig): Router 
       return handleChangePlan(
         req,
         res,
-        subscriptionRepository,
+        storeDeps,
         auditLogRepository,
         authReq.adminId!,
         authReq.adminEmail!
@@ -345,7 +354,7 @@ export function subscriptionsRouter(config: ISubscriptionsRouterConfig): Router 
       return handleReactivateSubscription(
         req,
         res,
-        subscriptionRepository,
+        storeDeps,
         auditLogRepository,
         authReq.adminId!,
         authReq.adminEmail!

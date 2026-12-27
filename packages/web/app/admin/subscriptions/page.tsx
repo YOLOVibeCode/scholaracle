@@ -210,7 +210,11 @@ export default function AdminSubscriptionsPage() {
           try {
             const res = await adminSubscriptionsApi.changePlan(planUserId, selectedPlan);
             if (res.success) {
-              setToast('Plan updated');
+              setToast(
+                res.store === 'next_period'
+                  ? 'The store will change the plan at the next billing period'
+                  : 'Plan updated'
+              );
               closePanels();
               refresh();
             } else {
